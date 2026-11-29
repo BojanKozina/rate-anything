@@ -1,0 +1,101 @@
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { supabase } from '@/lib/supabaseClient';
+import { BTN, FIELD, LABEL, LINK, TOGGLE, Header, Note, Pane, border, emailError } from './authUi';
+import type { Mode } from './authUi';
+
+type Props = {
+  active: boolean;
+  email: string;
+  setEmail: (v: string) => void;
+  go: (m: Mode) => void;
+};
+
+export default function LoginPane({ active, email, setEmail, go }: Props) {
+  const [password, setPassword] = useState('');
+  const [show, setShow] = useState(false);
+  const [tried, setTried] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [err, setErr] = useState('');
+  const [ok, setOk] = useState('');
+
+  // leaving the screen drops its messages, as the old shared go() did
+  useEffect(() => {
+    if (!active) {
+      setErr('');
+      setOk('');
+    }
+  }, [active]);
+
+  const errs = { email: emailError(email), pw: !password ? 'Enter your password.' : '' };
+  const bad = (k: keyof typeof errs) => (tried ? errs[k] : '');
+
+  async function submit(e: FormEvent) {
+    e.preventDefault();
+    setTried(true);
+    setErr('');
+    setOk('');
+    if (errs.email || errs.pw) return;
+    setLoading(true);
+    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    setLoading(false);
+    if (error) return setErr(error.message);
+    setOk(`Log in successful — ${data.user.user_metadata.username ?? data.user.email}`);
+  }
+
+  return (
+    <Pane active={active}>
+      <form noValidate onSubmit={submit} className="flex w-full flex-col gap-5.5">
+        <div className="mb-2">
+          <Header title="Log in" sub="Pick up your shelf where you left it." />
+        </div>
+
+        <label className="flex flex-col gap-2">
+          <span className={LABEL}>Email</span>
+          <input
+            type="email" autoComplete="email" placeholder="you@example.com"
+            value={email} onChange={e => setEmail(e.target.value)}
+            aria-invalid={!!bad('email')}
+            className={`ra-field px-3.5 ${FIELD} ${border(!!bad('email'))}`}
+          />
+          <Note msg={bad('email')} bad />
+        </label>
+
+        <label className="flex flex-col gap-2">
+          <span className="flex items-baseline justify-between">
+            <span className={LABEL}>Password</span>
+            <button type="button" onClick={() => go('forgot')} className={`text-[13px] ${LINK}`}>
+              Forgot password?
+            </button>
+          </span>
+          <span className="relative flex">
+            <input
+              type={show ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••"
+              value={password} onChange={e => setPassword(e.target.value)}
+              aria-invalid={!!bad('pw')}
+              className={`ra-field pl-3.5 pr-16 ${FIELD} ${border(!!bad('pw'))}`}
+            />
+            <button type="button" onClick={() => setShow(v => !v)} className={TOGGLE}>
+              {show ? 'Hide' : 'Show'}
+            </button>
+          </span>
+          <Note msg={bad('pw')} bad />
+        </label>
+
+        <Note msg={err} bad />
+        <Note msg={ok} bad={false} />
+
+        <button type="submit" disabled={loading} className={BTN}>
+          {loading ? 'Logging in…' : 'Log in'}
+        </button>
+
+        <p className="text-center text-[14px] text-[#A39C9C]">
+          New here?{' '}
+          <button type="button" onClick={() => go('signup')} className={`font-semibold ${LINK}`}>
+            Create an account
+          </button>
+        </p>
+      </form>
+    </Pane>
+  );
+}
