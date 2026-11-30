@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
-import { supabase } from '@/lib/supabaseClient';
+import { useNavigate } from 'react-router';
+import { getRemember, setRemember, supabase } from '@/lib/supabaseClient';
 import { BTN, FIELD, LABEL, LINK, TOGGLE, Header, Note, Pane, border, emailError } from './authUi';
 import type { Mode } from './authUi';
 
@@ -12,19 +13,17 @@ type Props = {
 };
 
 export default function LoginPane({ active, email, setEmail, go }: Props) {
+  const navigate = useNavigate();
   const [password, setPassword] = useState('');
+  const [remember, setRememberState] = useState(getRemember);
   const [show, setShow] = useState(false);
   const [tried, setTried] = useState(false);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
-  const [ok, setOk] = useState('');
 
   // leaving the screen drops its messages, as the old shared go() did
   useEffect(() => {
-    if (!active) {
-      setErr('');
-      setOk('');
-    }
+    if (!active) setErr('');
   }, [active]);
 
   const errs = { email: emailError(email), pw: !password ? 'Enter your password.' : '' };
@@ -34,13 +33,13 @@ export default function LoginPane({ active, email, setEmail, go }: Props) {
     e.preventDefault();
     setTried(true);
     setErr('');
-    setOk('');
     if (errs.email || errs.pw) return;
     setLoading(true);
-    const { data, error } = await supabase.auth.signInWithPassword({ email, password });
+    setRemember(remember); // must precede sign-in: it picks the session's storage
+    const { error } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
     if (error) return setErr(error.message);
-    setOk(`Log in successful — ${data.user.user_metadata.username ?? data.user.email}`);
+    navigate('/home');
   }
 
   return (
@@ -82,8 +81,17 @@ export default function LoginPane({ active, email, setEmail, go }: Props) {
           <Note msg={bad('pw')} bad />
         </label>
 
+        <label className="flex cursor-pointer items-center gap-2.5 text-[13px] text-[#D6D0D0] select-none">
+          <input
+            type="checkbox"
+            checked={remember}
+            onChange={e => setRememberState(e.target.checked)}
+            className="h-4 w-4 cursor-pointer rounded-sm accent-[#FF7171]"
+          />
+          Remember me
+        </label>
+
         <Note msg={err} bad />
-        <Note msg={ok} bad={false} />
 
         <button type="submit" disabled={loading} className={BTN}>
           {loading ? 'Logging in…' : 'Log in'}

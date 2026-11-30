@@ -9,4 +9,44 @@ if (!supabaseUrl || !supabasePublishableKey) {
   throw new Error('VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY missing from .env.local');
 }
 
-export const supabase = createClient(supabaseUrl, supabasePublishableKey);
+const REMEMBER_KEY = 'ra-remember';
+const AUTH_KEY = /^sb-.*-auth-token/;
+
+export const getRemember = () => localStorage.getItem(REMEMBER_KEY) !== '0';
+
+/** Drop any session tokens sitting in a store we are no longer using. */
+const purge = (s: Storage) => Object.keys(s).filter(k => AUTH_KEY.test(k)).forEach(k => s.removeItem(k));
+
+/**
+ * Call before signing in — it decides which store the new session is written to.
+ * Also clears the store being abandoned, so flipping the box can never leave a
+ * usable token behind in the other one.
+ */
+export const setRemember = (on: boolean) => {
+  localStorage.setItem(REMEMBER_KEY, on ? '1' : '0');
+  purge(on ? sessionStorage : localStorage);
+};
+
+// Unchecked "remember me" must mean the tokens never reach disk, not merely that
+// we sign out on the next boot — a localStorage token is readable for as long as
+// the app stays closed. sessionStorage dies with the window but survives a reload,
+// which is exactly the line this setting draws.
+const store = () => (getRemember() ? localStorage : sessionStorage);
+const other = () => (getRemember() ? sessionStorage : localStorage);
+
+export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
+  auth: {
+    storage: {
+      getItem: key => store().getItem(key),
+      // every write and removal also clears the twin, so one store is ever authoritative
+      setItem: (key, value) => {
+        other().removeItem(key);
+        store().setItem(key, value);
+      },
+      removeItem: key => {
+        other().removeItem(key);
+        store().removeItem(key);
+      }
+    }
+  }
+});

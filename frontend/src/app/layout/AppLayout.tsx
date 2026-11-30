@@ -1,9 +1,7 @@
 import { useRef } from 'react';
 import { Outlet } from 'react-router';
 import PatternWaves from '@/components/PatternWaves';
-import TargetCursor from '@/components/TargetCursor';
 import TitleBar from './TitleBar';
-import AppDock from './AppDock';
 
 
 export default function AppLayout() {
