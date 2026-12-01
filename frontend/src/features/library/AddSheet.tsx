@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import { CATEGORIES } from '@/features/home/homeData';
-import { addToLibrary, isSearchCached, removeFromLibrary, searchGames } from './api';
-import type { MediaType, SearchHit } from './api';
+import { STATUS, errText, saveCatalogItem, searchGames } from './api';
+import type { LibraryItem, MediaType, SearchHit } from './api';
 
 const TYPES: { type: MediaType; label: string; blurb: string }[] = [
   { type: 'game', label: 'Game', blurb: 'Something you’ve played or want to play' },
@@ -9,6 +10,13 @@ const TYPES: { type: MediaType; label: string; blurb: string }[] = [
   { type: 'book', label: 'Book', blurb: 'Something you’ve read or want to read' }
 ];
 const accent = (t: MediaType) => CATEGORIES[`${t}s` as keyof typeof CATEGORIES].accent;
+
+const Spinner = () => (
+  <span
+    aria-label="Searching"
+    className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-white/20 border-t-[#FF7171]"
+  />
+);
 
 /** IGDB lists announced-but-unreleased games; say so instead of showing a bare year. */
 const releaseLabel = (hit: SearchHit) => {
@@ -20,28 +28,44 @@ const releaseLabel = (hit: SearchHit) => {
 type Props = {
   open: boolean;
   preset?: MediaType | null;
-  userId: string;
+  library: LibraryItem[];
   onClose: () => void;
-  onAdded: () => void;
 };
 
-export default function AddSheet({ open, preset, userId, onClose, onAdded }: Props) {
+export default function AddSheet({ open, preset, library, onClose }: Props) {
+  const navigate = useNavigate();
   const [type, setType] = useState<MediaType | null>(preset ?? null);
   const [query, setQuery] = useState('');
   const [hits, setHits] = useState<SearchHit[]>([]);
   const [added, setAdded] = useState<Record<string, number>>({});
+  // Anything started or finished is hidden: re-adding it is never what you want.
+  // Backlog items stay visible so the shelf is browsable from here, marked as added.
+  const [owned, setOwned] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
-  const [fromCache, setFromCache] = useState(false);
+  const [opening, setOpening] = useState('');
   const [err, setErr] = useState('');
   const input = useRef<HTMLInputElement>(null);
+  const latest = useRef(0);
 
+  // seed from the shelf so things added in an earlier session already read "Added"
   useEffect(() => {
     if (!open) return;
     setType(preset ?? null);
     setQuery('');
     setHits([]);
     setErr('');
-  }, [open, preset]);
+    const shelved = library.filter(i => i.externalId);
+    setOwned(
+      new Set(shelved.filter(i => i.status !== STATUS.notStarted).map(i => i.externalId!))
+    );
+    setAdded(
+      Object.fromEntries(
+        shelved
+          .filter(i => i.status === STATUS.notStarted)
+          .map(i => [i.externalId!, i.mediaId] as const)
+      )
+    );
+  }, [open, preset, library]);
 
   useEffect(() => {
     if (open && type) input.current?.focus();
@@ -55,47 +79,57 @@ export default function AddSheet({ open, preset, userId, onClose, onAdded }: Pro
   }, [open, onClose]);
 
   const run = useCallback(async (q: string, force: boolean) => {
+    // functions.invoke takes no AbortSignal, so stale replies are dropped on
+    // arrival instead: only the newest request is allowed to set state
+    const ticket = ++latest.current;
     setBusy(true);
     setErr('');
     try {
-      setFromCache(!force && isSearchCached(q));
-      setHits(await searchGames(q, force));
+      const results = await searchGames(q, force);
+      if (ticket !== latest.current) return;
+      setHits(results);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Search failed.');
+      if (ticket !== latest.current) return;
+      setErr(errText(e, 'Search failed.'));
       setHits([]);
     } finally {
-      setBusy(false);
+      if (ticket === latest.current) setBusy(false);
     }
   }, []);
 
   // debounced so typing doesn't fire a request per keystroke
   useEffect(() => {
-    if (!type || query.trim().length < 2) return setHits([]);
+    if (!type || query.trim().length < 2) {
+      latest.current++;
+      setBusy(false);
+      setHits([]);
+      return;
+    }
     if (type !== 'game') return; // TMDb / Open Library not wired yet
     const t = setTimeout(() => run(query.trim(), false), 350);
     return () => clearTimeout(t);
   }, [query, type, run]);
 
-  async function toggle(hit: SearchHit) {
-    if (!type) return;
+  /** Opening a result saves the catalog rows but shelves nothing — the details page
+   *  carries the button that actually adds it. */
+  async function openHit(hit: SearchHit) {
+    if (!type || opening) return;
     setErr('');
+    setOpening(hit.externalId);
     try {
-      if (added[hit.externalId]) {
-        await removeFromLibrary(userId, added[hit.externalId]);
-        setAdded(a => {
-          const next = { ...a };
-          delete next[hit.externalId];
-          return next;
-        });
-      } else {
-        const id = await addToLibrary(userId, type, 'igdb', hit);
-        setAdded(a => ({ ...a, [hit.externalId]: id }));
-      }
-      onAdded();
+      const id = await saveCatalogItem(type, 'igdb', hit);
+      if (type !== 'game') return; // no details route for movies or books yet
+      onClose();
+      navigate(`/games/${id}`);
     } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Could not save that.');
+      setErr(errText(e, 'Could not open that.'));
+    } finally {
+      setOpening('');
     }
   }
+
+  const visible = hits.filter(h => !owned.has(h.externalId));
+  const hiddenCount = hits.length - visible.length;
 
   if (!open) return null;
 
@@ -150,13 +184,28 @@ export default function AddSheet({ open, preset, userId, onClose, onAdded }: Pro
           </div>
         ) : (
           <>
-            <input
-              ref={input}
-              value={query}
-              onChange={e => setQuery(e.target.value)}
-              placeholder={`Search ${type}s…`}
-              className="ra-field h-11.5 w-full rounded-[10px] border border-[#2E2828] bg-[#161212] px-3.5 text-[15px] text-white outline-none placeholder:text-[#6F6868] transition-[border-color,box-shadow] duration-150 focus:border-[#FF7171] focus:shadow-[0_0_0_3px_#FF717138]"
-            />
+            <div className="relative">
+              <input
+                ref={input}
+                value={query}
+                onChange={e => setQuery(e.target.value)}
+                placeholder={`Search ${type}s…`}
+                className="ra-field h-11.5 w-full rounded-[10px] border border-[#2E2828] bg-[#161212] pl-3.5 pr-20 text-[15px] text-white outline-none placeholder:text-[#6F6868] transition-[border-color,box-shadow] duration-150 focus:border-[#FF7171] focus:shadow-[0_0_0_3px_#FF717138]"
+              />
+              <div className="absolute inset-y-0 right-3 flex items-center gap-2">
+                {busy && <Spinner />}
+                {query && (
+                  <button
+                    type="button"
+                    onClick={() => { setQuery(''); input.current?.focus(); }}
+                    aria-label="Clear search"
+                    className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-[15px] text-white/45 hover:bg-white/10 hover:text-white"
+                  >
+                    ✕
+                  </button>
+                )}
+              </div>
+            </div>
 
             <div className="mt-3 flex max-h-80 flex-col gap-1.5 overflow-y-auto">
               {type !== 'game' && (
@@ -166,11 +215,15 @@ export default function AddSheet({ open, preset, userId, onClose, onAdded }: Pro
               )}
               {err && <p className="py-2 text-[13px] text-[#FF8A8A]">{err}</p>}
               {busy && <p className="py-6 text-center text-[13px] text-[#8A8383]">Searching…</p>}
-              {!busy && !err && type === 'game' && query.trim().length >= 2 && !hits.length && (
-                <p className="py-6 text-center text-[13px] text-[#8A8383]">No matches. Try another title.</p>
+              {!busy && !err && type === 'game' && query.trim().length >= 2 && !visible.length && (
+                <p className="py-6 text-center text-[13px] text-[#8A8383]">
+                  {hiddenCount
+                    ? `Already on your shelf${hiddenCount > 1 ? ` (${hiddenCount} matches)` : ''}.`
+                    : 'No matches. Try another title.'}
+                </p>
               )}
 
-              {hits.map(hit => {
+              {visible.map(hit => {
                 const on = !!added[hit.externalId];
                 const release = releaseLabel(hit);
                 return (
@@ -188,24 +241,22 @@ export default function AddSheet({ open, preset, userId, onClose, onAdded }: Pro
                     </div>
                     <button
                       type="button"
-                      onClick={() => toggle(hit)}
-                      className={`shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-[13px] font-semibold transition-colors ${
+                      onClick={() => openHit(hit)}
+                      disabled={!!opening}
+                      className={`shrink-0 whitespace-nowrap rounded-[4px] px-3 py-1.5 text-[13px] font-semibold transition-colors not-disabled:cursor-pointer disabled:cursor-wait disabled:opacity-60 ${
                         on
                           ? 'border border-[#78C896]/50 bg-[#78C896]/18 text-[#9BE3B4]'
                           : 'bg-white text-[#111] hover:bg-white/90'
                       }`}
                     >
-                      {on ? 'Added ✓' : '+ Add'}
+                      {opening === hit.externalId ? 'Opening…' : on ? 'On your shelf' : 'Open'}
                     </button>
                   </div>
                 );
               })}
 
-              {!busy && type === 'game' && hits.length > 0 && (
-                <div className="mt-1 flex items-center justify-between gap-3 border-t border-white/8 pt-2.5">
-                  <span className="text-[12px] text-[#6F6868]">
-                    {fromCache ? 'Reused from this session' : `${hits.length} from IGDB`}
-                  </span>
+              {!busy && type === 'game' && visible.length > 0 && (
+                <div className="mt-1 flex items-center justify-end border-t border-white/8 pt-2.5">
                   <button
                     type="button"
                     onClick={() => run(query.trim(), true)}

@@ -1,16 +1,10 @@
+import { useNavigate } from 'react-router';
 import { CATEGORIES } from './homeData';
 import type { CategoryKey } from './homeData';
-import { STATUS } from '@/features/library/api';
+import { STATUS_META, statusLabel } from '@/features/library/api';
 import type { LibraryItem } from '@/features/library/api';
 
 export const log = (name: string) => () => console.log(name);
-
-const STATUS_LABEL: Record<string, string> = {
-  not_started: 'Not started',
-  started: 'Started',
-  in_progress: 'In progress',
-  finished: 'Finished'
-};
 
 function Cover({ src, alt, className = '' }: { src: string | null; alt: string; className?: string }) {
   return src ? (
@@ -45,13 +39,16 @@ export function SectionHeading({ title, action }: { title: string; action?: stri
   );
 }
 
-export function ShelfCard({ item }: { item: LibraryItem }) {
-  const done = item.status === STATUS.finished;
+/** `fill` lets the card stretch to a grid column; without it it keeps the fixed
+ *  width the horizontal shelves need. */
+export function ShelfCard({ item, fill }: { item: LibraryItem; fill?: boolean }) {
+  const navigate = useNavigate();
+  const meta = STATUS_META[item.status];
   return (
     <button
       type="button"
-      onClick={log(`Card — ${item.title}`)}
-      className="w-49 shrink-0 cursor-pointer overflow-hidden rounded-[10px] bg-[#1A1416]/78 text-left shadow-[0_10px_30px_rgba(0,0,0,.35)] transition-transform duration-200 hover:-translate-y-1"
+      onClick={() => navigate(`/games/${item.mediaId}`)}
+      className={`${fill ? 'w-full' : 'w-49 shrink-0'} cursor-pointer overflow-hidden rounded-[10px] bg-[#1A1416]/78 text-left shadow-[0_10px_30px_rgba(0,0,0,.35)] transition-transform duration-200 hover:-translate-y-1`}
     >
       <Cover src={item.cover} alt={item.title} />
       <div className="px-3 pb-3 pt-2.5">
@@ -59,13 +56,9 @@ export function ShelfCard({ item }: { item: LibraryItem }) {
         <div className="mt-2 flex items-center justify-between gap-2">
           <span
             className="rounded-[4px] px-2 py-[3px] text-[11px] font-semibold"
-            style={
-              done
-                ? { background: 'rgba(120,200,150,.9)', color: '#0E2A18' }
-                : { background: 'rgba(214,110,140,.88)', color: '#2B0F18' }
-            }
+            style={meta?.pill}
           >
-            {STATUS_LABEL[item.status] ?? item.status}
+            {statusLabel(item.status, item.type)}
           </span>
           <Stars n={item.rating} />
         </div>
@@ -89,18 +82,22 @@ export function Shelf({ title, items, action }: { title: string; items: LibraryI
 /** Fan of dashed ghost cards behind an accent plus tile. */
 function GhostFan({ accent }: { accent: string }) {
   // one `transform` per card: mixing Tailwind's -translate-x-1/2 with the individual
-  // `translate` property composes them instead of combining, which breaks the fan
-  const card = 'absolute left-1/2 top-0 h-24 w-18 rounded-lg border border-dashed';
-  const at = (x: number, deg: number) => ({ transform: `translateX(calc(-50% + ${x}px)) rotate(${deg}deg)` });
+  // `translate` property composes them instead of combining, which breaks the fan.
+  // Outer cards stay unfilled — a solid fill turns the fan into one dark blob.
+  const at = (x: number, deg: number) => `translateX(calc(-50% + ${x}px)) rotate(${deg}deg)`;
 
   return (
-    <div aria-hidden className="relative mx-auto mb-7 h-24 w-80">
-      {[[-96, -16], [-50, -8], [50, 8], [96, 16]].map(([x, deg]) => (
-        <span key={x} className={`${card} border-white/25 bg-[#13101A]`} style={at(x, deg)} />
+    <div aria-hidden className="relative mx-auto mb-7 h-26 w-84">
+      {[[-104, -18], [-52, -9], [52, 9], [104, 18]].map(([x, deg]) => (
+        <span
+          key={x}
+          className="absolute left-1/2 top-1 h-24 w-18 rounded-[10px] border border-dashed border-white/30"
+          style={{ transform: at(x, deg) }}
+        />
       ))}
       <span
-        className={`${card} z-10 flex items-center justify-center text-[28px] font-bold`}
-        style={{ ...at(0, 0), borderColor: `${accent}66`, background: `${accent}1F`, color: accent }}
+        className="absolute left-1/2 top-0 z-10 flex h-26 w-20 items-center justify-center rounded-xl border-2 text-[30px] font-bold"
+        style={{ transform: at(0, 0), borderColor: accent, background: `${accent}1A`, color: accent }}
       >
         +
       </span>
@@ -118,7 +115,7 @@ export function EmptyShelf({ category, onAdd }: { category: CategoryKey; onAdd: 
       <button
         type="button"
         onClick={onAdd}
-        className="mt-6 cursor-pointer rounded-full bg-[#FF7171] px-6 py-3 text-[15px] font-bold text-[#1A0B0B] transition-colors hover:bg-[#FF8585]"
+        className="mt-6 cursor-pointer rounded-[4px] bg-[#FF7171] px-6 py-3 text-[15px] font-bold text-[#1A0B0B] transition-colors hover:bg-[#FF8585]"
       >
         + Add a {cat.singular}
       </button>

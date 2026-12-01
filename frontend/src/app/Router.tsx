@@ -3,6 +3,7 @@ import AppLayout from './layout/AppLayout';
 import AuthPage from '@/features/auth/AuthPage';
 import RequireAuth from '@/features/auth/RequireAuth';
 import HomePage from '@/features/home/HomePage';
+import GameDetailsPage from '@/features/media/GameDetailsPage';
 
 export const router = createHashRouter([
   {
@@ -10,6 +11,14 @@ export const router = createHashRouter([
     element: <AppLayout />,
     children: [
       { index: true, element: <AuthPage /> },
+      {
+        path: 'games/:id',
+        element: (
+          <RequireAuth>
+            <GameDetailsPage />
+          </RequireAuth>
+        )
+      },
       {
         path: 'home',
         element: (

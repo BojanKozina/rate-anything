@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { supabase } from '@/lib/supabaseClient';
 import AppDock from '@/app/layout/AppDock';
+import PatternWaves from '@/components/PatternWaves';
 import AddSheet from '@/features/library/AddSheet';
-import { fetchLibrary } from '@/features/library/api';
+import { cachedLibrary, clearLibraryCache, errText, fetchLibrary } from '@/features/library/api';
 import type { LibraryItem, MediaType } from '@/features/library/api';
 import CategoryPage from './CategoryPage';
+import AppLoader from './AppLoader';
 import { CATEGORIES, CATS, DISCOVER_AT, greeting, typeOf } from './homeData';
 import type { CategoryKey } from './homeData';
 import { QuickAdd, Shelf, SectionHeading, log } from './cards';
@@ -14,17 +16,24 @@ const PAGES = ['Home', 'Games', 'Movies', 'Books'] as const;
 const WIPE_MS = 700;
 const EASE = 'cubic-bezier(.65,0,.35,1)';
 const PILL =
-  'z-10 cursor-pointer rounded-full border border-white/14 bg-[#0A080A]/55 font-semibold backdrop-blur-[14px] transition-colors hover:bg-[#282022]/80';
+  'z-10 cursor-pointer rounded-[4px] border border-white/14 bg-[#0A080A]/55 font-semibold backdrop-blur-[14px] transition-colors hover:bg-[#282022]/80';
 
+// Module scope so navigating to a details page and back does not replay the
+// loader; a reload (i.e. a real boot) resets it, and so does signing out.
+let played = false;
 export default function HomePage() {
   const navigate = useNavigate();
-  const [page, setPage] = useState(0);
-  const [prev, setPrev] = useState(0);
+  // a details page sends you back to the tab you came from
+  const landing = (useLocation().state as { page?: number } | null)?.page ?? 0;
+  const [loading, setLoading] = useState(!played);
+  const [revealed, setRevealed] = useState(played);
+  const [shelvesReady, setShelvesReady] = useState(false);
+  const [page, setPage] = useState(landing);
+  const [prev, setPrev] = useState(landing);
   const [dir, setDir] = useState(1);
   const [phase, setPhase] = useState<'idle' | 'start' | 'run'>('idle');
   const [username, setUsername] = useState('');
-  const [userId, setUserId] = useState('');
-  const [items, setItems] = useState<LibraryItem[]>([]);
+  const [items, setItems] = useState<LibraryItem[]>(cachedLibrary());
   const [loadError, setLoadError] = useState('');
   const [narrow, setNarrow] = useState(() => window.innerWidth < 1500);
   const [sheet, setSheet] = useState<{ open: boolean; preset: MediaType | null }>({ open: false, preset: null });
@@ -34,16 +43,17 @@ export default function HomePage() {
       setItems(await fetchLibrary(uid));
       setLoadError('');
     } catch (e) {
-      setLoadError(e instanceof Error ? e.message : 'Could not load your shelves.');
+      setLoadError(errText(e, 'Could not load your shelves.'));
+    } finally {
+      setShelvesReady(true); // an error still releases the loader
     }
   }, []);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => {
       const u = data.session?.user;
-      if (!u) return;
+      if (!u) return setShelvesReady(true);
       setUsername(u.user_metadata?.username ?? u.email ?? '');
-      setUserId(u.id);
       reload(u.id);
     });
   }, [reload]);
@@ -55,6 +65,8 @@ export default function HomePage() {
   }, []);
 
   async function signOut() {
+    played = false;
+    clearLibraryCache();
     await supabase.auth.signOut();
     navigate('/');
   }
@@ -144,11 +156,19 @@ export default function HomePage() {
 
   return (
     <div className="relative h-full w-full overflow-hidden bg-[#060608] font-['Segoe_UI',system-ui,sans-serif] text-white">
+      {loading && (
+        <AppLoader
+          ready={shelvesReady}
+          onReveal={() => setRevealed(true)}
+          onDone={() => { played = true; setLoading(false); }}
+        />
+      )}
       <div className="absolute inset-0 isolate z-0">
-        {PAGES.map((_, i) => (
+        {revealed && PAGES.map((_, i) => (
           <div key={i} className="absolute inset-0" style={pageStyle(i)}>
             {i === 0 ? (
               <HomeContent
+                live={i === page && phase === 'idle'}
                 username={username}
                 items={items}
                 loadError={loadError}
@@ -177,9 +197,8 @@ export default function HomePage() {
       <AddSheet
         open={sheet.open}
         preset={sheet.preset}
-        userId={userId}
+        library={items}
         onClose={() => setSheet({ open: false, preset: null })}
-        onAdded={() => userId && reload(userId)}
       />
 
       {/* Dock positions itself absolutely, so its wrapper must be full-size, not
@@ -206,20 +225,21 @@ type HomeProps = {
   onAdd: (preset?: MediaType | null) => void;
 };
 
-function HomeContent({ username, items, loadError, onOpen, onAdd }: HomeProps) {
+function HomeContent({ live, username, items, loadError, onOpen, onAdd }: HomeProps & { live: boolean }) {
   const empty = items.length === 0;
   const unlocked = items.length >= DISCOVER_AT;
   const rated = items.filter(i => i.rating > 0);
 
   return (
     <>
+      <div className="absolute inset-0 overflow-hidden">
+        <PatternWaves color="#5A96D7" backgroundColor="#0A0A10" markSize={0.55} speed={0.3} cursorStrength={0.02} paused={!live} />
+      </div>
+      {/* the wave field is busy behind text, so the same scrim the category pages use */}
       <div
         aria-hidden
         className="absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(70% 60% at 50% 0%, rgba(255,113,113,.38) 0%, rgba(255,113,113,.08) 45%, transparent 70%), #0B0909'
-        }}
+        style={{ background: 'linear-gradient(180deg, rgba(8,8,11,0) 0%, rgba(8,8,11,.35) 45%, rgba(8,8,11,.92) 80%)' }}
       />
 
       <div className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin">
@@ -298,7 +318,7 @@ function DiscoverRow() {
           Suggestions grown from what you’ve rated. Follow the threads to your next game, film or book.
         </span>
       </span>
-      <span className="flex h-11.5 shrink-0 items-center rounded-full bg-white px-6 text-[15px] font-bold text-[#111]">
+      <span className="flex h-11.5 shrink-0 items-center rounded-[4px] bg-white px-6 text-[15px] font-bold text-[#111]">
         Explore →
       </span>
     </button>

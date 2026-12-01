@@ -53,7 +53,7 @@ export default function SignupPane({ active, go, onNeedsConfirm }: Props) {
     });
     setLoading(false);
     if (error) {
-      // the Profiles trigger enforces username uniqueness; surface it as a field problem
+      // the profiles trigger enforces username uniqueness; surface it as a field problem
       return setErr(/duplicate key|unique constraint/i.test(error.message)
         ? 'That username is taken.'
         : error.message);
