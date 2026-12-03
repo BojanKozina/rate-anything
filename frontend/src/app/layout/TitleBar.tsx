@@ -1,34 +1,31 @@
+import { Close, WindowMaximise, WindowMinimise } from '@/components/icons';
+
+const BTN =
+  'flex h-full w-11 cursor-pointer items-center justify-center text-ink-muted ' +
+  'transition-colors hover:bg-white/10 hover:text-ink';
 
 export default function TitleBar() {
   return (
-    <div className="flex w-full h-7 items-center backdrop-blur-lg  select-none">
+    <div className="flex h-7 w-full select-none items-center backdrop-blur-lg">
+      <div className="h-full w-full" data-webview-drag />
 
-      {/* Drag area */}
-      <div className="w-full h-full" data-webview-drag />
-
-      <div className="h-full flex justify-end">
-
-        <button
-          data-webview-minimize
-          className="h-full px-2 text-white hover:bg-white/20"
-        >
-          —
+      <div className="flex h-full justify-end">
+        <button data-webview-minimize aria-label="Minimise" className={BTN}>
+          <WindowMinimise />
         </button>
 
-        <button
-          data-webview-maximize
-          className="h-full px-2 text-white hover:bg-white/20"
-        >
-          ▢
+        <button data-webview-maximize aria-label="Maximise" className={BTN}>
+          <WindowMaximise />
         </button>
 
+        {/* the one control whose hover is destructive, so it is the one that reddens */}
         <button
           data-webview-close
-          className="h-full px-2 text-white hover:bg-red-500"
+          aria-label="Close"
+          className={`${BTN} hover:bg-coral hover:text-ink-inverse`}
         >
-          ✕
+          <Close size={12} />
         </button>
-
       </div>
     </div>
   );

@@ -1,7 +1,9 @@
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { Navigate } from 'react-router';
 import { useSession } from './useSession';
-import RotatingText from '@/components/RotatingText';
+// both are decoration: the form must be usable before either arrives
+const PatternWaves = lazy(() => import('@/components/PatternWaves'));
+const RotatingText = lazy(() => import('@/components/RotatingText'));
 import { MODES } from './authUi';
 import type { Mode } from './authUi';
 import LoginPane from './LoginPane';
@@ -22,18 +24,29 @@ export default function AuthPage() {
   const idx = MODES.indexOf(mode);
 
   // an already-signed-in user should never be shown the login form
-  if (signedIn === null) return <div className="h-full w-full bg-[#0B0909]" />;
+  if (signedIn === null) return <div className="h-full w-full bg-ground" />;
   if (signedIn) return <Navigate to="/home" replace />;
 
   return (
-    <div className="grid h-full w-full grid-cols-3">
+    <div className="relative isolate grid h-full w-full grid-cols-3">
+      <Suspense fallback={null}>
+        <div className="absolute inset-0 -z-10">
+          <PatternWaves
+            color="#2E4540"
+            backgroundColor="#0B0909"
+            cursorStrength={0.025}
+            markSize={0.75}
+            speed={0.45}
+          />
+        </div>
+      </Suspense>
       {/* Chrome autofill repaints inputs, and text-wrap has no Tailwind utility; both need real CSS. */}
       <style>{`
         .ra-field:-webkit-autofill,
         .ra-field:-webkit-autofill:hover,
         .ra-field:-webkit-autofill:focus {
-          -webkit-box-shadow: 0 0 0 40px #161212 inset;
-          -webkit-text-fill-color: #fff;
+          -webkit-box-shadow: 0 0 0 40px var(--color-sunk) inset;
+          -webkit-text-fill-color: var(--color-ink);
         }
         .ra-pretty { text-wrap: pretty; }
       `}</style>
@@ -50,19 +63,21 @@ export default function AuthPage() {
         <div className="flex min-w-0 items-center gap-7.5 text-[8cqi] font-bold text-white">
           Rate
 
+          <Suspense fallback={<span className="opacity-0">Games</span>}>
           <RotatingText
             texts={['Games', 'Movies', 'Books', 'Anything!']}
             rotationInterval={2000}
             loop={false}
           />
+          </Suspense>
         </div>
 
       </div>
 
       {/* Auth panel */}
-      <div className="relative min-w-0 overflow-hidden border-l border-white/8 bg-[#0B0909]/72 font-['Segoe_UI',system-ui,sans-serif] text-white backdrop-blur-[14px]">
+      <div className="relative min-w-0 overflow-hidden border-l border-white/8 bg-ground/72 font-['Segoe_UI',system-ui,sans-serif] text-white backdrop-blur-[14px]">
         <div
-          className="flex h-full transition-transform duration-550 ease-[cubic-bezier(.65,0,.25,1)]"
+          className="flex h-full transition-transform duration-550 ease-[cubic-bezier(.65,0,.25,1)] motion-reduce:transition-none"
           style={{
             width: `${MODES.length * 100}%`,
             transform: `translateX(-${idx * (100 / MODES.length)}%)`

@@ -1,6 +1,5 @@
 import { useRef } from 'react';
 import { Outlet } from 'react-router';
-import PatternWaves from '@/components/PatternWaves';
 import TitleBar from './TitleBar';
 
 
@@ -9,16 +8,6 @@ export default function AppLayout() {
 
   return (
     <>
-
-      <div className="absolute inset-0">
-        <PatternWaves
-          color="#2E4540"
-          backgroundColor="#0B0909"
-          cursorStrength={0.025}
-          markSize={0.75}
-          speed={0.45}
-        />
-      </div>
 
       <div className="relative flex h-screen flex-col">
         <TitleBar />

@@ -9,22 +9,25 @@ const glassStyle = {
   '--dock-panel': 'rgba(255, 255, 255, 0.08)',
   '--dock-panel-edge': 'rgba(255, 255, 255, 0.15)',
   '--dock-panel-highlight': 'rgba(255, 255, 255, 0.2)',
-  '--dock-dot': '#0a84ff',
+  '--dock-dot': 'var(--color-coral)',
 } as CSSProperties;
 
 type Props = { onHome: () => void; onAdd: () => void; addOpen: boolean };
 
 export default function AppDock({ onHome, onAdd, addOpen }: Props) {
+  // dimmed and inert: these three have no screen behind them yet, and a dock item
+  // that silently does nothing reads as broken
+  const soon = { className: 'opacity-35', onClick: undefined };
   const items = [
     { icon: glyph(Home01Icon), label: 'Home', onClick: onHome },
-    { icon: glyph(UserIcon), label: 'Profile', onClick: () => console.log('Profile') },
+    { icon: glyph(UserIcon), label: 'Profile (not built yet)', ...soon },
     {
       label: 'Add',
       onClick: onAdd,
       // the + rises out of the dock and rotates into an × while the sheet is open
       icon: (
         <span
-          className="flex h-11 w-11 -translate-y-2 items-center justify-center rounded-[14px] bg-[#FF7171] text-[#1A0B0B] shadow-[0_8px_20px_rgba(255,113,113,.4),inset_0_1px_0_rgba(255,255,255,.35)] transition-all duration-200 hover:-translate-y-3 hover:bg-[#FF8585]"
+          className="flex h-11 w-11 -translate-y-2 items-center justify-center rounded-panel bg-coral text-ink-inverse shadow-[0_8px_20px_rgba(255,113,113,.4),inset_0_1px_0_rgba(255,255,255,.35)] transition-all duration-200 hover:bg-coral-hover motion-safe:hover:-translate-y-3"
         >
           <span className="transition-transform duration-200" style={{ rotate: addOpen ? '45deg' : '0deg' }}>
             <HugeiconsIcon icon={PlusSignIcon} size={24} strokeWidth={2.6} />
@@ -32,8 +35,8 @@ export default function AppDock({ onHome, onAdd, addOpen }: Props) {
         </span>
       ),
     },
-    { icon: glyph(Notification01Icon), label: 'Notifications', onClick: () => console.log('Notifications') },
-    { icon: glyph(Store01Icon), label: 'Marketplace', onClick: () => console.log('Marketplace') },
+    { icon: glyph(Notification01Icon), label: 'Notifications (not built yet)', ...soon },
+    { icon: glyph(Store01Icon), label: 'Marketplace (not built yet)', ...soon },
   ];
 
   return (

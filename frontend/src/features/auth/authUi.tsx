@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react';
+import { ChevronLeft } from '@/components/icons';
 
 export const MODES = ['login', 'signup', 'confirm', 'confirmed', 'forgot', 'code', 'reset'] as const;
 export type Mode = (typeof MODES)[number];
@@ -12,37 +13,46 @@ export const emailError = (v: string) =>
   !v ? 'Enter your email.' : !EMAIL_RE.test(v) ? 'That doesn’t look like an email.' : '';
 
 export const FIELD =
-  'h-12 w-full rounded-[10px] border bg-[#161212] text-[15px] text-white outline-none ' +
-  'placeholder:text-[#6F6868] transition-[border-color,box-shadow] duration-150 ' +
-  // #FF717138 == rgba(255,113,113,0.22); Tailwind's scanner drops arbitrary values containing rgba() commas.
-  'focus:border-[#FF7171] focus:shadow-[0_0_0_3px_#FF717138]';
+  'h-12 w-full rounded-card border bg-sunk text-body text-ink outline-none ' +
+  'placeholder:text-ink-faint transition-[border-color,box-shadow] duration-150 ' +
+  'focus:border-coral focus:shadow-ring';
 
-export const border = (bad: boolean) => (bad ? 'border-[#FF8A8A]' : 'border-[#2E2828]');
+export const border = (bad: boolean) => (bad ? 'border-coral-soft' : 'border-sunk');
 
 export const BTN =
-  'mt-1.5 h-12 cursor-pointer rounded-[10px] bg-[#FF7171] text-[15px] font-bold text-[#1A0B0B] ' +
-  'transition-colors duration-150 hover:bg-[#FF8585] active:bg-[#F06262] disabled:cursor-default';
-export const LINK = 'cursor-pointer text-[#FF7171] hover:text-[#FF9A9A] hover:underline';
+  'mt-1.5 h-12 cursor-pointer rounded-card bg-coral text-body font-bold text-ink-inverse ' +
+  'transition-colors duration-150 hover:bg-coral-hover active:bg-coral disabled:cursor-default';
+export const LINK = 'cursor-pointer text-coral hover:text-coral-hover hover:underline';
 export const BACK =
-  'mb-1 -ml-1.5 flex h-8 cursor-pointer items-center self-start rounded-md pl-1.5 pr-2.5 ' +
-  'text-[13px] font-semibold text-[#A39C9C] hover:bg-white/6 hover:text-white';
+  'mb-1 -ml-1.5 flex h-8 cursor-pointer items-center gap-1 self-start rounded-control pl-1 pr-2.5 ' +
+  'text-meta font-semibold text-ink-muted hover:bg-white/6 hover:text-ink';
 export const TOGGLE =
-  'absolute right-1.5 top-1.5 h-9 cursor-pointer rounded-md px-2.5 text-[13px] font-semibold ' +
-  'text-[#A39C9C] hover:bg-white/6 hover:text-white';
-export const LABEL = 'text-[13px] font-semibold text-[#D6D0D0]';
+  'absolute right-1.5 top-1.5 h-9 cursor-pointer rounded-control px-2.5 text-meta font-semibold ' +
+  'text-ink-muted hover:bg-white/6 hover:text-ink';
+export const LABEL = 'text-meta font-semibold text-ink-muted';
+
+/** The arrow belongs to the icon set, not to the label string. */
+export function Back({ children, onClick }: { children: ReactNode; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className={BACK}>
+      <ChevronLeft size={16} />
+      {children}
+    </button>
+  );
+}
 
 export function Header({ title, sub }: { title: string; sub: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <h2 className="text-[30px] font-bold tracking-[-0.01em]">{title}</h2>
-      <p className="ra-pretty text-[15px] text-[#A39C9C]">{sub}</p>
+      <h2 className="text-section font-bold">{title}</h2>
+      <p className="ra-pretty text-body text-ink-muted">{sub}</p>
     </div>
   );
 }
 
 export function Note({ msg, bad }: { msg: string; bad: boolean }) {
   if (!msg) return null;
-  return <span className={`text-[13px] ${bad ? 'text-[#FF8A8A]' : 'text-[#8A8383]'}`}>{msg}</span>;
+  return <span className={`text-meta ${bad ? 'text-coral-soft' : 'text-ink-faint'}`}>{msg}</span>;
 }
 
 // m-auto, not items-center: auto margins centre a short form but collapse to 0 when it

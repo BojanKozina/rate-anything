@@ -13,20 +13,34 @@ export const STATUS = {
   gaveUp: 'gave_up'
 } as const satisfies Record<string, Status>;
 
+const v = (name: string) => `var(--color-${name})`;
+/** The chip is the one place a status colour is filled. A 70% tint toward white is
+ *  the lightest common rule under which dark ink clears 4.5:1 on all five — measured
+ *  6.48 (Not started) to 13.63 (Playing). The raw token fails: #6f6868 reads 3.02. */
+const fill = (name: string) => ({
+  background: `color-mix(in oklab, ${v(name)} 70%, white)`,
+  color: 'var(--color-ink-inverse)'
+});
+
 /** Labels and colours for every status, shared by the shelf cards and the details
  *  page so the two can never disagree again. `dot` is the solid swatch, `pill` the
  *  filled badge. */
 export const STATUS_META: Record<Status, {
   label: string;
   dot: string;
+  help: string;
   pill: { background: string; color: string };
 }> = {
-  not_started: { label: 'Not started', dot: '#6F6868', pill: { background: 'rgba(176,170,172,.85)', color: '#1A1618' } },
-  shelved:     { label: 'Shelved',     dot: '#D66E8C', pill: { background: 'rgba(214,110,140,.88)', color: '#2B0F18' } },
-  in_progress: { label: 'Playing',     dot: '#F5C451', pill: { background: 'rgba(245,196,81,.92)',  color: '#2A1F05' } },
-  finished:    { label: 'Finished',    dot: '#78C896', pill: { background: 'rgba(120,200,150,.9)',  color: '#0E2A18' } },
-  gave_up:     { label: 'Gave up',     dot: '#8A8285', pill: { background: 'rgba(138,130,133,.9)',  color: '#151113' } }
+  not_started: { label: 'Not started', dot: v('status-not-started'), help: 'On the shelf, not opened yet', pill: fill('status-not-started') },
+  shelved:     { label: 'Shelved',     dot: v('status-shelved'),     help: 'Paused, and you mean to come back', pill: fill('status-shelved') },
+  in_progress: { label: 'Playing',     dot: v('status-playing'),     help: 'Going through it right now', pill: fill('status-playing') },
+  finished:    { label: 'Finished',    dot: v('status-finished'),    help: 'Reached the end', pill: fill('status-finished') },
+  gave_up:     { label: 'Gave up',     dot: v('status-gave-up'),     help: 'Stopped, and not going back', pill: fill('status-gave-up') }
 };
+
+/** The statuses a user can choose, in order: a shelf life from untouched to
+ *  abandoned. `not_started` is pickable so a start can be taken back. */
+export const STATUS_ORDER: Status[] = [STATUS.notStarted, STATUS.inProgress, STATUS.finished, STATUS.shelved, STATUS.gaveUp];
 
 /** Only these two read differently per media type; the rest are shared. */
 const TYPED_LABEL: Partial<Record<Status, Record<MediaType, string>>> = {
@@ -44,8 +58,10 @@ export type LibraryItem = {
   cover: string | null;
   year: string | null;
   status: Status;
-  rating: number; // 0 = unrated; lives in reviews, not user_media
-  addedAt: string; // user_media.created_at — the only timestamp the table has
+  favourited: boolean;
+  rating: number; // 0 = unrated. The shelf row owns it; a review is optional on top.
+  addedAt: string; // user_media.created_at
+  finishedAt: string | null; // null on rows finished before the column existed
 };
 
 export type SearchHit = {
@@ -79,15 +95,29 @@ export const errText = (e: unknown, fallback: string): string => {
 /** Last fetch, so a remount paints shelves immediately instead of the empty state.
  *  Writes keep it honest, which is why it lives here and not in HomePage. */
 let cache: LibraryItem[] = [];
+/** Whose shelves the cache holds, so a card deep inside a shelf can write its own
+ *  row without four levels of prop drilling. */
+let owner = '';
 export const cachedLibrary = () => cache;
+/** A card writes its own row, but the page holding the shelves has its own copy of
+ *  the list and would otherwise keep a finished game sitting under "Playing". */
+const watchers = new Set<() => void>();
+export const onLibraryChange = (fn: () => void) => {
+  watchers.add(fn);
+  return () => void watchers.delete(fn);
+};
+const published = () => watchers.forEach(fn => fn());
+export const libraryOwner = () => owner;
 export const clearLibraryCache = () => {
   cache = [];
+  owner = '';
 };
 
 export async function fetchLibrary(userId: string): Promise<LibraryItem[]> {
+  owner = userId;
   const { data: links, error } = await supabase
     .from('user_media')
-    .select('media_id, status, created_at, cover_asset_id')
+    .select('media_id, status, rating, favourited, created_at, finished_at, cover_asset_id')
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
   if (error) throw error;
@@ -95,9 +125,8 @@ export async function fetchLibrary(userId: string): Promise<LibraryItem[]> {
 
   const ids = links.map(l => l.media_id);
   // separate queries rather than a PostgREST embed, which needs the FK declared
-  const [{ data: media }, { data: reviews }, { data: covers }] = await Promise.all([
+  const [{ data: media }, { data: covers }] = await Promise.all([
     supabase.from('media').select('id, name, media_type, release_date, external_id').in('id', ids),
-    supabase.from('reviews').select('media_id, rating').eq('user_id', userId).in('media_id', ids),
     supabase
       .from('media_assets')
       .select('id, media_id, path, position')
@@ -107,7 +136,6 @@ export async function fetchLibrary(userId: string): Promise<LibraryItem[]> {
   ]);
 
   const byId = new Map((media ?? []).map(m => [m.id, m]));
-  const rating = new Map((reviews ?? []).map(r => [r.media_id, r.rating]));
   // cover resolution: the one the user picked, else position 0
   const byAssetId = new Map((covers ?? []).map(c => [c.id, c.path]));
   const defaultCover = new Map<number, string>();
@@ -124,8 +152,10 @@ export async function fetchLibrary(userId: string): Promise<LibraryItem[]> {
       cover: (l.cover_asset_id ? byAssetId.get(l.cover_asset_id) : null) ?? defaultCover.get(m.id) ?? null,
       year: year(m.release_date),
       status: l.status as Status,
+      favourited: !!l.favourited,
       addedAt: l.created_at as string,
-      rating: rating.get(m.id) ?? 0
+      finishedAt: (l.finished_at as string | null) ?? null,
+      rating: (l.rating as number | null) ?? 0
     }];
   }));
 }
@@ -309,6 +339,9 @@ export type Review = {
   body: string | null;
   created_at: string;
   spoiler: boolean;
+  edited: boolean;
+  /** The status the author had when they posted, frozen at that moment — not their
+   *  shelf state today, which they are free to change without rewriting history. */
   progress: Status | null;
   username: string;
   avatar: string | null;
@@ -329,7 +362,7 @@ export type GameDetail = {
   screenshots: Asset[];
   trailers: Asset[];
   reviews: Review[];
-  mine: { status: Status; favourited: boolean; coverAssetId: number | null } | null;
+  mine: { status: Status; rating: number; favourited: boolean; coverAssetId: number | null } | null;
 };
 
 const DETAIL_SELECT =
@@ -343,12 +376,12 @@ export async function fetchGameDetail(mediaId: number, userId: string): Promise<
       supabase.from('media').select(DETAIL_SELECT).eq('id', mediaId).single(),
       supabase
         .from('reviews')
-        .select('id,user_id,rating,title,body,created_at,contains_spoiler')
+        .select('id,user_id,rating,title,body,created_at,contains_spoiler,status,edited')
         .eq('media_id', mediaId)
         .order('created_at', { ascending: false }),
       supabase
         .from('user_media')
-        .select('status,favourited,cover_asset_id')
+        .select('status,rating,favourited,cover_asset_id')
         .eq('media_id', mediaId)
         .eq('user_id', userId)
         .maybeSingle()
@@ -361,19 +394,16 @@ export async function fetchGameDetail(mediaId: number, userId: string): Promise<
   // private behind can_see_profile, the view exposes only the handle and avatar.
   const authors = [...new Set((reviews ?? []).map((r: Row) => r.user_id as string))];
   const names = new Map<string, { username: string; avatar: string | null }>();
-  const progress = new Map<string, Status>();
   if (authors.length) {
-    const [{ data: who, error: whoErr }, { data: shelf, error: shelfErr }] = await Promise.all([
-      supabase.from('profile_names').select('id,username,profile_image_url').in('id', authors),
-      supabase.from('review_progress').select('user_id,status').eq('media_id', mediaId).in('user_id', authors)
-    ]);
-    // both are cosmetic, so a failure degrades the card rather than killing the page
+    const { data: who, error: whoErr } = await supabase
+      .from('profile_names')
+      .select('id,username,profile_image_url')
+      .in('id', authors);
+    // cosmetic, so a failure degrades the card rather than killing the page
     if (whoErr) console.error('profile_names lookup failed', whoErr);
-    if (shelfErr) console.error('review_progress lookup failed', shelfErr);
     for (const p of (who ?? []) as Row[]) {
       names.set(p.id, { username: p.username, avatar: p.profile_image_url ?? null });
     }
-    for (const r of (shelf ?? []) as Row[]) progress.set(r.user_id, r.status as Status);
   }
 
   type Row = Record<string, any>;
@@ -410,13 +440,15 @@ export async function fetchGameDetail(mediaId: number, userId: string): Promise<
       body: r.body,
       created_at: r.created_at,
       spoiler: !!r.contains_spoiler,
-      progress: progress.get(r.user_id) ?? null,
+      edited: !!r.edited,
+      progress: (r.status as Status | null) ?? null,
       username: names.get(r.user_id)?.username ?? 'Someone',
       avatar: names.get(r.user_id)?.avatar ?? null
     })),
     mine: mine
       ? {
           status: (mine as Row).status as Status,
+          rating: ((mine as Row).rating as number | null) ?? 0,
           favourited: !!(mine as Row).favourited,
           coverAssetId: (mine as Row).cover_asset_id ?? null
         }
@@ -428,26 +460,68 @@ export async function fetchGameDetail(mediaId: number, userId: string): Promise<
 export async function setShelfState(
   userId: string,
   mediaId: number,
-  patch: { status?: Status; favourited?: boolean; cover_asset_id?: number | null }
+  patch: { status?: Status; rating?: number | null; favourited?: boolean; cover_asset_id?: number | null }
 ) {
+  // Finishing stamps the date and un-finishing clears it, so "Recently finished"
+  // orders by when it was finished rather than when it was added. Going back to
+  // not started drops the score with it: you cannot have rated what you never began.
+  const stamped =
+    patch.status === undefined
+      ? patch
+      : {
+          ...patch,
+          finished_at: patch.status === STATUS.finished ? new Date().toISOString() : null,
+          ...(patch.status === STATUS.notStarted ? { rating: null } : {})
+        };
+
+  // The cache moves first and every card reads from it, so one game shown in three
+  // rows can never disagree with itself. A refusal puts the old list straight back.
+  const wrote = stamped as { finished_at?: string | null; rating?: number | null };
+  const before = cache;
+  if (patch.status || wrote.rating !== undefined || patch.favourited !== undefined) {
+    cache = cache.map(i =>
+      i.mediaId === mediaId
+        ? {
+            ...i,
+            ...(patch.status ? { status: patch.status, finishedAt: wrote.finished_at ?? null } : {}),
+            ...(wrote.rating === undefined ? {} : { rating: wrote.rating ?? 0 }),
+            ...(patch.favourited === undefined ? {} : { favourited: patch.favourited })
+          }
+        : i
+    );
+    published();
+  }
+
   const { error } = await supabase
     .from('user_media')
-    .upsert({ user_id: userId, media_id: mediaId, ...patch }, { onConflict: 'user_id,media_id' });
-  if (error) throw error;
-  if (patch.status) {
-    cache = cache.map(i => (i.mediaId === mediaId ? { ...i, status: patch.status! } : i));
+    .upsert({ user_id: userId, media_id: mediaId, ...stamped }, { onConflict: 'user_id,media_id' });
+  if (error) {
+    cache = before;
+    published();
+    throw error;
   }
 }
 
 /** The caller knows the path; the cache only stores the resolved URL. */
 export function cacheCover(mediaId: number, cover: string | null) {
   cache = cache.map(i => (i.mediaId === mediaId ? { ...i, cover } : i));
+  published();
 }
 
+/** The written review. The score itself lives on the shelf row and is copied in
+ *  here as well, so a review keeps the rating it was written at. */
 export async function saveReview(
   userId: string,
   mediaId: number,
-  review: { rating: number; title?: string | null; body?: string | null; contains_spoiler?: boolean }
+  review: {
+    rating: number;
+    title?: string | null;
+    body?: string | null;
+    contains_spoiler?: boolean;
+    /** Snapshot of the author's shelf status, frozen at post time. */
+    status?: Status | null;
+    edited?: boolean;
+  }
 ) {
   const { error } = await supabase
     .from('reviews')

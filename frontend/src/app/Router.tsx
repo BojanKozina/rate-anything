@@ -1,9 +1,21 @@
+import { Suspense, lazy } from 'react';
 import { createHashRouter } from 'react-router';
 import AppLayout from './layout/AppLayout';
 import AuthPage from '@/features/auth/AuthPage';
 import RequireAuth from '@/features/auth/RequireAuth';
-import HomePage from '@/features/home/HomePage';
-import GameDetailsPage from '@/features/media/GameDetailsPage';
+
+// Everything behind the login pulls in the WebGL backgrounds, the dock and the icon
+// pack. Splitting them keeps the auth screen — the only thing a cold start renders —
+// off that payload.
+const HomePage = lazy(() => import('@/features/home/HomePage'));
+const GameDetailsPage = lazy(() => import('@/features/media/GameDetailsPage'));
+
+/** Matches the app ground, so a chunk fetch never flashes a lighter panel. */
+const guarded = (page: React.ReactNode) => (
+  <RequireAuth>
+    <Suspense fallback={<div className="h-full w-full bg-ground" />}>{page}</Suspense>
+  </RequireAuth>
+);
 
 export const router = createHashRouter([
   {
@@ -11,22 +23,8 @@ export const router = createHashRouter([
     element: <AppLayout />,
     children: [
       { index: true, element: <AuthPage /> },
-      {
-        path: 'games/:id',
-        element: (
-          <RequireAuth>
-            <GameDetailsPage />
-          </RequireAuth>
-        )
-      },
-      {
-        path: 'home',
-        element: (
-          <RequireAuth>
-            <HomePage />
-          </RequireAuth>
-        )
-      },
-    ],
-  },
+      { path: 'games/:id', element: guarded(<GameDetailsPage />) },
+      { path: 'home', element: guarded(<HomePage />) }
+    ]
+  }
 ]);

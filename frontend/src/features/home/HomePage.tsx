@@ -3,26 +3,31 @@ import { useLocation, useNavigate } from 'react-router';
 import { supabase } from '@/lib/supabaseClient';
 import AppDock from '@/app/layout/AppDock';
 import PatternWaves from '@/components/PatternWaves';
+import { ChevronLeft, ChevronRight, Lock } from '@/components/icons';
+import { useReducedMotion } from '@/components/motion';
 import AddSheet from '@/features/library/AddSheet';
-import { cachedLibrary, clearLibraryCache, errText, fetchLibrary } from '@/features/library/api';
+import { cachedLibrary, clearLibraryCache, errText, fetchLibrary, onLibraryChange } from '@/features/library/api';
 import type { LibraryItem, MediaType } from '@/features/library/api';
 import CategoryPage from './CategoryPage';
 import AppLoader from './AppLoader';
 import { CATEGORIES, CATS, DISCOVER_AT, greeting, typeOf } from './homeData';
 import type { CategoryKey } from './homeData';
-import { QuickAdd, Shelf, SectionHeading, log } from './cards';
+import { QuickAdd, Shelf, SectionHeading } from './cards';
 
 const PAGES = ['Home', 'Games', 'Movies', 'Books'] as const;
 const WIPE_MS = 700;
 const EASE = 'cubic-bezier(.65,0,.35,1)';
 const PILL =
-  'z-10 cursor-pointer rounded-[4px] border border-white/14 bg-[#0A080A]/55 font-semibold backdrop-blur-[14px] transition-colors hover:bg-[#282022]/80';
+  'z-10 cursor-pointer rounded-control border border-white/14 bg-raised/55 font-semibold backdrop-blur-[14px] transition-colors hover:bg-raised/80';
 
-// Module scope so navigating to a details page and back does not replay the
-// loader; a reload (i.e. a real boot) resets it, and so does signing out.
-let played = false;
+// sessionStorage, not module scope: navigating back far enough can reload the
+// document, and the loader replaying mid-session was the bug. A fresh launch gets
+// a fresh session and plays it; signing out clears the flag by hand.
+const PLAYED = 'loaderPlayed';
+let played = sessionStorage.getItem(PLAYED) === '1';
 export default function HomePage() {
   const navigate = useNavigate();
+  const reduced = useReducedMotion();
   // a details page sends you back to the tab you came from
   const landing = (useLocation().state as { page?: number } | null)?.page ?? 0;
   const [loading, setLoading] = useState(!played);
@@ -37,6 +42,8 @@ export default function HomePage() {
   const [loadError, setLoadError] = useState('');
   const [narrow, setNarrow] = useState(() => window.innerWidth < 1500);
   const [sheet, setSheet] = useState<{ open: boolean; preset: MediaType | null }>({ open: false, preset: null });
+
+  const session = useRef('');
 
   const reload = useCallback(async (uid: string) => {
     try {
@@ -53,10 +60,14 @@ export default function HomePage() {
     supabase.auth.getSession().then(({ data }) => {
       const u = data.session?.user;
       if (!u) return setShelvesReady(true);
+      session.current = u.id;
       setUsername(u.user_metadata?.username ?? u.email ?? '');
       reload(u.id);
     });
   }, [reload]);
+
+  // a card writes its own shelf row, so the shelves have to re-sort around it
+  useEffect(() => onLibraryChange(() => setItems(cachedLibrary())), []);
 
   useEffect(() => {
     const onResize = () => setNarrow(window.innerWidth < 1500);
@@ -66,6 +77,7 @@ export default function HomePage() {
 
   async function signOut() {
     played = false;
+    sessionStorage.removeItem(PLAYED);
     clearLibraryCache();
     await supabase.auth.signOut();
     navigate('/');
@@ -79,6 +91,10 @@ export default function HomePage() {
     setDir(direction);
     setPage(next);
     setPhase('start');
+    // Stamp the shelf you are on into THIS history entry. Back from a game pops to
+    // this entry, so the state has to live here — putting it on the game's entry
+    // (where the forward navigate would place it) is never read on the way back.
+    navigate('/home', { replace: true, state: { page: next } });
   }
   const step = (d: number) => goTo((page + d + PAGES.length) % PAGES.length, d);
 
@@ -100,7 +116,12 @@ export default function HomePage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (sheet.open) return;
+      // arrows belong to whatever has focus first: a caret in a search box, or an
+      // open menu. Only a bare page gets to page.
+      const el = e.target as HTMLElement | null;
+      if (sheet.open || el?.closest('input,textarea,[contenteditable],[role="menu"],[aria-expanded="true"]')) {
+        return;
+      }
       if (e.key === 'ArrowRight') step(1);
       if (e.key === 'ArrowLeft') step(-1);
     };
@@ -114,6 +135,14 @@ export default function HomePage() {
     if (i !== page && i !== prev) return { visibility: 'hidden' };
 
     const run = phase === 'run';
+    // Reduced motion keeps the change legible without sweeping the viewport: the
+    // incoming page fades up in place, no mask, no translate, no scale.
+    if (reduced) {
+      const fade = { transition: run ? 'opacity 160ms linear' : 'none' };
+      return i === page
+        ? { zIndex: 3, opacity: run ? 1 : 0, ...fade }
+        : { zIndex: 2, opacity: run ? 0 : 1, ...fade };
+    }
     if (i === page) {
       const mask = `linear-gradient(${dir > 0 ? 270 : 90}deg, #000 40%, transparent 60%)`;
       const pos = run ? (dir > 0 ? '100% 0' : '0% 0') : dir > 0 ? '0% 0' : '100% 0';
@@ -145,22 +174,22 @@ export default function HomePage() {
         type="button"
         onClick={() => step(d)}
         aria-label={`Go to ${target}`}
-        className={`${PILL} absolute top-1/2 flex h-13 -translate-y-1/2 items-center gap-2 px-5 text-[14px] ${d < 0 ? 'left-7' : 'right-7'}`}
+        className={`${PILL} absolute top-1/2 flex h-13 -translate-y-1/2 items-center gap-2 px-5 text-body ${d < 0 ? 'left-7' : 'right-7'}`}
       >
-        {d < 0 && <span className="text-[20px] leading-none">‹</span>}
+        {d < 0 && <ChevronLeft size={20} />}
         {!narrow && target}
-        {d > 0 && <span className="text-[20px] leading-none">›</span>}
+        {d > 0 && <ChevronRight size={20} />}
       </button>
     );
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-[#060608] font-['Segoe_UI',system-ui,sans-serif] text-white">
+    <div className="relative h-full w-full overflow-hidden bg-ground font-['Segoe_UI',system-ui,sans-serif] text-white">
       {loading && (
         <AppLoader
           ready={shelvesReady}
           onReveal={() => setRevealed(true)}
-          onDone={() => { played = true; setLoading(false); }}
+          onDone={() => { played = true; sessionStorage.setItem(PLAYED, '1'); setLoading(false); }}
         />
       )}
       <div className="absolute inset-0 isolate z-0">
@@ -180,6 +209,8 @@ export default function HomePage() {
                 category={CATS[i - 1]}
                 live={i === page && phase === 'idle'}
                 items={items}
+                loadError={loadError}
+                onRetry={async () => { if (session.current) await reload(session.current); }}
                 onAdd={() => openSheet(typeOf(CATS[i - 1]))}
               />
             )}
@@ -190,7 +221,7 @@ export default function HomePage() {
       {arrow(-1)}
       {arrow(1)}
 
-      <button type="button" onClick={signOut} className={`${PILL} absolute right-7 top-7 h-10 px-4 text-[13px]`}>
+      <button type="button" onClick={signOut} className={`${PILL} absolute right-7 top-7 h-10 px-4 text-meta`}>
         Log out
       </button>
 
@@ -229,33 +260,34 @@ function HomeContent({ live, username, items, loadError, onOpen, onAdd }: HomePr
   const empty = items.length === 0;
   const unlocked = items.length >= DISCOVER_AT;
   const rated = items.filter(i => i.rating > 0);
+  const favourites = items.filter(i => i.favourited);
 
   return (
     <>
       <div className="absolute inset-0 overflow-hidden">
-        <PatternWaves color="#5A96D7" backgroundColor="#0A0A10" markSize={0.55} speed={0.3} cursorStrength={0.02} paused={!live} />
+        <PatternWaves color="#5A96D7" backgroundColor="#0B0909" markSize={0.55} speed={0.3} cursorStrength={0.02} paused={!live} />
       </div>
       {/* the wave field is busy behind text, so the same scrim the category pages use */}
       <div
         aria-hidden
         className="absolute inset-0"
-        style={{ background: 'linear-gradient(180deg, rgba(8,8,11,0) 0%, rgba(8,8,11,.35) 45%, rgba(8,8,11,.92) 80%)' }}
+        style={{ background: 'linear-gradient(180deg, rgba(11,9,9,.55) 0%, rgba(11,9,9,.72) 45%, rgba(11,9,9,.94) 80%)' }}
       />
 
       <div className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin">
         <div className="mx-auto flex max-w-[1480px] flex-col gap-14 px-30 pb-40 pt-33">
 
           <header className="pt-9 text-center">
-            <h1 className="text-[56px] font-bold tracking-[-0.02em]">
+            <h1 className="text-display font-bold">
               {greeting()}{username && `, ${username}`}
             </h1>
-            <p className="mt-3 text-[17px] text-white/70">
+            <p className="mt-3 text-lead text-white/70">
               {empty ? 'Let’s build your shelves.' : unlocked ? 'What are we rating today?' : 'Nice start. Keep going.'}
             </p>
           </header>
 
           {loadError && (
-            <p className="rounded-xl border border-[#FF8A8A]/40 bg-[#FF8A8A]/10 p-4 text-[14px] text-[#FF8A8A]">
+            <p className="rounded-panel border border-coral-soft/40 bg-coral-soft/10 p-4 text-body text-coral-soft">
               {loadError}
             </p>
           )}
@@ -272,12 +304,16 @@ function HomeContent({ live, username, items, loadError, onOpen, onAdd }: HomePr
                     key={c}
                     type="button"
                     onClick={() => onOpen(c)}
-                    className="flex h-45 cursor-pointer flex-col justify-end overflow-hidden rounded-[14px] border border-white/10 p-5 text-left transition-transform duration-200 hover:-translate-y-1"
-                    style={{ background: `linear-gradient(160deg, ${cat.accent}2E, #0F0C12 70%)` }}
+                    className="flex h-45 cursor-pointer flex-col justify-end overflow-hidden rounded-panel border border-white/10 p-5 text-left transition-transform duration-200 motion-safe:hover:-translate-y-1"
+                    style={{
+                      background: `linear-gradient(160deg, color-mix(in oklab, ${cat.accent} 18%, transparent), var(--color-panel) 70%)`
+                    }}
                   >
-                    <span className="text-[34px] font-extrabold leading-none">{cat.name}</span>
-                    <span className="mt-2 text-[14px] text-white/70">{cat.tagline}</span>
-                    <span className="mt-3 text-[14px] font-semibold" style={{ color: cat.text }}>Open →</span>
+                    <span className="text-section font-extrabold">{cat.name}</span>
+                    <span className="mt-2 text-body text-white/70">{cat.tagline}</span>
+                    <span className="mt-3 inline-flex items-center gap-1 text-body font-semibold" style={{ color: cat.text }}>
+                      Open<ChevronRight size={15} />
+                    </span>
                   </button>
                 );
               })}
@@ -292,7 +328,11 @@ function HomeContent({ live, username, items, loadError, onOpen, onAdd }: HomePr
               </div>
             </section>
           ) : (
-            <Shelf title="Recently rated" items={rated} action="See all" />
+            <>
+              {/* Shelf renders nothing for an empty list, so no guard is needed */}
+              <Shelf title="Your favourites" items={favourites} />
+              <Shelf title="Recently rated" items={rated} />
+            </>
           )}
         </div>
       </div>
@@ -302,26 +342,23 @@ function HomeContent({ live, username, items, loadError, onOpen, onAdd }: HomePr
 
 function DiscoverRow() {
   return (
-    <button
-      type="button"
-      onClick={log('Discover')}
-      className="flex min-h-42 cursor-pointer items-center justify-between gap-8 rounded-[18px] border border-white/12 px-8.5 py-7.5 text-left shadow-[0_20px_60px_rgba(0,0,0,.35)] transition-all duration-200 hover:-translate-y-[3px] hover:border-white/28"
+    <div
+      className="flex min-h-42 items-center justify-between gap-8 rounded-panel border border-white/12 px-8.5 py-7.5 text-left shadow-panel"
       style={{
         background:
-          'radial-gradient(45% 120% at 12% 30%, rgba(91,155,255,.30), transparent 70%), radial-gradient(40% 120% at 50% 110%, rgba(255,138,61,.26), transparent 70%), radial-gradient(45% 120% at 88% 20%, rgba(181,123,255,.32), transparent 70%), #0F0C12'
+          'radial-gradient(45% 120% at 12% 30%, rgba(91,155,255,.30), transparent 70%), radial-gradient(40% 120% at 50% 110%, rgba(255,138,61,.26), transparent 70%), radial-gradient(45% 120% at 88% 20%, rgba(181,123,255,.32), transparent 70%), var(--color-panel)'
       }}
     >
       <span className="min-w-0">
-        <span className="block text-[12px] font-bold tracking-[0.12em] text-[#FF9A9A]">12 NEW PICKS</span>
-        <span className="mt-1 block text-[42px] font-extrabold leading-tight">Discover</span>
-        <span className="mt-1 block max-w-150 text-[15px] leading-relaxed text-white/78">
+        <span className="mt-1 block text-display font-extrabold">Discover</span>
+        <span className="mt-1 block max-w-150 text-body leading-relaxed text-white/78">
           Suggestions grown from what you’ve rated. Follow the threads to your next game, film or book.
         </span>
       </span>
-      <span className="flex h-11.5 shrink-0 items-center rounded-[4px] bg-white px-6 text-[15px] font-bold text-[#111]">
-        Explore →
+      <span className="flex h-11.5 shrink-0 items-center rounded-control bg-white px-6 text-body font-bold text-ink-inverse">
+        <span className="inline-flex items-center gap-1">Explore<ChevronRight size={15} /></span>
       </span>
-    </button>
+    </div>
   );
 }
 
@@ -329,23 +366,25 @@ function DiscoverLocked({ count }: { count: number }) {
   const left = Math.max(0, DISCOVER_AT - count);
   return (
     <div
-      className="flex min-h-42 items-center justify-between gap-8 rounded-[18px] border-[1.5px] border-dashed border-white/16 px-8.5 py-7.5"
+      className="flex min-h-42 items-center justify-between gap-8 rounded-panel border-[1.5px] border-dashed border-white/16 px-8.5 py-7.5"
       style={{
         background:
-          'radial-gradient(45% 120% at 12% 30%, rgba(91,155,255,.12), transparent 70%), radial-gradient(45% 120% at 88% 20%, rgba(181,123,255,.13), transparent 70%), #0F0C12'
+          'radial-gradient(45% 120% at 12% 30%, rgba(91,155,255,.12), transparent 70%), radial-gradient(45% 120% at 88% 20%, rgba(181,123,255,.13), transparent 70%), var(--color-panel)'
       }}
     >
       <div className="min-w-0">
-        <p className="text-[12px] font-bold tracking-[0.12em] text-white/45">🔒 LOCKED</p>
-        <p className="mt-1 text-[42px] font-extrabold leading-tight text-white/75">Discover</p>
-        <p className="mt-1 max-w-150 text-[15px] leading-relaxed text-white/55">
+        <p className="flex items-center gap-2.5 text-display font-extrabold text-white/75">
+          <Lock size={22} className="shrink-0 text-white/45" />
+          Discover
+        </p>
+        <p className="mt-1 max-w-150 text-body leading-relaxed text-white/55">
           Add {left} more thing{left === 1 ? '' : 's'} to your shelves and we’ll start suggesting what to play, watch and read next.
         </p>
       </div>
       <div className="shrink-0 text-right">
-        <p className="text-[28px] font-extrabold">{count} / {DISCOVER_AT}</p>
+        <p className="text-section font-extrabold">{count} / {DISCOVER_AT}</p>
         <div className="mt-2 h-1.5 w-50 overflow-hidden rounded-full bg-white/12">
-          <div className="h-full rounded-full bg-[#FF7171] transition-[width] duration-300" style={{ width: `${(count / DISCOVER_AT) * 100}%` }} />
+          <div className="h-full rounded-full bg-coral transition-[width] duration-300" style={{ width: `${(count / DISCOVER_AT) * 100}%` }} />
         </div>
       </div>
     </div>

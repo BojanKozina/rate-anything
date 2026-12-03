@@ -63,7 +63,7 @@ export default function LoginPane({ active, email, setEmail, go }: Props) {
         <label className="flex flex-col gap-2">
           <span className="flex items-baseline justify-between">
             <span className={LABEL}>Password</span>
-            <button type="button" onClick={() => go('forgot')} className={`text-[13px] ${LINK}`}>
+            <button type="button" onClick={() => go('forgot')} className={`text-meta ${LINK}`}>
               Forgot password?
             </button>
           </span>
@@ -81,12 +81,12 @@ export default function LoginPane({ active, email, setEmail, go }: Props) {
           <Note msg={bad('pw')} bad />
         </label>
 
-        <label className="flex cursor-pointer items-center gap-2.5 text-[13px] text-[#D6D0D0] select-none">
+        <label className="flex cursor-pointer select-none items-center gap-2.5 text-meta text-ink-muted">
           <input
             type="checkbox"
             checked={remember}
             onChange={e => setRememberState(e.target.checked)}
-            className="h-4 w-4 cursor-pointer rounded-sm accent-[#FF7171]"
+            className="h-4 w-4 cursor-pointer rounded-control accent-coral"
           />
           Remember me
         </label>
@@ -97,7 +97,7 @@ export default function LoginPane({ active, email, setEmail, go }: Props) {
           {loading ? 'Logging in…' : 'Log in'}
         </button>
 
-        <p className="text-center text-[14px] text-[#A39C9C]">
+        <p className="text-center text-body text-ink-muted">
           New here?{' '}
           <button type="button" onClick={() => go('signup')} className={`font-semibold ${LINK}`}>
             Create an account

@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, ClipboardEvent, FormEvent, KeyboardEvent } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { BACK, BTN, CODE_LEN, EMPTY_CODE, LABEL, LINK, Header, Note, Pane } from './authUi';
+import { BTN, CODE_LEN, EMPTY_CODE, LABEL, LINK, Back, Header, Note, Pane } from './authUi';
+import { Check } from '@/components/icons';
 import type { Mode } from './authUi';
 
 // the two flows differ only in the OTP type, the resend call and three strings
 const COPY = {
-  recovery: { back: '← Use a different email', backTo: 'forgot' as Mode, submit: 'Reset password', busy: 'Checking…' },
-  signup: { back: '← Back to sign up', backTo: 'signup' as Mode, submit: 'Confirm account', busy: 'Confirming…' }
+  recovery: { back: 'Use a different email', backTo: 'forgot' as Mode, submit: 'Reset password', busy: 'Checking…' },
+  signup: { back: 'Back to sign up', backTo: 'signup' as Mode, submit: 'Confirm account', busy: 'Confirming…' }
 };
 
 type Props = {
@@ -108,7 +109,7 @@ export default function CodePane({ active, email, kind, go, onVerified }: Props)
   return (
     <Pane active={active}>
       <form noValidate onSubmit={submit} className="flex w-full flex-col gap-5.5">
-        <button type="button" onClick={() => go(copy.backTo)} className={BACK}>{copy.back}</button>
+        <Back onClick={() => go(copy.backTo)}>{copy.back}</Back>
         <div className="mb-2">
           <Header
             title="Code sent"
@@ -132,8 +133,8 @@ export default function CodePane({ active, email, kind, go, onVerified }: Props)
                 onChange={e => onChange(i, e)}
                 onKeyDown={e => onKeyDown(i, e)}
                 onPaste={onPaste}
-                className={`h-16 min-w-0 flex-1 rounded-[10px] border bg-[#161212] text-center text-[26px] font-bold text-white caret-[#FF7171] outline-none transition-[border-color,box-shadow] duration-150 focus:border-[#FF7171] focus:shadow-[0_0_0_3px_#FF717138] ${
-                  missing && !d ? 'border-[#FF8A8A]' : d ? 'border-[#5A4646]' : 'border-[#2E2828]'
+                className={`h-16 min-w-0 flex-1 rounded-card border bg-sunk text-center text-section font-bold text-white caret-coral outline-none transition-[border-color,box-shadow] duration-150 focus:border-coral focus:shadow-ring ${
+                  missing && !d ? 'border-coral-soft' : d ? 'border-ink-faint/45' : 'border-sunk'
                 }`}
               />
             ))}
@@ -146,10 +147,10 @@ export default function CodePane({ active, email, kind, go, onVerified }: Props)
           {loading ? copy.busy : copy.submit}
         </button>
 
-        <p className="text-center text-[14px] text-[#A39C9C]">
+        <p className="text-center text-body text-ink-muted">
           Didn’t get it?{' '}
           <button type="button" onClick={resend} className={`font-semibold ${LINK}`}>
-            {resent ? 'Sent again ✓' : 'Resend code'}
+            {resent ? <span className="inline-flex items-center gap-1">Sent again<Check size={13} /></span> : 'Resend code'}
           </button>
         </p>
       </form>

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { BTN, FIELD, LABEL, LINK, TOGGLE, BACK, Header, Note, Pane, border, emailError, USER_RE } from './authUi';
+import { BTN, Back, FIELD, LABEL, LINK, TOGGLE, Header, Note, Pane, border, emailError, USER_RE } from './authUi';
 import type { Mode } from './authUi';
 
 type Props = {
@@ -68,7 +68,7 @@ export default function SignupPane({ active, go, onNeedsConfirm }: Props) {
   return (
     <Pane active={active}>
       <form noValidate onSubmit={submit} className="flex w-full flex-col gap-4.5">
-        <button type="button" onClick={() => go('login')} className={BACK}>← Back to log in</button>
+        <Back onClick={() => go('login')}>Back to log in</Back>
         <div className="mb-1.5">
           <Header title="Create your account" sub="One shelf for everything you play, watch and read." />
         </div>
@@ -129,7 +129,7 @@ export default function SignupPane({ active, go, onNeedsConfirm }: Props) {
           {loading ? 'Creating account…' : 'Create account'}
         </button>
 
-        <p className="text-center text-[14px] text-[#A39C9C]">
+        <p className="text-center text-body text-ink-muted">
           Already have an account?{' '}
           <button type="button" onClick={() => go('login')} className={`font-semibold ${LINK}`}>
             Log in

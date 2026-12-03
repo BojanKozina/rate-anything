@@ -88,12 +88,12 @@ export default function AppLoader({
       style={{ opacity: f.loaderOpacity }}
     >
       <div
-        className="absolute overflow-hidden bg-[#FF7171]"
+        className="absolute overflow-hidden bg-coral"
         style={{ left: `${f.left}%`, top: `${f.top}%`, width: `${f.width}%`, height: `${f.height}%` }}
       >
-        <div className="absolute inset-x-0 bottom-0 bg-[#0B0909]" style={{ height: `${f.panel}%` }} />
+        <div className="absolute inset-x-0 bottom-0 bg-ground" style={{ height: `${f.panel}%` }} />
         <div
-          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-[14px] font-semibold text-[#1A0B0B] tabular-nums"
+          className="absolute left-3.5 top-1/2 -translate-y-1/2 text-body font-semibold text-ink-inverse tabular-nums"
           style={{ opacity: f.pctOpacity }}
         >
           {f.pct}%

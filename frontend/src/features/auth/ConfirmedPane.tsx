@@ -1,3 +1,4 @@
+import { Check } from '@/components/icons';
 import { BTN, Header, Pane } from './authUi';
 import type { Mode } from './authUi';
 
@@ -9,9 +10,9 @@ export default function ConfirmedPane({ active, username, go }: Props) {
       <div className="flex w-full flex-col gap-5.5">
         <div
           aria-hidden
-          className="flex h-14 w-14 items-center justify-center rounded-full bg-[#FF7171] text-[26px] font-bold text-[#1A0B0B]"
+          className="flex h-14 w-14 items-center justify-center rounded-full bg-coral text-ink-inverse"
         >
-          ✓
+          <Check size={24} />
         </div>
 
         <Header

@@ -1,11 +1,107 @@
-  @import "tailwindcss";
+@import "tailwindcss";
 
+/* `static` so every token is emitted to :root, not only the ones a utility class
+   happens to reference — the status colours are read through var() from JS. */
+@theme static {
+  /* --- type ------------------------------------------------------------- */
+  --font-sans: "Segoe UI", system-ui, sans-serif;
+
+  /* Six steps replacing twenty one-off text-[Npx] values. Display sizes carry
+     their own tracking and leading so a heading never needs three extra classes. */
+  --text-micro: 11px;
+  --text-micro--line-height: 1.3;
+  --text-meta: 13px;
+  --text-meta--line-height: 1.4;
+  --text-body: 15px;
+  --text-body--line-height: 1.55;
+  --text-lead: 17px;
+  --text-lead--line-height: 1.5;
+  --text-title: 22px;
+  --text-title--line-height: 1.15;
+  --text-title--letter-spacing: -0.015em;
+  --text-section: 28px;
+  --text-section--line-height: 1.1;
+  --text-section--letter-spacing: -0.02em;
+  --text-display: 44px;
+  --text-display--line-height: 1.02;
+  --text-display--letter-spacing: -0.025em;
+  --text-hero: 64px;
+  --text-hero--line-height: 0.98;
+  --text-hero--letter-spacing: -0.03em;
+
+  /* --- surfaces --------------------------------------------------------- */
+  /* Eleven unnamed near-blacks collapsed into one ramp: app ground, panel,
+     raised card, and the overlay that sits above everything. */
+  --color-ground: #0b0909;
+  --color-panel: #120e10;
+  --color-raised: #1a1416;
+  --color-sunk: #161212;
+  --color-scrim: #050405;
+
+  /* --- ink -------------------------------------------------------------- */
+  --color-ink: #ffffff;
+  --color-ink-muted: #b7aeae;
+  --color-ink-faint: #8a8383;
+  --color-ink-inverse: #1a0b0b;
+
+  /* --- accents ---------------------------------------------------------- */
+  /* Nine hand-mixed variants of the brand coral become three deliberate steps. */
+  --color-coral: #ff7171;
+  --color-coral-hover: #ff8585;
+  --color-coral-soft: #ff8a8a;
+  --color-gold: #f5c451;
+  --color-games: #5b9bff;
+  --color-movies: #ff8a3d;
+  --color-books: #b57bff;
+  --color-games-tint: #9cc3ff;
+  --color-movies-tint: #ffb27a;
+  --color-books-tint: #d2aeff;
+
+  /* --- status ----------------------------------------------------------- */
+  --color-status-not-started: #6f6868;
+  --color-status-shelved: #d66e8c;
+  --color-status-playing: #f5c451;
+  --color-status-finished: #78c896;
+  --color-status-gave-up: #8a8285;
+
+  /* --- shape ------------------------------------------------------------ */
+  /* Fourteen radii become three: controls, cards, and the panels that hold them. */
+  --radius-control: 4px;
+  --radius-card: 10px;
+  --radius-panel: 14px;
+
+  /* --- depth ------------------------------------------------------------ */
+  --shadow-card: 0 10px 30px rgb(0 0 0 / 0.35);
+  --shadow-panel: 0 20px 60px rgb(0 0 0 / 0.45);
+  --shadow-lifted: 0 30px 80px rgb(0 0 0 / 0.7);
+  --shadow-ring: 0 0 0 3px color-mix(in oklab, var(--color-coral) 22%, transparent);
+}
 
 html,
 body,
 #root {
   margin: 0;
   height: 100%;
-  background: #0b0909;
+  background: var(--color-ground);
 }
 
+/* The surfaces nobody draws still belong to the palette: selection, caret,
+   scrollbars and focus all ship as browser grey otherwise. */
+::selection {
+  background: color-mix(in oklab, var(--color-coral) 32%, transparent);
+  color: var(--color-ink);
+}
+
+* {
+  caret-color: var(--color-coral);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in oklab, var(--color-ink) 18%, transparent) transparent;
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-coral);
+  outline-offset: 2px;
+}

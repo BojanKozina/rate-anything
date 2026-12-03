@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { BACK, BTN, CODE_LEN, FIELD, LABEL, Header, Note, Pane, border, emailError } from './authUi';
+import { BTN, Back, CODE_LEN, FIELD, LABEL, Header, Note, Pane, border, emailError } from './authUi';
 import type { Mode } from './authUi';
 
 type Props = {
@@ -41,7 +41,7 @@ export default function ForgotPane({ active, loginEmail, email, setEmail, go, on
   return (
     <Pane active={active}>
       <form noValidate onSubmit={submit} className="flex w-full flex-col gap-5.5">
-        <button type="button" onClick={() => go('login')} className={BACK}>← Back to log in</button>
+        <Back onClick={() => go('login')}>Back to log in</Back>
         <div className="mb-2">
           <Header
             title="Forgot password"

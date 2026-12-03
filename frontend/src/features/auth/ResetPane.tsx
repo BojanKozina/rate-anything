@@ -1,3 +1,4 @@
+import { Check } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { supabase } from '@/lib/supabaseClient';
@@ -80,7 +81,9 @@ export default function ResetPane({ active, onDone }: Props) {
         <Note msg={err} bad />
 
         <button type="submit" disabled={loading || done} className={BTN}>
-          {done ? 'Password updated ✓' : loading ? 'Saving…' : 'Save new password'}
+          {done ? (
+            <span className="inline-flex items-center justify-center gap-1.5">Password updated<Check size={15} /></span>
+          ) : loading ? 'Saving…' : 'Save new password'}
         </button>
       </form>
     </Pane>
