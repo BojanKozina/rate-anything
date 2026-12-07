@@ -35,6 +35,14 @@ export const ChevronDown = ({ size = 14, className }: P) => (
   </svg>
 );
 
+/** Filled, not stroked: the play badge is a solid triangle on a solid disc. Takes its
+ *  colour from the text colour, so a caller sets it with a class like the rest. */
+export const Play = ({ size = 14, className }: P) => (
+  <svg width={size} height={size} viewBox="0 0 24 24" fill="currentColor" aria-hidden className={className}>
+    <path d="M8 5v14l11-7z" />
+  </svg>
+);
+
 export const Check = ({ size = 14, className }: P) => (
   <svg {...stroke(size, className)} strokeWidth={2.6}>
     <path d="M4 12.5l5 5L20 6.5" />

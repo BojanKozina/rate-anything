@@ -2,33 +2,48 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router';
 import { supabase } from '@/lib/supabaseClient';
 import {
+  CREDIT_ROLES,
   STATUS,
   STATUS_META,
   STATUS_ORDER,
-  statusLabel,
   cacheCover,
+  castPhoto,
+  detailError,
   errText,
   fetchGameDetail,
+  removeFromLibrary,
+  REVIEW_PAGE,
   saveReview,
   setShelfState,
-  shelveMedia
+  shelveMedia,
+  statusLabel
 } from '@/features/library/api';
+import { StatusOptions } from '@/features/library/StatusOptions';
+import { CATS } from '@/features/home/homeData';
 import type { Asset, GameDetail, MediaType, Status } from '@/features/library/api';
-import { Check, ChevronDown, Close, Heart, Star } from '@/components/icons';
-import { DASHED, Picker, activeEdge } from '@/components/controls';
+import { Check, ChevronDown, Close, Heart, Play, Star } from '@/components/icons';
+import { StarPicker, Stars } from '@/components/stars';
+import { DASHED, MENU, Picker, activeEdge } from '@/components/controls';
 import type { Option } from '@/components/controls';
 import { useDialog, useMenu } from '@/components/overlay';
 import { useReducedMotion } from '@/components/motion';
 
-// the design shows these two roles only, in this order
-const CREDIT_ROLES = ['developer', 'publisher'];
+/** Shown when a catalog row predates external_source being stored. */
+const SOURCE_LABEL: Partial<Record<MediaType, string>> = { game: 'IGDB', movie: 'TMDb' };
+/** A frame grabbed from the thing itself, whatever the thing is. */
+const SHOTS_LABEL: Record<MediaType, string> = { game: 'Screenshots', movie: 'Stills', book: 'Images' };
+/** Opens the nudge to write the first review, so it has to match the medium. */
+const DID_IT: Record<MediaType, string> = { game: 'Played it?', movie: 'Seen it?', book: 'Read it?' };
+/** Above this many names, "Full cast" is offered: fewer than this fits one row on
+ *  any sane width, so the toggle would reveal nothing. */
+const CAST_PREVIEW = 8;
 const CORAL =
   'h-10 cursor-pointer rounded-control bg-coral px-[18px] text-body font-bold text-ink-inverse hover:bg-coral-hover';
 const PANEL = 'rounded-control border border-white/8 bg-panel/62';
 const HEAD = 'text-title font-bold';
 // rgba() inside an arbitrary value makes Tailwind drop the rule, so the ring is hex-alpha
 const FIELD =
-  'bg-sunk text-body text-white outline-none rounded-control border border-sunk ' +
+  'bg-sunk text-body text-white outline-none rounded-control border border-line ' +
   'transition-[border-color,box-shadow] duration-150 placeholder:text-ink-faint ' +
   'focus:border-coral focus:shadow-ring';
 const AVATAR_BG = ['var(--color-gold)', 'var(--color-games)', 'var(--color-coral)', 'var(--color-status-finished)', 'var(--color-books)'];
@@ -41,7 +56,6 @@ type RvSort = (typeof RV_SORTS)[number];
 /** A review body is user text with no spaces guaranteed, so it has to be allowed
  *  to break mid-word; without this one unbroken run widens the whole column. */
 const PROSE = '[overflow-wrap:anywhere] whitespace-pre-line';
-const TYPE: MediaType = 'game';
 type Review = GameDetail['reviews'][number];
 /** Own review first, then whatever order the fetch gave (newest first). */
 const mineFirst = (userId: string) => (a: Review, b: Review) =>
@@ -97,25 +111,24 @@ function Thumb({ url, big, className }: { url: string; big?: boolean; className?
 }
 const trailerName = (t: Asset, i: number) => t.name || `Trailer ${i + 1}`;
 
-const Stars = ({ n, size }: { n: number; size: number }) => (
-  <span role="img" className="flex items-center gap-px" aria-label={`${n} of 5`}>
-    {[1, 2, 3, 4, 5].map(i => (
-      <Star key={i} size={size} on={i <= n} className={i <= n ? 'text-gold' : 'text-white/40'} />
-    ))}
-  </span>
-);
-
-export default function GameDetailsPage() {
+/** One page for every medium: the catalog row, the shelf row and the review list are
+ *  the same shape whatever it is. `type` only picks the wording and the credit roles. */
+export default function MediaDetailsPage({ type }: { type: MediaType }) {
+  const TYPE = type;
+  // the design shows these two roles only, in this order
+  const ROLES = CREDIT_ROLES[type];
+  const ACCENT = `var(--color-${type}s)`;
   const { id } = useParams();
   const navigate = useNavigate();
   const mediaId = Number(id);
-  const back = () => navigate('/home', { state: { page: 1 } });
+  // page 0 is the greeting; the category pages follow CATS in order
+  const back = () =>
+    navigate('/home', { state: { page: CATS.indexOf(`${type}s` as (typeof CATS)[number]) + 1 } });
 
   const [userId, setUserId] = useState('');
   const [game, setGame] = useState<GameDetail | null>(null);
   const [err, setErr] = useState('');
   const [saveErr, setSaveErr] = useState('');
-  const [hover, setHover] = useState(0);
   const [composing, setComposing] = useState(false);
   /** The review's own copy of everything. It starts from the shelf but is never
    *  written back to it: a review is what you thought then, not what you think now. */
@@ -126,28 +139,35 @@ export default function GameDetailsPage() {
     status: Status | null;
     rating: number;
   }>({ title: '', body: '', spoiler: false, status: null, rating: 0 });
-  const [draftStar, setDraftStar] = useState(0);
   /** true = just added, false = just removed, null = no toast. */
   const [favNote, setFavNote] = useState<boolean | null>(null);
   const reducedMotion = useReducedMotion();
   const [pop, setPop] = useState(false);
   const favTimer = useRef<number | null>(null);
+  /** Set when hearting an unshelved game had to create the shelf row, so Undo can
+   *  take it back out instead of leaving a Not started game nobody added. */
+  const addedByHeart = useRef(false);
   const [draftErr, setDraftErr] = useState('');
   const [revealed, setRevealed] = useState<number[]>([]);
   const [flash, setFlash] = useState<number | null>(null);
   const rv = useReviewFilters();
   const [picking, setPicking] = useState(false);
+  const [confirming, setConfirming] = useState(false);
   const composer = useRef<HTMLFormElement>(null);
+
+  /** How many reviews the last fetch asked for. A ref, so the reloads after posting
+   *  or removing keep whatever the reader has already pulled in. */
+  const reviewCap = useRef(REVIEW_PAGE);
 
   const load = useCallback(
     async (uid: string) => {
       try {
-        setGame(await fetchGameDetail(mediaId, uid));
+        setGame(await fetchGameDetail(mediaId, uid, reviewCap.current));
       } catch (e) {
-        setErr(errText(e, 'Could not load this game.'));
+        setErr(errText(e, `Could not load this ${type}.`));
       }
     },
-    [mediaId]
+    [mediaId, type]
   );
 
   useEffect(() => {
@@ -167,18 +187,18 @@ export default function GameDetailsPage() {
     if (favTimer.current) window.clearTimeout(favTimer.current);
   }, []);
 
-  if (err) return <Shell onBack={back}><p className="text-body text-coral-soft">{err}</p></Shell>;
-  if (!game) return <Shell onBack={back}><div className="h-40" /></Shell>;
+  if (err) return <Shell type={type} onBack={back}><p className="text-body text-coral-soft">{err}</p></Shell>;
+  if (!game) return <Shell type={type} onBack={back}><div className="h-40" /></Shell>;
 
   const myReview = game.reviews.find(r => r.user_id === userId) ?? null;
   const rating = game.mine?.rating ?? 0;
   const cover = (game.mine?.coverAssetId
     ? game.covers.find(c => c.id === game.mine!.coverAssetId)?.path
     : null) ?? game.covers[0]?.path ?? null;
-  const credits = CREDIT_ROLES.flatMap(role => game.credits.filter(c => c.role === role));
-  const developer = game.credits.find(c => c.role === 'developer')?.name;
-  const publisher = game.credits.find(c => c.role === 'publisher')?.name;
-  const meta = [game.releaseDate?.slice(0, 4), developer, publisher].filter(Boolean).join(' · ');
+  const credits = ROLES.flatMap(role => game.credits.filter(c => c.role === role));
+  const madeBy = game.credits.find(c => c.role === ROLES[0])?.name;
+  const releasedBy = game.credits.find(c => c.role === ROLES[1])?.name;
+  const meta = [game.releaseDate?.slice(0, 4), madeBy, releasedBy].filter(Boolean).join(' · ');
 
   // search results open here before being added, so there may be no shelf row at all
   const shelved = !!game.mine;
@@ -186,6 +206,8 @@ export default function GameDetailsPage() {
   const untouched = !game.mine?.status || game.mine.status === STATUS.notStarted;
 
   const recent = [...game.reviews].sort(mineFirst(userId)).slice(0, 4);
+  // a trailer whose URL carries no YouTube id would render an empty black player
+  const playable = game.trailers.filter(t => ytId(t.path));
 
   /** Clicking a clamped card has to make the full review reachable before it can
    *  scroll to it: clear the filters, raise the limit, un-hide the spoiler. The
@@ -205,7 +227,9 @@ export default function GameDetailsPage() {
     window.setTimeout(() => setFlash(null), 2400);
   }
 
-  const counts = [5, 4, 3, 2, 1].map(n => game.reviews.filter(r => r.rating === n).length);
+  const counts = [5, 4, 3, 2, 1].map(
+    n => game.reviews.filter(r => Math.round(r.rating) === n).length
+  );
   const avg = game.reviews.length
     ? game.reviews.reduce((sum, r) => sum + r.rating, 0) / game.reviews.length
     : 0;
@@ -219,7 +243,6 @@ export default function GameDetailsPage() {
       status: myReview?.progress ?? game.mine?.status ?? null,
       rating: myReview?.rating ?? rating
     });
-    setDraftStar(0);
     setComposing(true);
   };
 
@@ -255,8 +278,10 @@ export default function GameDetailsPage() {
     setPop(true);
     window.setTimeout(() => setPop(false), 220);
     // the upsert creates the row if liking is the first thing you do here
-    const ok = await patchMine(game!.mine ? { favourited: next } : { favourited: next, status: STATUS.notStarted });
+    const fresh = !game!.mine;
+    const ok = await patchMine(fresh ? { favourited: next, status: STATUS.notStarted } : { favourited: next });
     if (!ok) return;
+    addedByHeart.current = fresh;
     setFavNote(next);
     if (favTimer.current) window.clearTimeout(favTimer.current);
     favTimer.current = window.setTimeout(() => setFavNote(null), 3200);
@@ -267,6 +292,12 @@ export default function GameDetailsPage() {
     const back = !favNote;
     setFavNote(null);
     if (favTimer.current) window.clearTimeout(favTimer.current);
+    // Undoing the click that shelved the game takes the row with it. Nothing else can
+    // be lost here: a game added seconds ago has no review.
+    if (addedByHeart.current) {
+      addedByHeart.current = false;
+      return removeGame();
+    }
     await patchMine({ favourited: back });
   }
 
@@ -296,8 +327,26 @@ export default function GameDetailsPage() {
       await shelveMedia(userId, mediaId, STATUS.notStarted);
       await load(userId);
     } catch (e) {
-      setSaveErr(errText(e, 'Could not add this game.'));
+      setSaveErr(errText(e, `Could not add this ${type}.`));
     }
+  }
+
+  /** Reload rather than patch `mine` to null: the review list has to lose the
+   *  removed review too, and `load` already fetches both. */
+  async function removeGame() {
+    setConfirming(false);
+    setSaveErr('');
+    try {
+      await removeFromLibrary(userId, mediaId);
+      await load(userId);
+    } catch (e) {
+      setSaveErr(errText(e, `Could not remove this ${type}.`));
+    }
+  }
+
+  async function loadOlderReviews() {
+    reviewCap.current += REVIEW_PAGE;
+    await load(userId);
   }
 
   async function postReview() {
@@ -320,7 +369,7 @@ export default function GameDetailsPage() {
   }
 
   return (
-    <Shell cover={cover} onBack={back}>
+    <Shell cover={cover} type={type} onBack={back}>
       {/* hero */}
       <section className="relative z-10 flex flex-wrap items-end gap-11">
         <div className="flex w-65 shrink-0 flex-col gap-2.5">
@@ -353,13 +402,13 @@ export default function GameDetailsPage() {
             {avg > 0 && (
               <>
                 <span className="text-section font-extrabold">{avg.toFixed(1)}</span>
-                <Stars n={Math.round(avg)} size={18} />
+                <Stars n={Math.round(avg * 2) / 2} size={18} />
               </>
             )}
             <span className="text-meta text-ink-muted">
               {game.reviews.length} {game.reviews.length === 1 ? 'review' : 'reviews'} here
               {game.externalRatingCount
-                ? ` · ${game.externalRatingCount} ratings on ${game.externalSource ?? 'IGDB'}`
+                ? ` · ${game.externalRatingCount} ratings on ${SOURCE_LABEL[type] ?? game.externalSource ?? 'the web'}`
                 : ''}
             </span>
           </div>
@@ -367,6 +416,7 @@ export default function GameDetailsPage() {
           {/* action bar */}
           <div className="mt-1.5 flex flex-wrap items-center gap-5 rounded-control border border-white/8 bg-panel/70 p-4 backdrop-blur-[14px]">
             <StatusMenu
+              type={type}
               value={game.mine?.status ?? null}
               disabled={!shelved}
               onPick={status => patchMine({ status })}
@@ -377,23 +427,13 @@ export default function GameDetailsPage() {
               title={untouched ? 'Set a status before rating this' : undefined}
             >
               <span className="whitespace-nowrap text-meta text-ink-muted">Your rating</span>
-              <div className="flex gap-0.5" onMouseLeave={() => setHover(0)}>
-                {[1, 2, 3, 4, 5].map(n => (
-                  <button
-                    key={n}
-                    type="button"
-                    disabled={composing || untouched}
-                    aria-label={`${n} stars`}
-                    onMouseEnter={() => setHover(n)}
-                    onClick={() => pickRating(n)}
-                    className={`flex h-8 w-[30px] items-center justify-center transition-transform duration-100 not-disabled:cursor-pointer not-disabled:motion-safe:hover:scale-112 disabled:cursor-not-allowed ${
-                      n <= (composing || untouched ? rating : hover || rating) ? 'text-gold' : 'text-white/40'
-                    }`}
-                  >
-                    <Star size={24} on={n <= (composing || untouched ? rating : hover || rating)} />
-                  </button>
-                ))}
-              </div>
+              <StarPicker
+                value={rating}
+                onPick={pickRating}
+                size={24}
+                box="h-8"
+                disabled={composing || untouched}
+              />
             </div>
 
             <div className="ml-auto flex shrink-0 items-center gap-2.5">
@@ -420,6 +460,7 @@ export default function GameDetailsPage() {
                   />
                 </button>
               )}
+              {shelved && <MoreMenu onRemove={() => setConfirming(true)} />}
               {shelved ? (
                 <button
                   type="button"
@@ -432,16 +473,24 @@ export default function GameDetailsPage() {
                 </button>
               ) : (
                 <button type="button" onClick={addToShelf} className={`${CORAL} whitespace-nowrap`}>
-                  Add game
+                  Add {type}
                 </button>
               )}
             </div>
           </div>
           {saveErr && <p className="text-meta text-coral-soft">{saveErr}</p>}
+          {detailError(mediaId) && (
+            <p className="text-meta text-coral-soft">
+              Some details could not be saved, so parts of this page may be missing.
+              Re-open it from the add sheet to try again.
+            </p>
+          )}
         </div>
       </section>
 
-      {game.trailers.length > 0 && <Trailers list={game.trailers} />}
+      {game.cast.length > 0 && <Cast list={game.cast} />}
+
+      {playable.length > 0 && <Trailers list={playable} />}
 
       {picking && (
         <CoverPicker
@@ -453,10 +502,19 @@ export default function GameDetailsPage() {
         />
       )}
 
+      {confirming && (
+        <ConfirmRemove
+          title={game.name}
+          hasReview={!!myReview}
+          onCancel={() => setConfirming(false)}
+          onConfirm={removeGame}
+        />
+      )}
+
       {/* screenshots — the whole section goes away when there are none */}
       {game.screenshots.length > 0 && (
         <section className="flex flex-col gap-4">
-          <h2 className={HEAD}>Screenshots</h2>
+          <h2 className={HEAD}>{SHOTS_LABEL[type]}</h2>
           <div className="flex gap-4 overflow-x-auto pb-1.5 [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin">
             {game.screenshots.map(sc => (
               <img
@@ -495,8 +553,8 @@ export default function GameDetailsPage() {
                     <span className="truncate text-body font-semibold">{t.name}</span>
                     <span className="h-1.5 overflow-hidden rounded-[1px] bg-white/8">
                       <span
-                        className="block h-full rounded-[1px] bg-games"
-                        style={{ width: `${Math.round(t.accuracy * 100)}%` }}
+                        className="block h-full rounded-[1px]"
+                        style={{ width: `${Math.round(t.accuracy * 100)}%`, background: ACCENT }}
                       />
                     </span>
                     <span className="text-right text-meta tabular-nums text-ink-muted">
@@ -568,7 +626,7 @@ export default function GameDetailsPage() {
             <div className="flex flex-col items-center gap-2 rounded-control border-[1.5px] border-dashed border-white/16 bg-panel/50 px-5 py-8 text-center">
               <span className="text-body font-bold">No reviews yet</span>
               <span className="text-pretty text-body text-ink-muted">
-                Played it? Be the first to say what you thought.
+                {DID_IT[type]} Be the first to say what you thought.
               </span>
               {!untouched && (
                 <button type="button" onClick={openCompose} className={`${CORAL} mt-1.5`}>
@@ -592,27 +650,18 @@ export default function GameDetailsPage() {
                 <span className="flex items-center gap-3">
                   <StatusMenu
                     compact
+                    type={type}
                     options={ON_REVIEW}
                     value={draft.status}
                     onPick={s => setDraft({ ...draft, status: s })}
                   />
-                  <span className="flex items-center" onMouseLeave={() => setDraftStar(0)}>
-                    {[1, 2, 3, 4, 5].map(n => (
-                      <button
-                        key={n}
-                        type="button"
-                        aria-label={`Rate this review ${n} of 5`}
-                        onMouseEnter={() => setDraftStar(n)}
-                        onClick={() => setDraft({ ...draft, rating: n })}
-                        className="-my-1.5 flex h-[25px] w-[25px] cursor-pointer items-center justify-center transition-transform duration-100 motion-safe:hover:scale-115"
-                      >
-                        <Star
-                          size={18}
-                          on={n <= (draftStar || draft.rating)}
-                          className={n <= (draftStar || draft.rating) ? 'text-gold' : 'text-white/40'}
-                        />
-                      </button>
-                    ))}
+                  <span className="-my-1.5 flex items-center py-1.5">
+                    <StarPicker
+                      value={draft.rating}
+                      onPick={(n: number) => setDraft({ ...draft, rating: n })}
+                      size={18}
+                      box="h-[25px]"
+                    />
                   </span>
                 </span>
                 <span className="w-full text-micro text-ink-faint">
@@ -699,6 +748,8 @@ export default function GameDetailsPage() {
           revealed={revealed}
           reveal={id => setRevealed(v => (v.includes(id) ? v : [...v, id]))}
           flash={flash}
+          more={game.moreReviews}
+          onMore={loadOlderReviews}
           state={rv}
         />
       )}
@@ -831,7 +882,8 @@ function ReviewCard({
         <button
           type="button"
           onClick={reveal}
-          className="cursor-pointer rounded-control border border-dashed border-white/14 px-4 py-5 text-center text-body text-games transition-colors hover:border-white/28 hover:bg-white/4"
+          style={{ color: `var(--color-${type}s)` }}
+          className="cursor-pointer rounded-control border border-dashed border-white/14 px-4 py-5 text-center text-body transition-colors hover:border-white/28 hover:bg-white/4"
         >
           This review contains spoilers. Click to reveal.
         </button>
@@ -873,7 +925,9 @@ function AllReviews({
   revealed,
   reveal,
   flash,
-  state
+  state,
+  more,
+  onMore
 }: {
   reviews: Review[];
   type: MediaType;
@@ -882,6 +936,9 @@ function AllReviews({
   reveal: (id: number) => void;
   flash: number | null;
   state: RvState;
+  /** The game has reviews older than the ones fetched. */
+  more: boolean;
+  onMore: () => void;
 }) {
   const { rating, who, sort, hide, limit, setLimit, openId, setOpenId, narrowed } = state;
   const sentinel = useRef<HTMLDivElement>(null);
@@ -986,6 +1043,14 @@ function AllReviews({
         <div ref={sentinel} className="py-2 text-center text-meta text-white/50">
           Loading more reviews…
         </div>
+      ) : more ? (
+        <button
+          type="button"
+          onClick={onMore}
+          className="mx-auto mt-1 h-10 cursor-pointer rounded-control border border-white/16 px-[18px] text-body font-bold text-white/85 transition-colors hover:border-white/28 hover:bg-white/6"
+        >
+          Load older reviews
+        </button>
       ) : (
         reviews.length > 10 && (
           <p className="py-2 text-center text-meta text-white/50">
@@ -996,6 +1061,73 @@ function AllReviews({
     </section>
   );
 }
+
+/** Billed cast. Photos are TMDB paths, so the size is chosen here rather than being
+ *  frozen into the row when the film was added. */
+function Cast({ list }: { list: GameDetail['cast'] }) {
+  const [all, setAll] = useState(false);
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <h2 className={HEAD}>Cast</h2>
+        <span className="text-body text-ink-muted">{list.length}</span>
+        {list.length > CAST_PREVIEW && (
+          <button
+            type="button"
+            onClick={() => setAll(a => !a)}
+            className="ml-auto h-9 cursor-pointer rounded-control border border-white/16 bg-panel/70 px-4 text-meta font-bold transition-colors hover:border-coral hover:bg-coral/12 hover:text-coral"
+          >
+            {all ? 'Show less' : 'Full cast'}
+          </button>
+        )}
+      </div>
+
+      {/* Collapsed shows one full row at whatever width happens to be: how many faces
+          fit is a layout answer, so rows past the first are given no height and clipped
+          rather than a fixed count being sliced off and left to wrap. */}
+      <div
+        className={`grid [grid-template-columns:repeat(auto-fill,minmax(132px,1fr))] ${
+          all ? 'gap-4' : 'gap-x-4 overflow-hidden [grid-auto-rows:0] [grid-template-rows:auto]'
+        }`}
+      >
+        {list.map(c => (
+          <div key={`${c.name}-${c.character ?? ''}`} className="flex flex-col gap-2.5">
+            {castPhoto(c.photo) ? (
+              <img
+                src={castPhoto(c.photo)!}
+                alt=""
+                loading="lazy"
+                className="aspect-3/4 w-full rounded-control border border-white/8 object-cover"
+              />
+            ) : (
+              <span
+                aria-hidden
+                className="flex aspect-3/4 w-full items-center justify-center rounded-control border border-white/8 text-[26px] font-extrabold text-white/28"
+                style={{
+                  background:
+                    'repeating-linear-gradient(135deg, rgba(255,255,255,.035) 0 10px, transparent 10px 20px), #161214'
+                }}
+              >
+                {initials(c.name)}
+              </span>
+            )}
+            <span className="truncate text-meta font-bold" title={c.name}>{c.name}</span>
+            {c.character && (
+              <span className="-mt-1.5 truncate text-micro text-ink-muted" title={c.character}>
+                {c.character}
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+/** First letters of the first two words — "Tom Holland" reads better than "T". */
+const initials = (name: string) =>
+  name.split(/\s+/).slice(0, 2).map(w => w[0] ?? '').join('').toUpperCase();
 
 function Trailers({ list }: { list: Asset[] }) {
   const [featured, setFeatured] = useState(0);
@@ -1019,9 +1151,7 @@ function Trailers({ list }: { list: Asset[] }) {
       onClick={() => setOffset(o => Math.min(maxOffset, Math.max(0, o + dir * 2)))}
       className="flex h-[34px] w-full cursor-pointer items-center justify-center rounded-control border border-white/16 bg-panel/70 text-white/70 hover:border-coral hover:bg-coral/12 hover:text-coral"
     >
-      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-        <path d={dir < 0 ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} />
-      </svg>
+      <ChevronDown size={18} className={dir < 0 ? 'rotate-180' : ''} />
     </button>
   );
 
@@ -1041,7 +1171,7 @@ function Trailers({ list }: { list: Asset[] }) {
         >
           <Thumb url={hero.path} big className="h-full w-full object-cover" />
           <span className="absolute left-1/2 top-1/2 flex h-18 w-18 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-coral shadow-panel">
-            <svg width="26" height="26" viewBox="0 0 24 24" fill="var(--color-ink-inverse)"><path d="M8 5v14l11-7z" /></svg>
+            <Play size={26} className="text-ink-inverse" />
           </span>
           <span
             className="absolute inset-x-0 bottom-0 flex flex-col items-start gap-1 px-[18px] pb-4 pt-10 text-left"
@@ -1075,7 +1205,7 @@ function Trailers({ list }: { list: Asset[] }) {
                   <span className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-control">
                     <Thumb url={t.path} className="h-full w-full object-cover" />
                     <span className="absolute left-1/2 top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/60">
-                      <svg width="12" height="12" viewBox="0 0 24 24" fill="var(--color-ink)"><path d="M8 5v14l11-7z" /></svg>
+                      <Play size={12} className="text-ink" />
                     </span>
                   </span>
                   <span className="min-w-0 flex-1">
@@ -1168,7 +1298,7 @@ function CoverPicker({
             <p className="mt-1 text-body text-ink-muted">
               {covers.length > 1
                 ? `Every cover saved for ${title}. Only you see the one you pick.`
-                : 'No other covers are saved for this game yet.'}
+                : `No other covers are saved for ${title} yet.`}
             </p>
           </div>
           <button
@@ -1238,14 +1368,120 @@ function CoverPicker({
   );
 }
 
+function ConfirmRemove({
+  title,
+  hasReview,
+  onCancel,
+  onConfirm
+}: {
+  title: string;
+  hasReview: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}) {
+  const panel = useDialog(true, onCancel);
+
+  return (
+    <div
+      className="fixed inset-0 z-[200] flex items-center justify-center bg-scrim/78 p-6 backdrop-blur-[6px]"
+      onClick={onCancel}
+    >
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="remove-title"
+        aria-describedby="remove-body"
+        onClick={e => e.stopPropagation()}
+        className="w-full max-w-[460px] rounded-panel border border-white/10 bg-raised p-6 shadow-lifted"
+      >
+        <h3 id="remove-title" className="text-title font-bold">
+          Remove {title}?
+        </h3>
+        <p id="remove-body" className="mt-2 text-body text-ink-muted">
+          It comes off your shelf along with the status and rating you gave it.
+          {hasReview && ' Your review of it is deleted too.'} This cannot be undone.
+        </p>
+        <div className="mt-5 flex justify-end gap-2.5">
+          <button
+            type="button"
+            onClick={onCancel}
+            className="h-10 cursor-pointer rounded-control border border-white/16 px-[18px] text-body font-bold text-white/85 transition-colors hover:border-white/28 hover:bg-white/6"
+          >
+            Keep it
+          </button>
+          <button type="button" onClick={onConfirm} className={CORAL}>
+            {hasReview ? 'Remove and delete review' : 'Remove from library'}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/** Whatever is not a status or a rating; today only removing. Right-aligned because
+ *  it sits at the end of the action bar, where a left-aligned menu would run off. */
+function MoreMenu({ onRemove }: { onRemove: () => void }) {
+  const [open, setOpen] = useState(false);
+  const { trigger, menu, onKeyDown } = useMenu(open, () => setOpen(false));
+
+  return (
+    <div className="relative shrink-0">
+      <button
+        ref={trigger}
+        type="button"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label="More actions"
+        title="More actions"
+        onClick={() => setOpen(o => !o)}
+        className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-control border border-white/16 text-white/80 transition-colors hover:border-white/32 hover:text-white"
+      >
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+          <circle cx="5" cy="12" r="2" />
+          <circle cx="12" cy="12" r="2" />
+          <circle cx="19" cy="12" r="2" />
+        </svg>
+      </button>
+
+      {open && (
+        <div
+          ref={menu}
+          role="menu"
+          aria-label="More actions"
+          onKeyDown={onKeyDown}
+          className={`${MENU} right-0 top-11 w-64`}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              setOpen(false);
+              onRemove();
+            }}
+            className="cursor-pointer rounded-control px-2.5 py-2 text-left text-meta font-semibold text-coral-soft hover:bg-coral/14"
+          >
+            Remove from library
+            <span className="block text-micro font-normal text-coral-soft/75">
+              Takes it off your shelf for good
+            </span>
+          </button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function StatusMenu({
   value,
+  type,
   onPick,
   disabled,
   options = STATUS_ORDER,
   compact
 }: {
   value: Status | null;
+  type: MediaType;
   onPick: (s: Status) => void;
   disabled?: boolean;
   options?: Status[];
@@ -1269,7 +1505,7 @@ function StatusMenu({
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={disabled ? 'Add this game first' : undefined}
+        title={disabled ? `Add this ${type} first` : undefined}
         onClick={() => setOpen(o => !o)}
         className={`flex items-center gap-2.5 rounded-control border border-white/16 bg-white/6 font-bold ${
           compact ? 'h-8 min-w-34 pl-2.5 pr-2 text-micro' : 'h-[38px] min-w-42 pl-3.5 pr-3 text-meta'
@@ -1279,58 +1515,30 @@ function StatusMenu({
           className="h-2 w-2 shrink-0 rounded-control"
           style={{ background: current?.dot ?? 'rgba(255,255,255,.3)' }}
         />
-        <span className="mr-auto whitespace-nowrap">{current?.label ?? 'Add to shelf'}</span>
-        <svg
-          width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-          strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"
-          className={`shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`}
-        >
-          <path d="M6 9l6 6 6-6" />
-        </svg>
+        <span className="mr-auto whitespace-nowrap">
+          {value ? statusLabel(value, type) : 'Add to shelf'}
+        </span>
+        <ChevronDown className={`shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
       </button>
 
       {open && !disabled && (
-        <>
-          {/* catches the outside click without stealing focus from anything */}
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div
-            ref={menu}
-            role="menu"
-            aria-label="Set status"
-            onKeyDown={onKeyDown}
-            className="absolute left-0 top-11 z-50 flex w-64 flex-col gap-0.5 rounded-control border border-white/12 bg-raised p-1 shadow-panel"
-          >
-            {options.map(s => {
-              const on = s === value;
-              return (
-                <button
-                  key={s}
-                  type="button"
-                  role="menuitem"
-                  data-current={on}
-                  aria-current={on}
-                  onClick={() => {
-                    onPick(s);
-                    setOpen(false);
-                  }}
-                  className={`flex cursor-pointer items-start gap-2.5 rounded-control px-2.5 py-2 text-left text-meta font-semibold hover:bg-white/8 ${
-                    on ? 'bg-white/8' : ''
-                  }`}
-                >
-                  <span
-                    className="mt-1.5 h-2 w-2 shrink-0 rounded-control"
-                    style={{ background: STATUS_META[s].dot }}
-                  />
-                  <span className="mr-auto">
-                    {STATUS_META[s].label}
-                    <span className="block text-micro font-normal text-white/55">{STATUS_META[s].help}</span>
-                  </span>
-                  {on && <Check className="mt-1 shrink-0 text-coral" />}
-                </button>
-              );
-            })}
-          </div>
-        </>
+        <div
+          ref={menu}
+          role="menu"
+          aria-label="Set status"
+          onKeyDown={onKeyDown}
+          className={`${MENU} left-0 top-11 w-64`}
+        >
+          <StatusOptions
+            value={value}
+            type={type}
+            options={options}
+            onPick={s => {
+              onPick(s);
+              setOpen(false);
+            }}
+          />
+        </div>
       )}
     </div>
   );
@@ -1339,10 +1547,13 @@ function StatusMenu({
 function Shell({
   cover,
   onBack,
+  type,
   children
 }: {
   cover?: string | null;
   onBack: () => void;
+  /** Picks the rail's wording and its accent dot. */
+  type: MediaType;
   children: React.ReactNode;
 }) {
   return (
@@ -1370,7 +1581,7 @@ function Shell({
         <button
           type="button"
           onClick={onBack}
-          aria-label="Back to Games"
+          aria-label={`Back to ${type}s`}
           className="group flex h-[calc(100vh-28px)] w-16 cursor-pointer flex-col items-center justify-between border-r border-white/8 bg-raised/72 py-7 text-white/78 backdrop-blur-[14px] transition-[width,background-color,color] motion-reduce:transition-[background-color,color] duration-250 ease-[cubic-bezier(.65,0,.35,1)] hover:w-21 hover:bg-coral/12 hover:text-coral"
         >
           <svg
@@ -1386,9 +1597,12 @@ function Shell({
             <path d="M19 12H5M11 18l-6-6 6-6" />
           </svg>
           <span className="whitespace-nowrap text-meta font-bold uppercase tracking-[0.32em] [writing-mode:vertical-rl] [transform:rotate(180deg)]">
-            Back to Games
+            Back to {type}s
           </span>
-          <span className="h-1.5 w-1.5 bg-games transition-colors group-hover:bg-coral" />
+          <span
+            className="h-1.5 w-1.5 bg-[var(--dot)] transition-colors group-hover:bg-coral"
+            style={{ '--dot': `var(--color-${type}s)` } as React.CSSProperties}
+          />
         </button>
       </div>
 

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronLeft, ChevronRight, Close } from '@/components/icons';
+import { Spinner } from '@/components/controls';
 import { useDialog } from '@/components/overlay';
 import { CATEGORIES } from '@/features/home/homeData';
-import { STATUS, errText, saveCatalogItem, searchGames } from './api';
+import { SOURCE, STATUS, enrichHit, errText, saveCatalogItem, searchMedia, searchable } from './api';
 import type { LibraryItem, MediaType, SearchHit } from './api';
 
 const TYPES: { type: MediaType; label: string; blurb: string }[] = [
@@ -12,14 +13,6 @@ const TYPES: { type: MediaType; label: string; blurb: string }[] = [
   { type: 'book', label: 'Book', blurb: 'Something you’ve read or want to read' }
 ];
 const accent = (t: MediaType) => CATEGORIES[`${t}s` as keyof typeof CATEGORIES].accent;
-
-const Spinner = () => (
-  <span
-    role="status"
-    aria-label="Searching"
-    className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-white/20 border-t-coral"
-  />
-);
 
 /** IGDB lists announced-but-unreleased games; say so instead of showing a bare year. */
 const releaseLabel = (hit: SearchHit) => {
@@ -83,7 +76,7 @@ export default function AddSheet({ open, preset, library, onClose }: Props) {
     setBusy(true);
     setErr('');
     try {
-      const results = await searchGames(q, force);
+      const results = await searchMedia(type!, q, force);
       if (ticket !== latest.current) return;
       setHits(results);
     } catch (e) {
@@ -93,7 +86,9 @@ export default function AddSheet({ open, preset, library, onClose }: Props) {
     } finally {
       if (ticket === latest.current) setBusy(false);
     }
-  }, []);
+    // `type` is read inside, so it has to be a dependency: with an empty array this
+    // kept the type the sheet was first opened with and searched the wrong provider.
+  }, [type]);
 
   // debounced so typing doesn't fire a request per keystroke
   useEffect(() => {
@@ -103,7 +98,7 @@ export default function AddSheet({ open, preset, library, onClose }: Props) {
       setHits([]);
       return;
     }
-    if (type !== 'game') return; // TMDb / Open Library not wired yet
+    if (!searchable(type)) return; // Open Library not wired yet
     const t = setTimeout(() => run(query.trim(), false), 350);
     return () => clearTimeout(t);
   }, [query, type, run]);
@@ -115,10 +110,10 @@ export default function AddSheet({ open, preset, library, onClose }: Props) {
     setErr('');
     setOpening(hit.externalId);
     try {
-      const id = await saveCatalogItem(type, 'igdb', hit);
-      if (type !== 'game') return; // no details route for movies or books yet
+      const id = await saveCatalogItem(type, SOURCE[type], await enrichHit(type, hit));
+      if (type === 'book') return; // no details route for books yet
       onClose();
-      navigate(`/games/${id}`);
+      navigate(`/${type}s/${id}`);
     } catch (e) {
       setErr(errText(e, 'Could not open that.'));
     } finally {
@@ -194,10 +189,10 @@ export default function AddSheet({ open, preset, library, onClose }: Props) {
                 onChange={e => setQuery(e.target.value)}
                 placeholder={`Search ${type}s…`}
                 aria-label={`Search ${type}s`}
-                className="ra-field h-11.5 w-full rounded-card border border-sunk bg-sunk pl-3.5 pr-20 text-body text-white outline-none placeholder:text-ink-faint transition-[border-color,box-shadow] duration-150 focus:border-coral focus:shadow-ring"
+                className="ra-field h-11.5 w-full rounded-card border border-line bg-sunk pl-3.5 pr-20 text-body text-white outline-none placeholder:text-ink-faint transition-[border-color,box-shadow] duration-150 focus:border-coral focus:shadow-ring"
               />
               <div className="absolute inset-y-0 right-3 flex items-center gap-2">
-                {busy && <Spinner />}
+                {busy && <Spinner label="Searching" />}
                 {query && (
                   <button
                     type="button"
@@ -212,14 +207,14 @@ export default function AddSheet({ open, preset, library, onClose }: Props) {
             </div>
 
             <div className="mt-3 flex max-h-80 flex-col gap-1.5 overflow-y-auto">
-              {type !== 'game' && (
+              {!searchable(type) && (
                 <p className="py-6 text-center text-meta text-ink-faint">
-                  {type === 'movie' ? 'TMDb' : 'Open Library'} search isn’t wired up yet.
+                  Open Library search isn’t wired up yet.
                 </p>
               )}
               {err && <p className="py-2 text-meta text-coral-soft">{err}</p>}
               {busy && <p className="py-6 text-center text-meta text-ink-faint">Searching…</p>}
-              {!busy && !err && type === 'game' && query.trim().length >= 2 && !visible.length && (
+              {!busy && !err && searchable(type) && query.trim().length >= 2 && !visible.length && (
                 <p className="py-6 text-center text-meta text-ink-faint">
                   {hiddenCount
                     ? `Already on your shelf${hiddenCount > 1 ? ` (${hiddenCount} matches)` : ''}.`
@@ -259,7 +254,7 @@ export default function AddSheet({ open, preset, library, onClose }: Props) {
                 );
               })}
 
-              {!busy && type === 'game' && visible.length > 0 && (
+              {!busy && searchable(type) && visible.length > 0 && (
                 <div className="mt-1 flex items-center justify-end border-t border-white/8 pt-2.5">
                   <button
                     type="button"

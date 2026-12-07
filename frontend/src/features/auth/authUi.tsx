@@ -17,7 +17,7 @@ export const FIELD =
   'placeholder:text-ink-faint transition-[border-color,box-shadow] duration-150 ' +
   'focus:border-coral focus:shadow-ring';
 
-export const border = (bad: boolean) => (bad ? 'border-coral-soft' : 'border-sunk');
+export const border = (bad: boolean) => (bad ? 'border-coral-soft' : 'border-line');
 
 export const BTN =
   'mt-1.5 h-12 cursor-pointer rounded-card bg-coral text-body font-bold text-ink-inverse ' +

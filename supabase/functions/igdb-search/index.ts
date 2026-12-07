@@ -4,10 +4,48 @@
 //   supabase functions deploy igdb-search
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 
+// Stays a wildcard on purpose. The callers are a Vite dev server and a desktop
+// webview serving itself from its own scheme, and CORS only ever restrains browser
+// pages — anyone willing to use curl sends no Origin at all. The budget below is
+// what actually stops this function's IGDB quota being spent by someone else.
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type'
 };
+
+/** Per-caller budget. IGDB allows four requests a second in total and one search here
+ *  costs up to three, so one user cannot be allowed to spend the whole allowance.
+ *  Per-isolate, which is the right scope: the limit is about one client hammering it,
+ *  and Supabase keeps a hot isolate per region. */
+const RATE_WINDOW = 60_000;
+const RATE_MAX = 30;
+const seen = new Map<string, number[]>();
+
+function overBudget(key: string) {
+  const now = Date.now();
+  const hits = (seen.get(key) ?? []).filter(t => now - t < RATE_WINDOW);
+  hits.push(now);
+  seen.set(key, hits);
+  // the map would otherwise grow for the life of the isolate
+  if (seen.size > 500) for (const [k, v] of seen) if (!v.some(t => now - t < RATE_WINDOW)) seen.delete(k);
+  return hits.length > RATE_MAX;
+}
+
+/** Who is calling, for the budget above: the JWT's subject. Everyone without a readable
+ *  token shares one bucket on purpose. The only other identifier here is x-forwarded-for,
+ *  which the caller writes itself, so a budget keyed on it is no budget at all. */
+function caller(req: Request) {
+  const jwt = req.headers.get('authorization')?.replace(/^Bearer /i, '');
+  const sub = jwt?.split('.')[1];
+  if (sub) {
+    try {
+      return String(JSON.parse(atob(sub.replace(/-/g, '+').replace(/_/g, '/'))).sub ?? 'anon');
+    } catch {
+      // unreadable token: into the shared bucket
+    }
+  }
+  return 'anon';
+}
 
 // Both endpoints carry logo plates, key-art posters and ultrawide banners. Measured
 // across IGDB's 30 most-rated games, real captures land between 4:3 (older titles)
@@ -39,6 +77,13 @@ async function appToken(id: string, secret: string) {
 
 serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+
+  if (overBudget(caller(req))) {
+    return new Response(JSON.stringify({ error: 'Too many searches just now. Try again in a minute.' }), {
+      status: 429,
+      headers: { ...CORS, 'Content-Type': 'application/json' }
+    });
+  }
 
   try {
     const clientId = Deno.env.get('IGDB_CLIENT_ID');
@@ -74,7 +119,9 @@ serve(async req => {
       hypes?: number;
     };
 
-    const safe = query.replace(/"/g, '\\"');
+    // Backslash first: escaping only the quote let a query ending in one escape the
+    // closing quote instead, which IGDB rejects as a malformed query.
+    const safe = query.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
     const FIELDS = `fields name, summary, first_release_date, total_rating, total_rating_count, hypes,
                            cover.image_id, videos.video_id, videos.name,
                            artworks.image_id, artworks.width, artworks.height,

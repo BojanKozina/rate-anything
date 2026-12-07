@@ -8,7 +8,7 @@ import RequireAuth from '@/features/auth/RequireAuth';
 // pack. Splitting them keeps the auth screen — the only thing a cold start renders —
 // off that payload.
 const HomePage = lazy(() => import('@/features/home/HomePage'));
-const GameDetailsPage = lazy(() => import('@/features/media/GameDetailsPage'));
+const MediaDetailsPage = lazy(() => import('@/features/media/MediaDetailsPage'));
 
 /** Matches the app ground, so a chunk fetch never flashes a lighter panel. */
 const guarded = (page: React.ReactNode) => (
@@ -23,7 +23,10 @@ export const router = createHashRouter([
     element: <AppLayout />,
     children: [
       { index: true, element: <AuthPage /> },
-      { path: 'games/:id', element: guarded(<GameDetailsPage />) },
+      { path: 'games/:id', element: guarded(<MediaDetailsPage type="game" />) },
+      { path: 'movies/:id', element: guarded(<MediaDetailsPage type="movie" />) },
+      // no search wired for books yet, but a row added by hand still has a page
+      { path: 'books/:id', element: guarded(<MediaDetailsPage type="book" />) },
       { path: 'home', element: guarded(<HomePage />) }
     ]
   }

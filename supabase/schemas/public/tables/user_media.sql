@@ -1,0 +1,67 @@
+CREATE TABLE "public"."user_media" (
+  "user_id"  uuid   NOT NULL,
+  "media_id" bigint NOT NULL,
+  CONSTRAINT "User_Media_media_id_fkey" FOREIGN KEY (media_id) REFERENCES public.media(id) ON DELETE CASCADE,
+  CONSTRAINT "User_Media_pkey" PRIMARY KEY (user_id, media_id),
+  CONSTRAINT "User_Media_user_id_fkey" FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE
+);
+
+ALTER TABLE "public"."user_media"
+  ENABLE ROW LEVEL SECURITY;
+
+ALTER TABLE "public"."user_media"
+  ADD COLUMN "status" public.progress NOT NULL DEFAULT 'not_started'::public.progress;
+
+ALTER TABLE "public"."user_media"
+  ADD COLUMN "favourited" boolean NOT NULL DEFAULT false;
+
+ALTER TABLE "public"."user_media"
+  ADD COLUMN "created_at" timestamp WITH time zone NOT NULL DEFAULT now();
+
+ALTER TABLE "public"."user_media"
+  ADD COLUMN "cover_asset_id" bigint;
+
+ALTER TABLE "public"."user_media"
+  ADD COLUMN "finished_at" timestamp WITH time zone;
+
+ALTER TABLE "public"."user_media"
+  ADD COLUMN "rating" numeric(2,1);
+
+ALTER TABLE "public"."user_media"
+  ADD COLUMN "rated_at" timestamp WITH time zone;
+
+ALTER TABLE "public"."user_media"
+  ADD CONSTRAINT "user_media_cover_fk" FOREIGN KEY (media_id, cover_asset_id) REFERENCES public.media_assets(media_id, id) ON DELETE SET NULL (cover_asset_id);
+
+ALTER TABLE "public"."user_media"
+  ADD CONSTRAINT "user_media_rating_check" CHECK (((rating >= (1)::numeric) AND (rating <= (5)::numeric)));
+
+ALTER TABLE "public"."user_media"
+  ADD CONSTRAINT "user_media_rating_step" CHECK (((rating >= (0)::numeric) AND (rating <= (5)::numeric) AND ((rating * (2)::numeric) = floor((rating * (2)::numeric)))));
+
+CREATE INDEX "User_Media_media_id_idx" ON public.user_media USING btree (media_id);
+
+CREATE POLICY "own shelf" ON "public"."user_media"
+  FOR ALL
+  TO "authenticated"
+  USING ((auth.uid() = user_id))
+  WITH CHECK ((auth.uid() = user_id));
+
+CREATE POLICY "user_media_read" ON "public"."user_media"
+  FOR SELECT
+  TO "authenticated"
+  USING (public.can_see_profile(user_id));
+
+CREATE POLICY "user_media_write_own" ON "public"."user_media"
+  FOR ALL
+  TO "authenticated"
+  USING ((user_id = auth.uid()))
+  WITH CHECK ((user_id = auth.uid()));
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."user_media" TO "anon", "authenticated";
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."user_media" TO "service_role";
+
+REVOKE ALL ON TABLE "public"."user_media" FROM "postgres";
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."user_media" TO "postgres";

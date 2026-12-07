@@ -1,3 +1,4 @@
+import logoSquare from '@/assets/logo-square.svg';
 import { Suspense, lazy, useState } from 'react';
 import { Navigate } from 'react-router';
 import { useSession } from './useSession';
@@ -56,7 +57,7 @@ export default function AuthPage() {
 
         <img
           className="max-w-1/3 shrink-0"
-          src="/Logo/Logo%20Square/SVG/Logo%20Square_512px.svg"
+          src={logoSquare}
           alt="RateAnything logo"
         />
 

@@ -1,4 +1,4 @@
-import { useMenu } from '@/components/overlay';
+import { closeOnFocusOut, useMenu } from '@/components/overlay';
 import { Check, ChevronDown } from '@/components/icons';
 
 export type Option = { value: string; label: string; count?: number };
@@ -14,10 +14,23 @@ export const activeEdge = (on: boolean) => ({
 export const DASHED =
   'rounded-panel border-[1.5px] border-dashed border-white/14 px-5 py-[22px] text-center text-body text-white/55';
 
-const MENU =
-  'absolute left-0 top-11 z-50 flex min-w-full flex-col gap-0.5 rounded-control border border-white/12 bg-raised p-1 shadow-panel';
+/** The panel every dropdown drops. Position and width stay at the call site, because
+ *  they are the only parts that genuinely differ: the shelf card opens upward in a
+ *  pill, the filters and the status button downward under a wide trigger. */
+export const MENU =
+  'absolute z-50 flex flex-col gap-0.5 rounded-control border border-white/12 bg-raised p-1 shadow-panel';
 const ROW =
   'flex h-9 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-control px-2.5 text-meta font-semibold hover:bg-white/8';
+
+/** The one busy indicator. `label` is what a screen reader hears, so it names what is
+ *  actually busy rather than saying "loading" everywhere. */
+export const Spinner = ({ label }: { label: string }) => (
+  <span
+    role="status"
+    aria-label={label}
+    className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-white/20 border-t-coral"
+  />
+);
 
 /**
  * The blocky filter dropdown: a muted name, the current value, a chevron, and a
@@ -52,9 +65,7 @@ export function Picker({
   return (
     <div
       className="relative"
-      onBlur={e => {
-        if (open && !e.currentTarget.contains(e.relatedTarget as Node | null)) setOpenId(null);
-      }}
+      onBlur={closeOnFocusOut(() => open && setOpenId(null))}
     >
       <button
         ref={trigger}
@@ -71,7 +82,7 @@ export function Picker({
       </button>
 
       {open && (
-        <div ref={menu} role="menu" aria-label={name} onKeyDown={onKeyDown} className={MENU}>
+        <div ref={menu} role="menu" aria-label={name} onKeyDown={onKeyDown} className={`${MENU} left-0 top-11 min-w-full`}>
           {options.map(o => {
             const on = o.value === value;
             return (

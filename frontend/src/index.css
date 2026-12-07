@@ -37,6 +37,8 @@
   --color-raised: #1a1416;
   --color-sunk: #161212;
   --color-scrim: #050405;
+  /* The only line colour: a field edge has to read against its own fill. */
+  --color-line: #2e2828;
 
   /* --- ink -------------------------------------------------------------- */
   --color-ink: #ffffff;

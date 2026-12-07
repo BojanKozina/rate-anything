@@ -1,0 +1,210 @@
+// TMDB needs a secret and is rate-limited per key, so the search runs server-side.
+// Deploy with:
+//   supabase secrets set TMDB_API_READ_ACCESS_TOKEN=...
+//   supabase functions deploy tmdb-search
+import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
+
+// Stays a wildcard on purpose. The callers are a Vite dev server and a desktop
+// webview serving itself from its own scheme, and CORS only ever restrains browser
+// pages — anyone willing to use curl sends no Origin at all. The budget below is
+// what actually stops this function's TMDB quota being spent by someone else.
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type'
+};
+
+/** Per-caller budget, same shape as igdb-search. A list search costs two TMDB
+ *  requests and a detail fetch costs one, so 30 a minute cannot exhaust a key. */
+const RATE_WINDOW = 60_000;
+const RATE_MAX = 30;
+const seen = new Map<string, number[]>();
+
+function overBudget(key: string) {
+  const now = Date.now();
+  const hits = (seen.get(key) ?? []).filter(t => now - t < RATE_WINDOW);
+  hits.push(now);
+  seen.set(key, hits);
+  // the map would otherwise grow for the life of the isolate
+  if (seen.size > 500) for (const [k, v] of seen) if (!v.some(t => now - t < RATE_WINDOW)) seen.delete(k);
+  return hits.length > RATE_MAX;
+}
+
+/** Who is calling, for the budget above: the JWT's subject. Everyone without a readable
+ *  token shares one bucket on purpose. The only other identifier here is x-forwarded-for,
+ *  which the caller writes itself, so a budget keyed on it is no budget at all. */
+function caller(req: Request) {
+  const jwt = req.headers.get('authorization')?.replace(/^Bearer /i, '');
+  const sub = jwt?.split('.')[1];
+  if (sub) {
+    try {
+      return String(JSON.parse(atob(sub.replace(/-/g, '+').replace(/_/g, '/'))).sub ?? 'anon');
+    } catch {
+      // unreadable token: into the shared bucket
+    }
+  }
+  return 'anon';
+}
+
+const IMG = (size: string, path: string) => `https://image.tmdb.org/t/p/${size}${path}`;
+const img = (size: string, path?: string | null) => (path ? IMG(size, path) : null);
+
+type Movie = {
+  id: number;
+  title?: string;
+  name?: string;
+  overview?: string;
+  poster_path?: string | null;
+  backdrop_path?: string | null;
+  release_date?: string;
+  vote_average?: number;
+  vote_count?: number;
+  genre_ids?: number[];
+  genres?: { id: number; name: string }[];
+  production_companies?: { name: string }[];
+  videos?: {
+    results: { site: string; type: string; key: string; name?: string; official?: boolean; published_at?: string }[];
+  };
+  credits?: {
+    crew: { job: string; name: string }[];
+    cast: { name: string; character?: string; order: number; profile_path?: string | null }[];
+  };
+  images?: { posters: { file_path: string }[]; backdrops: { file_path: string }[] };
+};
+
+/** Genre ids only come back from /search, so the id→name table is fetched once and
+ *  kept for the life of the isolate. It changes about never. */
+let genreNames: Map<number, string> | null = null;
+
+async function ask(path: string, token: string) {
+  const res = await fetch(`https://api.themoviedb.org/3${path}`, {
+    headers: { Authorization: `Bearer ${token}`, accept: 'application/json' }
+  });
+  if (!res.ok) throw new Error(`TMDB ${res.status}: ${await res.text()}`);
+  return await res.json();
+}
+
+async function genres(token: string) {
+  if (genreNames) return genreNames;
+  const body = await ask('/genre/movie/list?language=en-US', token);
+  genreNames = new Map((body.genres ?? []).map((g: { id: number; name: string }) => [g.id, g.name]));
+  return genreNames;
+}
+
+/** The shape the frontend's SearchHit expects, filled as far as the endpoint allows.
+ *  A /search row has no cast, trailers or extra images; the detail call adds them. */
+function hit(m: Movie, genreOf: Map<number, string>) {
+  const poster = img('w780', m.poster_path);
+  const date = m.release_date || null;
+  const posters = (m.images?.posters ?? []).map(p => IMG('w780', p.file_path));
+  const backdrops = (m.images?.backdrops ?? []).map(b => IMG('w1280', b.file_path));
+  const fallbackShot = img('w1280', m.backdrop_path);
+
+  return {
+    externalId: String(m.id),
+    title: m.title ?? m.name ?? 'Untitled',
+    summary: m.overview || null,
+    releaseDate: date,
+    year: date ? date.slice(0, 4) : null,
+    // TMDB scores out of 10; the catalog column and every rating badge assume IGDB's
+    // 0-100, so convert here rather than teach the UI two scales.
+    rating: m.vote_average ? Math.round(m.vote_average * 10) : null,
+    ratingCount: m.vote_count ?? null,
+    cover: poster,
+    // the movie's own poster leads, alternates follow
+    covers: [...new Set([poster, ...posters].filter(Boolean))].slice(0, 10) as string[],
+    screenshots: (backdrops.length ? backdrops : [fallbackShot].filter(Boolean) as string[]).slice(0, 7),
+    // What people expect first is the main theatrical trailer. It is a `Trailer`
+    // rather than a `Teaser`, is flagged official, usually says so in its name, and
+    // came out during the original campaign — home-release promos ("Now on 4K UHD")
+    // carry the same type but are published years later, so the date breaks ties.
+    videos: (m.videos?.results ?? [])
+      .filter(v => v.site === 'YouTube' && (v.type === 'Trailer' || v.type === 'Teaser'))
+      .sort(
+        (a, b) =>
+          Number(a.type !== 'Trailer') - Number(b.type !== 'Trailer') ||
+          Number(!a.official) - Number(!b.official) ||
+          Number(!/official trailer/i.test(a.name ?? '')) -
+            Number(!/official trailer/i.test(b.name ?? '')) ||
+          (a.published_at ?? '').localeCompare(b.published_at ?? '')
+      )
+      .slice(0, 6)
+      .map(v => ({ url: `https://www.youtube.com/watch?v=${v.key}`, name: v.name ?? null })),
+    genres: m.genres?.length
+      ? m.genres.map(g => g.name)
+      : (m.genre_ids ?? []).map(id => genreOf.get(id)).filter(Boolean) as string[],
+    themes: [],
+    // `developers` is whoever made it and `publishers` whoever put it out; for a film
+    // that is the director and the studio. api.ts names the credit rows per media type.
+    developers: (m.credits?.crew ?? []).filter(c => c.job === 'Director').map(c => c.name).slice(0, 4),
+    publishers: (m.production_companies ?? []).map(c => c.name).slice(0, 3),
+    // Only the path is kept, never a built URL: the size belongs to whatever is
+    // rendering the face, and a host baked into every row is a migration waiting
+    // to happen. api.ts turns these into URLs.
+    cast: (m.credits?.cast ?? [])
+      .slice()
+      .sort((a, b) => a.order - b.order)
+      .slice(0, 20)
+      .map(c => ({ name: c.name, character: c.character || null, photo: c.profile_path ?? null }))
+  };
+}
+
+serve(async req => {
+  if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+
+  if (overBudget(caller(req))) {
+    return new Response(JSON.stringify({ error: 'Too many searches just now. Try again in a minute.' }), {
+      status: 429,
+      headers: { ...CORS, 'Content-Type': 'application/json' }
+    });
+  }
+
+  try {
+    const token = Deno.env.get('TMDB_API_READ_ACCESS_TOKEN');
+    if (!token) throw new Error('TMDB_API_READ_ACCESS_TOKEN not set');
+
+    const { query, deep, id } = await req.json();
+
+    // One film, everything about it. Only ever asked for the title being added, so
+    // the per-result detail fetch never runs across a whole page of search results.
+    if (id) {
+      const m = await ask(
+        `/movie/${encodeURIComponent(String(id))}?language=en-US` +
+          '&append_to_response=videos,credits,images&include_image_language=en,null',
+        token
+      );
+      return new Response(JSON.stringify({ result: hit(m, await genres(token)) }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' }
+      });
+    }
+
+    if (!query || typeof query !== 'string' || query.trim().length < 2) {
+      return new Response(JSON.stringify({ results: [] }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' }
+      });
+    }
+
+    const take = deep ? 40 : 20;
+    const genreOf = await genres(token);
+    const q = `/search/movie?query=${encodeURIComponent(query.trim())}&include_adult=false&language=en-US`;
+    // one page is 20; "Search deeper" wants more than that, so it asks for a second
+    const pages = await Promise.all(
+      (deep ? [1, 2] : [1]).map(p => ask(`${q}&page=${p}`, token).catch(() => ({ results: [] })))
+    );
+
+    const results = pages
+      .flatMap(p => (p.results ?? []) as Movie[])
+      // a film with no poster is nearly always a duplicate or a stub record
+      .filter(m => m.poster_path)
+      .slice(0, take)
+      .map(m => hit(m, genreOf));
+
+    return new Response(JSON.stringify({ results }), {
+      headers: { ...CORS, 'Content-Type': 'application/json' }
+    });
+  } catch (err) {
+    return new Response(JSON.stringify({ error: String(err instanceof Error ? err.message : err) }), {
+      status: 500,
+      headers: { ...CORS, 'Content-Type': 'application/json' }
+    });
+  }
+});

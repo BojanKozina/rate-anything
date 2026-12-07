@@ -259,7 +259,12 @@ type HomeProps = {
 function HomeContent({ live, username, items, loadError, onOpen, onAdd }: HomeProps & { live: boolean }) {
   const empty = items.length === 0;
   const unlocked = items.length >= DISCOVER_AT;
-  const rated = items.filter(i => i.rating > 0);
+  // newest rating first. A row rated before rated_at existed has no stamp, so it
+  // falls back to when it was finished and then to when it was shelved.
+  const ratedKey = (i: LibraryItem) => i.ratedAt ?? i.finishedAt ?? i.addedAt;
+  const rated = items
+    .filter(i => i.rating > 0)
+    .sort((a, b) => ratedKey(b).localeCompare(ratedKey(a)));
   const favourites = items.filter(i => i.favourited);
 
   return (

@@ -2,9 +2,12 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { CATEGORIES } from './homeData';
 import type { CategoryKey } from './homeData';
-import { Check, Heart, Star } from '@/components/icons';
-import { useMenu } from '@/components/overlay';
-import { STATUS, STATUS_META, STATUS_ORDER, libraryOwner, setShelfState, statusLabel } from '@/features/library/api';
+import { Heart } from '@/components/icons';
+import { MENU } from '@/components/controls';
+import { StarPicker, Stars } from '@/components/stars';
+import { closeOnFocusOut, useMenu } from '@/components/overlay';
+import { STATUS, STATUS_META, libraryOwner, setShelfState, statusLabel } from '@/features/library/api';
+import { StatusOptions } from '@/features/library/StatusOptions';
 import type { LibraryItem, Status } from '@/features/library/api';
 
 function Cover({ src, alt, className = '' }: { src: string | null; alt: string; className?: string }) {
@@ -17,53 +20,31 @@ function Cover({ src, alt, className = '' }: { src: string | null; alt: string; 
   );
 }
 
-export function Stars({ n }: { n: number }) {
-  if (!n) return <span className="text-micro text-white/55">Not rated</span>;
-  return (
-    <span role="img" className="flex items-center gap-px" aria-label={`${n} out of 5`}>
-      {[1, 2, 3, 4, 5].map(i => (
-        <Star key={i} on={i <= n} className={i <= n ? 'text-gold' : 'text-white/40'} />
-      ))}
-    </span>
-  );
-}
-
 const stamp = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
 
 /** The card's own rating control. Not started cannot be rated — the same rule the
  *  details page enforces, since a rating implies you have started the thing. */
 function CardRating({ item, fail }: { item: LibraryItem; fail: (msg: string) => void }) {
-  const [hover, setHover] = useState(0);
 
-  if (item.status === STATUS.notStarted) return <Stars n={item.rating} />;
+  if (item.status === STATUS.notStarted) return <Stars n={item.rating} none="Not rated" />;
 
   async function rate(n: number) {
     try {
-      await setShelfState(libraryOwner(), item.mediaId, { rating: n });
+      // clicking the star you are on clears the rating; movies and books have no
+      // details page to do it from
+      await setShelfState(libraryOwner(), item.mediaId, { rating: n === item.rating ? null : n });
       fail('');
     } catch {
       fail('Could not save that');
     }
   }
 
-  const lit = hover || item.rating;
+  /* The halves are narrow here, which SC 2.5.8 allows: the details page carries the
+     same rating on a bigger control, and a wider box would not fit a 196px card. */
   return (
-    <span className="relative z-20 flex items-center" onMouseLeave={() => setHover(0)}>
-      {[1, 2, 3, 4, 5].map(n => (
-        <button
-          key={n}
-          type="button"
-          aria-label={`Rate ${n} of 5`}
-          onMouseEnter={() => setHover(n)}
-          onClick={() => rate(n)}
-          /* Under 24px wide, which SC 2.5.8 allows here: the details page carries the
-             same rating on a 30x32 control. A wider box would not fit a 196px card. */
-          className="-my-1.5 cursor-pointer px-0.5 py-1.5 transition-transform duration-100 motion-safe:hover:scale-125"
-        >
-          <Star on={n <= lit} className={n <= lit ? 'text-gold' : 'text-white/40'} />
-        </button>
-      ))}
+    <span className="relative z-20 -my-1.5 flex items-center py-1.5">
+      <StarPicker value={item.rating} onPick={rate} size={15} />
     </span>
   );
 }
@@ -87,7 +68,6 @@ export function ShelfCard({ item, fill, lead }: { item: LibraryItem; fill?: bool
 
   const { status, favourited: fav } = item;
   const label = statusLabel(status, item.type);
-  const openable = item.type === 'game';
   const when =
     status === STATUS.finished && item.finishedAt
       ? `Finished ${stamp(item.finishedAt)}`
@@ -118,7 +98,7 @@ export function ShelfCard({ item, fill, lead }: { item: LibraryItem; fill?: bool
          the sticky filter bar; the open card still rises above its siblings. */
       className={`${fill ? 'w-full' : 'w-49 shrink-0'} relative isolate rounded-card bg-raised shadow-card transition-transform duration-200 ${
         open ? 'z-30' : ''
-      } ${openable ? 'motion-safe:hover:-translate-y-1' : ''}`}
+      } motion-safe:hover:-translate-y-1`}
     >
       <div className="relative overflow-hidden rounded-t-card">
         <Cover src={item.cover} alt={item.title} />
@@ -150,9 +130,7 @@ export function ShelfCard({ item, fill, lead }: { item: LibraryItem; fill?: bool
               transform would anchor a fixed overlay to the card instead of the page */}
           <div
             className="relative"
-            onBlur={e => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setOpen(false);
-            }}
+            onBlur={closeOnFocusOut(() => setOpen(false))}
           >
             <button
               ref={trigger}
@@ -178,31 +156,9 @@ export function ShelfCard({ item, fill, lead }: { item: LibraryItem; fill?: bool
                 role="menu"
                 aria-label="Set status"
                 onKeyDown={onKeyDown}
-                className="absolute bottom-8 left-0 z-50 flex w-57 flex-col gap-0.5 rounded-control border border-white/12 bg-raised p-1 shadow-panel"
+                className={`${MENU} bottom-8 left-0 w-57`}
               >
-                {STATUS_ORDER.map(s => {
-                  const on = s === status;
-                  return (
-                    <button
-                      key={s}
-                      type="button"
-                      role="menuitemradio"
-                      data-current={on}
-                      aria-checked={on}
-                      onClick={() => pick(s)}
-                      className={`flex cursor-pointer items-start gap-2.5 rounded-control px-2.5 py-2 text-left text-meta font-semibold hover:bg-white/8 ${
-                        on ? 'bg-white/8' : ''
-                      }`}
-                    >
-                      <span className="mt-1.5 h-2 w-2 shrink-0 rounded-control" style={{ background: STATUS_META[s].dot }} />
-                      <span className="mr-auto">
-                        {statusLabel(s, item.type)}
-                        <span className="block text-micro font-normal text-ink-faint">{STATUS_META[s].help}</span>
-                      </span>
-                      {on && <Check className="mt-1 shrink-0 text-coral" />}
-                    </button>
-                  );
-                })}
+                <StatusOptions value={status} type={item.type} onPick={pick} />
               </div>
             )}
           </div>
@@ -220,14 +176,12 @@ export function ShelfCard({ item, fill, lead }: { item: LibraryItem; fill?: bool
 
       {/* The whole card opens the game, but as a sibling of the status control rather
           than its parent — nesting one button inside another is invalid. */}
-      {openable && (
-        <button
-          type="button"
-          aria-labelledby={`card-${item.mediaId}`}
-          onClick={() => navigate(`/games/${item.mediaId}`)}
-          className="absolute inset-0 z-10 cursor-pointer rounded-card"
-        />
-      )}
+      <button
+        type="button"
+        aria-labelledby={`card-${item.mediaId}`}
+        onClick={() => navigate(`/${item.type}s/${item.mediaId}`)}
+        className="absolute inset-0 z-10 cursor-pointer rounded-card"
+      />
     </article>
   );
 }

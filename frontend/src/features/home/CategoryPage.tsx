@@ -5,7 +5,7 @@ import { CATEGORIES, typeOf } from './homeData';
 import type { CategoryKey } from './homeData';
 import { EmptyShelf, ShelfCard } from './cards';
 import { ChevronLeft, ChevronRight, Close } from '@/components/icons';
-import { DASHED, PILL, Picker, activeEdge } from '@/components/controls';
+import { DASHED, PILL, Picker, Spinner, activeEdge } from '@/components/controls';
 import type { Option } from '@/components/controls';
 import { STATUS, statusLabel } from '@/features/library/api';
 import type { LibraryItem, MediaType, Status } from '@/features/library/api';
@@ -28,14 +28,6 @@ const SORTS = ['Recently added', 'Highest rated', 'Lowest rated'] as const;
 type Sort = (typeof SORTS)[number];
 
 const newest = (a: LibraryItem, b: LibraryItem) => b.addedAt.localeCompare(a.addedAt);
-
-const Spinner = () => (
-  <span
-    role="status"
-    aria-label="Filtering"
-    className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-white/20 border-t-coral"
-  />
-);
 
 const Arrow = ({ dir, onClick, off, className = '' }: { dir: -1 | 1; onClick: () => void; off: boolean; className?: string }) => (
   <button
@@ -219,7 +211,11 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
   const pool = favOnly ? searched.filter(i => i.favourited) : searched;
   const byStatus = (l: LibraryItem[]) => (status === 'all' ? l : l.filter(i => i.status === status));
   const byStars = (l: LibraryItem[]) =>
-    stars === 'any' ? l : l.filter(i => i.rating === Number(stars));
+    stars === 'any'
+      ? l
+      : stars === '0'
+        ? l.filter(i => !i.rating)
+        : l.filter(i => Math.round(i.rating) === Number(stars));
 
   const filtered = useMemo(() => {
     const list = byStars(byStatus(pool));
@@ -279,9 +275,9 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
     ...[5, 4, 3, 2, 1].map(n => ({
       value: String(n),
       label: `${n} star${n > 1 ? 's' : ''}`,
-      count: byStatus(pool).filter(i => i.rating === n).length
+      count: byStatus(pool).filter(i => Math.round(i.rating) === n).length
     })),
-    { value: '0', label: 'Unrated', count: byStatus(pool).filter(i => i.rating === 0).length }
+    { value: '0', label: 'Unrated', count: byStatus(pool).filter(i => !i.rating).length }
   ];
   const noun = CATEGORIES[`${type}s` as CategoryKey].name.toLowerCase();
 
@@ -327,7 +323,7 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
             className="h-10 w-62 rounded-control border border-white/16 bg-panel/85 pl-3.5 pr-16 text-meta text-white outline-none transition-colors placeholder:text-ink-faint focus:border-coral focus:shadow-ring"
           />
           <div className="absolute inset-y-0 right-2.5 flex items-center gap-2">
-            {filtering && <Spinner />}
+            {filtering && <Spinner label="Filtering" />}
             {q && (
               <button
                 type="button"

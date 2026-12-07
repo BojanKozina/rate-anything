@@ -1,15 +1,21 @@
 build/
+build-ship/
 .cache/
 compile_commands.json
 __pycache__/
 
-# Cover art is downloaded by fetch_games.py and regenerable; keep it out of history.
-frontend/covers-cache/
-
-# Real API credentials. Only the .example is committed.
+# Real API credentials and the Supabase connection string. Nothing else here is secret.
 igdb_credentials.txt
-fetch_games.py
-schema.dbml
-PRODUCT.md
+frontend/.env.local
+
+# Dead weight from the pre-Supabase prototype: the C++ shell used to open a local
+# SQLite file. Nothing reads it now, so it is kept out of history rather than committed.
+rateanything.db
+
+# Impeccable's local run state (critique and audit reports, hook caches).
 .impeccable
+PRODUCT.md
 DESIGN.md
+
+# Supabase CLI scratch state (last-seen CLI version, linked project ref).
+supabase/.temp/

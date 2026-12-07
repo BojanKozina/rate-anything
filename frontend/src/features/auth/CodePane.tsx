@@ -134,7 +134,7 @@ export default function CodePane({ active, email, kind, go, onVerified }: Props)
                 onKeyDown={e => onKeyDown(i, e)}
                 onPaste={onPaste}
                 className={`h-16 min-w-0 flex-1 rounded-card border bg-sunk text-center text-section font-bold text-white caret-coral outline-none transition-[border-color,box-shadow] duration-150 focus:border-coral focus:shadow-ring ${
-                  missing && !d ? 'border-coral-soft' : d ? 'border-ink-faint/45' : 'border-sunk'
+                  missing && !d ? 'border-coral-soft' : d ? 'border-ink-faint/45' : 'border-line'
                 }`}
               />
             ))}

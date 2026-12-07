@@ -1,0 +1,11 @@
+# This file exists for the two verify_jwt lines. Without it that setting lives only in
+# the Supabase dashboard, where nobody reading this repo can tell whether the functions
+# are open to the internet — and both spend a metered API quota, so neither may be
+# callable without a login. The CLI applies these on every `functions deploy`.
+project_id = "ycptopriwchteefcharx"
+
+[functions.igdb-search]
+verify_jwt = true
+
+[functions.tmdb-search]
+verify_jwt = true

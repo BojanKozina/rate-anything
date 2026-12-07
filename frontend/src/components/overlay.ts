@@ -43,8 +43,10 @@ export function useMenu(open: boolean, close: () => void) {
   const menu = useRef<HTMLDivElement>(null);
   const latest = useLatest(close);
 
+  // Prefix match: a menu of mutually exclusive choices uses `menuitemradio`, and an
+  // exact match left those menus with an empty list — no focus, no arrows, no Escape.
   const items = () =>
-    Array.from(menu.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? []);
+    Array.from(menu.current?.querySelectorAll<HTMLElement>('[role^="menuitem"]') ?? []);
 
   useEffect(() => {
     if (!open) return;
@@ -58,6 +60,18 @@ export function useMenu(open: boolean, close: () => void) {
     };
   }, [open]);
 
+  // The trigger is excluded: it closes through its own toggle, and closing here
+  // first would let that toggle reopen the menu on the same press.
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (!menu.current?.contains(t) && !trigger.current?.contains(t)) latest.current();
+    };
+    document.addEventListener('pointerdown', away);
+    return () => document.removeEventListener('pointerdown', away);
+  }, [open, latest]);
+
   const onKeyDown = (e: React.KeyboardEvent) => {
     const list = items();
     const target = menuTarget(e.key, list.indexOf(document.activeElement as HTMLElement), list.length);
@@ -70,8 +84,19 @@ export function useMenu(open: boolean, close: () => void) {
   return { trigger, menu, onKeyDown };
 }
 
+/**
+ * Closing a menu when focus leaves the whole control. `useMenu` catches clicks away,
+ * but tabbing off the last item fires no pointer event, and every menu that keeps its
+ * own `open` state wants the same three lines.
+ */
+export const closeOnFocusOut = (close: () => void) => (e: React.FocusEvent) => {
+  if (!e.currentTarget.contains(e.relatedTarget as Node | null)) close();
+};
+
+/** `iframe` is in the list because the trailer dialog is one: without it the trap
+ *  saw a single button and bounced every Tab back off the player. */
 const FOCUSABLE =
-  'a[href],button:not([disabled]),input:not([disabled]),select,textarea,[tabindex]:not([tabindex="-1"])';
+  'a[href],button:not([disabled]),input:not([disabled]),select,textarea,iframe,[tabindex]:not([tabindex="-1"])';
 
 /**
  * Focus containment for a modal. Moves focus in on open, cycles Tab inside the

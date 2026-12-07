@@ -14,7 +14,11 @@ export default function TitleBar() {
           <WindowMinimise />
         </button>
 
-        <button data-webview-maximize aria-label="Maximise" className={BTN}>
+        {/* The empty string is load-bearing. Saucer reads this one by value — "" means
+            maximise on a single click, "double" on a double click — while close and
+            minimise only check that the attribute is there. A bare JSX attribute is
+            `true`, which React renders as "true", and Saucer matches neither. */}
+        <button data-webview-maximize="" aria-label="Maximise" className={BTN}>
           <WindowMaximise />
         </button>
 

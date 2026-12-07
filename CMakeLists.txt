@@ -24,17 +24,6 @@ CPMAddPackage(
     GIT_REPOSITORY "https://github.com/saucer/saucer"
 )
 
-CPMAddPackage(
-    NAME           SQLiteCpp
-    GIT_TAG        3.3.2
-    GIT_REPOSITORY "https://github.com/SRombauts/SQLiteCpp"
-    OPTIONS
-        "SQLITECPP_RUN_CPPLINT OFF"
-        "SQLITECPP_RUN_CPPCHECK OFF"
-        "SQLITECPP_INTERNAL_SQLITE ON"
-)
-
-
 # ------------------------------------------------------------
 # Executable
 # ------------------------------------------------------------
@@ -53,4 +42,34 @@ endif()
 target_compile_features(RateAnything PRIVATE cxx_std_23)
 set_target_properties(RateAnything PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 
-target_link_libraries(RateAnything PRIVATE saucer::saucer SQLiteCpp)
+target_link_libraries(RateAnything PRIVATE saucer::saucer)
+
+# ------------------------------------------------------------
+# Frontend
+# ------------------------------------------------------------
+# Off: the window loads http://localhost:5173, so `npm run dev` has to be running.
+# On: frontend/dist is compiled into the executable and served from it, which is the
+# only build that works on a machine without this repo. Vite writes stable bundle
+# names, so `npm run build` then `cmake --build` is enough; re-run cmake itself only
+# when the build produces a file that did not exist before (a new lazy chunk), since
+# the file list is globbed at configure time.
+option(RA_EMBED_FRONTEND "Compile frontend/dist into the executable" OFF)
+
+if(RA_EMBED_FRONTEND)
+    if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/frontend/dist/index.html")
+        message(FATAL_ERROR "RA_EMBED_FRONTEND is ON but frontend/dist/index.html is missing. Run `npm run build` in frontend/ first.")
+    endif()
+    # DESTINATION is explicit because saucer_embed resolves it against the *source*
+    # dir, which would drop generated C++ into the repo.
+    saucer_embed("frontend/dist" TARGET RateAnything DESTINATION "${CMAKE_CURRENT_BINARY_DIR}/embedded")
+    target_link_libraries(RateAnything PRIVATE saucer::embedded)
+    target_compile_definitions(RateAnything PRIVATE RA_EMBED_FRONTEND)
+
+    # No console window. A console app is handed one by Windows and dies when it is
+    # closed, which is fine while developing — stderr has somewhere to go — and wrong
+    # for something installed. /ENTRY keeps plain main() instead of needing WinMain.
+    set_target_properties(RateAnything PROPERTIES WIN32_EXECUTABLE TRUE)
+    if(MSVC)
+        target_link_options(RateAnything PRIVATE "/ENTRY:mainCRTStartup")
+    endif()
+endif()
