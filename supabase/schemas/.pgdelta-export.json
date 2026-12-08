@@ -23,10 +23,10 @@
     "public/tables/people.sql",
     "public/tables/profiles.sql",
     "public/tables/reviews.sql",
+    "public/tables/series_books.sql",
     "public/tables/themes.sql",
     "public/tables/user_media.sql",
     "public/views/profile_names.sql",
-    "public/views/review_progress.sql",
     "public/functions/can_see_profile.sql",
     "public/functions/handle_new_user.sql",
     "public/default_privileges.sql"
@@ -52,6 +52,7 @@
     "public/tables/people.sql",
     "public/tables/profiles.sql",
     "public/tables/reviews.sql",
+    "public/tables/series_books.sql",
     "public/tables/themes.sql",
     "public/tables/user_media.sql",
     "public/types/asset_type.sql",
@@ -59,7 +60,6 @@
     "public/types/media_type.sql",
     "public/types/progress.sql",
     "public/types/roles.sql",
-    "public/views/profile_names.sql",
-    "public/views/review_progress.sql"
+    "public/views/profile_names.sql"
   ]
 }

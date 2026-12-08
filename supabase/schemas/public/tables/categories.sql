@@ -21,11 +21,6 @@ ALTER TABLE "public"."categories"
 ALTER TABLE "public"."categories"
   ADD CONSTRAINT "categories_name_key" UNIQUE (media_type, name);
 
-CREATE POLICY "catalog read" ON "public"."categories"
-  FOR SELECT
-  TO PUBLIC
-  USING (true);
-
 CREATE POLICY "catalog write" ON "public"."categories"
   FOR INSERT
   TO "authenticated"

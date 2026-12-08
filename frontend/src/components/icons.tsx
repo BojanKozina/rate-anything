@@ -103,6 +103,15 @@ export const WindowMaximise = ({ size = 12, className }: P) => (
   </svg>
 );
 
+/** The maximise button's other half: the front pane plus the two edges of the one
+ *  behind it, so at 12px the pair still reads as two windows rather than a smudge. */
+export const WindowRestore = ({ size = 12, className }: P) => (
+  <svg {...stroke(size, className)} strokeWidth={1.6}>
+    <rect x="4" y="8" width="12" height="12" rx="1.5" />
+    <path d="M8 8V5.5A1.5 1.5 0 0 1 9.5 4h9A1.5 1.5 0 0 1 20 5.5v9a1.5 1.5 0 0 1-1.5 1.5H16" />
+  </svg>
+);
+
 export const Lock = ({ size = 13, className }: P) => (
   <svg {...stroke(size, className)}>
     <rect x="4" y="10.5" width="16" height="10" rx="2" />

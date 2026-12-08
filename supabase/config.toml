@@ -1,6 +1,6 @@
-# This file exists for the two verify_jwt lines. Without it that setting lives only in
+# This file exists for the verify_jwt lines. Without them that setting lives only in
 # the Supabase dashboard, where nobody reading this repo can tell whether the functions
-# are open to the internet — and both spend a metered API quota, so neither may be
+# are open to the internet — and each spends a metered API quota, so none may be
 # callable without a login. The CLI applies these on every `functions deploy`.
 project_id = "ycptopriwchteefcharx"
 
@@ -8,4 +8,7 @@ project_id = "ycptopriwchteefcharx"
 verify_jwt = true
 
 [functions.tmdb-search]
+verify_jwt = true
+
+[functions.hardcover-search]
 verify_jwt = true

@@ -25,7 +25,6 @@ export const router = createHashRouter([
       { index: true, element: <AuthPage /> },
       { path: 'games/:id', element: guarded(<MediaDetailsPage type="game" />) },
       { path: 'movies/:id', element: guarded(<MediaDetailsPage type="movie" />) },
-      // no search wired for books yet, but a row added by hand still has a page
       { path: 'books/:id', element: guarded(<MediaDetailsPage type="book" />) },
       { path: 'home', element: guarded(<HomePage />) }
     ]

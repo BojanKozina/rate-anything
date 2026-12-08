@@ -6,9 +6,9 @@ import { Heart } from '@/components/icons';
 import { MENU } from '@/components/controls';
 import { StarPicker, Stars } from '@/components/stars';
 import { closeOnFocusOut, useMenu } from '@/components/overlay';
-import { STATUS, STATUS_META, libraryOwner, setShelfState, statusLabel } from '@/features/library/api';
+import { STATUS, STATUS_META, finishedLabel, libraryOwner, setShelfState, statusLabel } from '@/features/library/api';
 import { StatusOptions } from '@/features/library/StatusOptions';
-import type { LibraryItem, Status } from '@/features/library/api';
+import type { Finish, LibraryItem, Status } from '@/features/library/api';
 
 function Cover({ src, alt, className = '' }: { src: string | null; alt: string; className?: string }) {
   return src ? (
@@ -20,6 +20,9 @@ function Cover({ src, alt, className = '' }: { src: string | null; alt: string; 
   );
 }
 
+/** For "Added", which is a real timestamp — month and year is as much as the card has
+ *  room for. A finish date goes through finishedLabel instead: it is only as precise
+ *  as what was chosen, and a year-only finish is stored as the 1st of January. */
 const stamp = (iso: string) =>
   new Date(iso).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
 
@@ -70,7 +73,7 @@ export function ShelfCard({ item, fill, lead }: { item: LibraryItem; fill?: bool
   const label = statusLabel(status, item.type);
   const when =
     status === STATUS.finished && item.finishedAt
-      ? `Finished ${stamp(item.finishedAt)}`
+      ? `Finished ${finishedLabel(item.finishedAt, item.finishedPrecision)}`
       : `Added ${stamp(item.addedAt)}`;
 
   async function toggleFav() {
@@ -82,10 +85,10 @@ export function ShelfCard({ item, fill, lead }: { item: LibraryItem; fill?: bool
     }
   }
 
-  async function pick(s: Status) {
+  async function pick(s: Status, finished?: Finish) {
     setOpen(false);
     try {
-      await setShelfState(libraryOwner(), item.mediaId, { status: s });
+      await setShelfState(libraryOwner(), item.mediaId, { status: s, finished });
       setErr('');
     } catch {
       setErr('Could not save that');
@@ -156,9 +159,20 @@ export function ShelfCard({ item, fill, lead }: { item: LibraryItem; fill?: bool
                 role="menu"
                 aria-label="Set status"
                 onKeyDown={onKeyDown}
-                className={`${MENU} bottom-8 left-0 w-57`}
+                className={`${MENU} bottom-8 left-0 w-fit min-w-57`}
               >
-                <StatusOptions value={status} type={item.type} onPick={pick} />
+                <StatusOptions
+                  askFinish
+                  value={status}
+                  type={item.type}
+                  finished={
+                    status === STATUS.finished
+                      ? { at: item.finishedAt, precision: item.finishedPrecision }
+                      : null
+                  }
+                  releasedOn={item.releaseDate}
+                  onPick={pick}
+                />
               </div>
             )}
           </div>

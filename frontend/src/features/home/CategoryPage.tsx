@@ -7,7 +7,7 @@ import { EmptyShelf, ShelfCard } from './cards';
 import { ChevronLeft, ChevronRight, Close } from '@/components/icons';
 import { DASHED, PILL, Picker, Spinner, activeEdge } from '@/components/controls';
 import type { Option } from '@/components/controls';
-import { STATUS, statusLabel } from '@/features/library/api';
+import { STATUS, matches, statusLabel } from '@/features/library/api';
 import type { LibraryItem, MediaType, Status } from '@/features/library/api';
 
 const PAGE = 4; // cards visible in a paged row
@@ -207,7 +207,9 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
   const filtering = q.trim().toLowerCase() !== applied;
   // the search narrows the pool the filters and their counts work from
   // favourites narrow the pool alongside the search, so the facet counts stay true
-  const searched = needle ? items.filter(i => i.title.toLowerCase().includes(needle)) : items;
+  // Matched against title, makers and series rather than the title alone — "howey"
+  // finds the Silo books, and so does "silo", which is in none of their titles.
+  const searched = needle ? items.filter(i => matches(i.search, needle)) : items;
   const pool = favOnly ? searched.filter(i => i.favourited) : searched;
   const byStatus = (l: LibraryItem[]) => (status === 'all' ? l : l.filter(i => i.status === status));
   const byStars = (l: LibraryItem[]) =>

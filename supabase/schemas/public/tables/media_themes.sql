@@ -14,11 +14,6 @@ ALTER TABLE "public"."media_themes"
 
 CREATE INDEX "Media_Themes_theme_id_idx" ON public.media_themes USING btree (theme_id);
 
-CREATE POLICY "catalog read" ON "public"."media_themes"
-  FOR SELECT
-  TO PUBLIC
-  USING (true);
-
 CREATE POLICY "catalog write" ON "public"."media_themes"
   FOR INSERT
   TO "authenticated"

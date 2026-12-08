@@ -31,11 +31,6 @@ ALTER TABLE "public"."media_credits"
 
 CREATE INDEX "Media_Credits_person_id_idx" ON public.media_credits USING btree (person_id);
 
-CREATE POLICY "catalog read" ON "public"."media_credits"
-  FOR SELECT
-  TO PUBLIC
-  USING (true);
-
 CREATE POLICY "catalog write" ON "public"."media_credits"
   FOR INSERT
   TO "authenticated"

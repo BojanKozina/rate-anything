@@ -19,3 +19,8 @@ DESIGN.md
 
 # Supabase CLI scratch state (last-seen CLI version, linked project ref).
 supabase/.temp/
+
+# Loose SQL run by hand in the Supabase editor: one-off migrations already applied
+# (the result is in supabase/schemas/, which is what the repo tracks) and the reset
+# scripts. Kept on disk, out of history. supabase/schemas/**.sql is unaffected.
+supabase/*.sql

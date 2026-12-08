@@ -11,25 +11,30 @@ import {
   detailError,
   errText,
   fetchGameDetail,
+  finishedLabel,
+  openSeriesBook,
+  releaseState,
   removeFromLibrary,
   REVIEW_PAGE,
+  shelfWrite,
   saveReview,
   setShelfState,
   shelveMedia,
   statusLabel
 } from '@/features/library/api';
+import { BODY_MAX, TITLE_MAX, over, overflowNote } from '@/features/library/review';
 import { StatusOptions } from '@/features/library/StatusOptions';
 import { CATS } from '@/features/home/homeData';
-import type { Asset, GameDetail, MediaType, Status } from '@/features/library/api';
+import type { Asset, Finish, GameDetail, MediaType, ShelfPatch, Status } from '@/features/library/api';
 import { Check, ChevronDown, Close, Heart, Play, Star } from '@/components/icons';
 import { StarPicker, Stars } from '@/components/stars';
-import { DASHED, MENU, Picker, activeEdge } from '@/components/controls';
+import { DASHED, MENU, Picker, Spinner, activeEdge } from '@/components/controls';
 import type { Option } from '@/components/controls';
 import { useDialog, useMenu } from '@/components/overlay';
 import { useReducedMotion } from '@/components/motion';
 
 /** Shown when a catalog row predates external_source being stored. */
-const SOURCE_LABEL: Partial<Record<MediaType, string>> = { game: 'IGDB', movie: 'TMDb' };
+const SOURCE_LABEL: Record<MediaType, string> = { game: 'IGDB', movie: 'TMDb', book: 'Hardcover' };
 /** A frame grabbed from the thing itself, whatever the thing is. */
 const SHOTS_LABEL: Record<MediaType, string> = { game: 'Screenshots', movie: 'Stills', book: 'Images' };
 /** Opens the nudge to write the first review, so it has to match the medium. */
@@ -49,8 +54,6 @@ const FIELD =
 const AVATAR_BG = ['var(--color-gold)', 'var(--color-games)', 'var(--color-coral)', 'var(--color-status-finished)', 'var(--color-books)'];
 // only states that say something about having played it belong on a review
 const ON_REVIEW: Status[] = [STATUS.inProgress, STATUS.finished, STATUS.gaveUp];
-/** Past this many characters a recent-review card clamps instead of growing. */
-const LONG = 260;
 const RV_SORTS = ['Most recent', 'Highest rated', 'Lowest rated'] as const;
 type RvSort = (typeof RV_SORTS)[number];
 /** A review body is user text with no spaces guaranteed, so it has to be allowed
@@ -149,7 +152,6 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
   const addedByHeart = useRef(false);
   const [draftErr, setDraftErr] = useState('');
   const [revealed, setRevealed] = useState<number[]>([]);
-  const [flash, setFlash] = useState<number | null>(null);
   const rv = useReviewFilters();
   const [picking, setPicking] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -188,7 +190,16 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
   }, []);
 
   if (err) return <Shell type={type} onBack={back}><p className="text-body text-coral-soft">{err}</p></Shell>;
-  if (!game) return <Shell type={type} onBack={back}><div className="h-40" /></Shell>;
+  // An empty box for the second the fetch takes reads as a page that has broken, not
+  // one that is working. Same shell, so the back arrow is there throughout.
+  if (!game)
+    return (
+      <Shell type={type} onBack={back}>
+        <div className="flex h-40 items-center">
+          <Spinner label={`Loading this ${type}`} />
+        </div>
+      </Shell>
+    );
 
   const myReview = game.reviews.find(r => r.user_id === userId) ?? null;
   const rating = game.mine?.rating ?? 0;
@@ -199,33 +210,21 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
   const madeBy = game.credits.find(c => c.role === ROLES[0])?.name;
   const releasedBy = game.credits.find(c => c.role === ROLES[1])?.name;
   const meta = [game.releaseDate?.slice(0, 4), madeBy, releasedBy].filter(Boolean).join(' · ');
+  const out = releaseState(game.releaseDate);
 
   // search results open here before being added, so there may be no shelf row at all
   const shelved = !!game.mine;
+  /** Nothing to shelve until it exists. A row that is already on a shelf keeps every
+   *  control it had: dates move, and stranding somebody's row because a provider
+   *  pushed a release back would be worse than the thing this prevents. */
+  const shelvable = out.released || shelved;
   // nothing to say about a game you have not touched yet
   const untouched = !game.mine?.status || game.mine.status === STATUS.notStarted;
+  const tooLong = !!over(draft.title, TITLE_MAX) || !!over(draft.body, BODY_MAX);
 
   const recent = [...game.reviews].sort(mineFirst(userId)).slice(0, 4);
   // a trailer whose URL carries no YouTube id would render an empty black player
   const playable = game.trailers.filter(t => ytId(t.path));
-
-  /** Clicking a clamped card has to make the full review reachable before it can
-   *  scroll to it: clear the filters, raise the limit, un-hide the spoiler. The
-   *  row may not be mounted yet, hence the frame-by-frame retry. */
-  function goToReview(id: number) {
-    rv.reset();
-    rv.setLimit(Math.max(rv.limit, game!.reviews.length));
-    setRevealed(v => (v.includes(id) ? v : [...v, id]));
-    setFlash(id);
-    let tries = 0;
-    const find = () => {
-      const el = document.getElementById(`rv-${id}`);
-      if (el) return el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      if (tries++ < 60) requestAnimationFrame(find);
-    };
-    requestAnimationFrame(find);
-    window.setTimeout(() => setFlash(null), 2400);
-  }
 
   const counts = [5, 4, 3, 2, 1].map(
     n => game.reviews.filter(r => Math.round(r.rating) === n).length
@@ -247,9 +246,16 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
   };
 
   // optimistic: the control should move under the cursor, not after a round-trip
-  const patchMine = async (patch: { status?: Status; rating?: number | null; favourited?: boolean }) => {
+  const patchMine = async (patch: ShelfPatch) => {
     const before = game.mine;
     setSaveErr('');
+    // The finish date has rules of its own — kept, cleared or stamped — so ask the
+    // same pure function the write uses rather than guess them a second time here.
+    const wrote = shelfWrite(
+      patch,
+      before ? { status: before.status, finishedAt: before.finishedAt } : null,
+      new Date().toISOString()
+    );
     setGame({
       ...game,
       mine: {
@@ -261,7 +267,12 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
               ? before?.rating ?? 0
               : patch.rating ?? 0,
         favourited: patch.favourited ?? before?.favourited ?? false,
-        coverAssetId: before?.coverAssetId ?? null
+        coverAssetId: before?.coverAssetId ?? null,
+        // Left out of the write means the date did not move, so neither does it here.
+        // Collapsing absent to null wiped the date off the button on every rating.
+        finishedAt: wrote.finished_at === undefined ? before?.finishedAt ?? null : wrote.finished_at,
+        finishedPrecision:
+          wrote.finished_precision === undefined ? before?.finishedPrecision ?? null : wrote.finished_precision
       }
     });
     try {
@@ -279,6 +290,7 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
     window.setTimeout(() => setPop(false), 220);
     // the upsert creates the row if liking is the first thing you do here
     const fresh = !game!.mine;
+    if (fresh && !shelvable) return; // a heart is the other way onto a shelf
     const ok = await patchMine(fresh ? { favourited: next, status: STATUS.notStarted } : { favourited: next });
     if (!ok) return;
     addedByHeart.current = fresh;
@@ -309,7 +321,15 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
     setSaveErr('');
     setGame({
       ...game!,
-      mine: { status: STATUS.notStarted, rating: 0, favourited: false, ...before, coverAssetId: assetId }
+      mine: {
+        status: STATUS.notStarted,
+        rating: 0,
+        favourited: false,
+        finishedAt: null,
+        finishedPrecision: null,
+        ...before,
+        coverAssetId: assetId
+      }
     });
     try {
       await setShelfState(userId, mediaId, { cover_asset_id: assetId });
@@ -322,6 +342,7 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
   }
 
   async function addToShelf() {
+    if (!shelvable) return;
     setSaveErr('');
     try {
       await shelveMedia(userId, mediaId, STATUS.notStarted);
@@ -351,6 +372,10 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
 
   async function postReview() {
     if (!draft.rating) return setDraftErr('Pick a star rating for this review first.');
+    // The disabled button is a hint, not a rule: Enter in the title field submits the
+    // form without the pointer ever going near it.
+    const long = overflowNote(draft.title, TITLE_MAX, 'title') || overflowNote(draft.body, BODY_MAX, 'review');
+    if (long) return setDraftErr(long);
     try {
       await saveReview(userId, mediaId, {
         rating: draft.rating,
@@ -371,7 +396,10 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
   return (
     <Shell cover={cover} type={type} onBack={back}>
       {/* hero */}
-      <section className="relative z-10 flex flex-wrap items-end gap-11">
+      {/* z-50, not z-10: the action bar below uses backdrop-filter, which opens a
+          stacking context, and the finish-date panel is tall enough to overlap the
+          sections after this one. */}
+      <section className="relative z-50 flex flex-wrap items-end gap-11">
         <div className="flex w-65 shrink-0 flex-col gap-2.5">
           {cover ? (
             <img src={cover} alt="" className="w-full rounded-control shadow-lifted" />
@@ -396,7 +424,26 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
         </div>
         <div className="flex min-w-80 flex-1 flex-col gap-4">
           <h1 className="text-hero font-extrabold">{game.name}</h1>
-          {meta && <div className="text-body text-white/72">{meta}</div>}
+          {game.seriesName && (
+            <div className="-mt-2 text-body text-white/72">
+              {game.seriesPosition ? <span className="font-bold">#{game.seriesPosition}</span> : 'Part of'}
+              {game.seriesPosition && game.seriesCount ? ` of ${game.seriesCount}` : ''} in{' '}
+              <span className="font-bold">{game.seriesName}</span>
+            </div>
+          )}
+          {(meta || !out.released) && (
+            <div className="flex flex-wrap items-center gap-2.5 text-body text-white/72">
+              {!out.released && (
+                <span
+                  className="rounded-control px-2 py-0.5 text-meta font-bold text-ink-inverse"
+                  style={{ background: 'var(--color-gold)' }}
+                >
+                  {out.label}
+                </span>
+              )}
+              {meta && <span>{meta}</span>}
+            </div>
+          )}
 
           <div className="flex flex-wrap items-baseline gap-2">
             {avg > 0 && (
@@ -416,10 +463,17 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
           {/* action bar */}
           <div className="mt-1.5 flex flex-wrap items-center gap-5 rounded-control border border-white/8 bg-panel/70 p-4 backdrop-blur-[14px]">
             <StatusMenu
+              askFinish
               type={type}
               value={game.mine?.status ?? null}
+              finished={
+                game.mine?.status === STATUS.finished
+                  ? { at: game.mine.finishedAt, precision: game.mine.finishedPrecision }
+                  : null
+              }
+              releasedOn={game.releaseDate}
               disabled={!shelved}
-              onPick={status => patchMine({ status })}
+              onPick={(status, finished) => patchMine({ status, finished })}
             />
 
             <div
@@ -445,7 +499,8 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
                   aria-label={game.mine?.favourited ? 'Remove from favourites' : 'Add to favourites'}
                   title={game.mine?.favourited ? 'Remove from favourites' : 'Add to favourites'}
                   onClick={() => toggleFav(!game.mine?.favourited)}
-                  className={`flex h-10 w-10 cursor-pointer items-center justify-center rounded-control border transition-colors hover:border-coral hover:text-coral ${
+                  disabled={!shelvable}
+                  className={`flex h-10 w-10 items-center justify-center rounded-control border transition-colors not-disabled:cursor-pointer not-disabled:hover:border-coral not-disabled:hover:text-coral disabled:cursor-not-allowed disabled:opacity-40 ${
                     game.mine?.favourited
                       ? 'border-coral/50 bg-coral/14 text-coral'
                       : 'border-white/16 text-white/80'
@@ -472,8 +527,14 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
                   {myReview ? 'Edit review' : 'Write a review'}
                 </button>
               ) : (
-                <button type="button" onClick={addToShelf} className={`${CORAL} whitespace-nowrap`}>
-                  Add {type}
+                <button
+                  type="button"
+                  onClick={addToShelf}
+                  disabled={!shelvable}
+                  title={shelvable ? undefined : `${out.label} — there is no ${type} to shelve yet`}
+                  className={`${CORAL} whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-coral`}
+                >
+                  {shelvable ? `Add ${type}` : out.label}
                 </button>
               )}
             </div>
@@ -487,6 +548,10 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
           )}
         </div>
       </section>
+
+      {game.series.length > 1 && (
+        <Series list={game.series} name={game.seriesName} here={game.externalId} />
+      )}
 
       {game.cast.length > 0 && <Cast list={game.cast} />}
 
@@ -673,16 +738,24 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
                 onChange={e => setDraft({ ...draft, title: e.target.value })}
                 placeholder="Title (optional)"
                 aria-label="Review title (optional)"
-                className={`${FIELD} h-11 px-3`}
+                aria-describedby="rv-title-count rv-title-error"
+                aria-invalid={!!over(draft.title, TITLE_MAX)}
+                className={`${FIELD} h-11 px-3 ${over(draft.title, TITLE_MAX) ? '!border-coral-soft' : ''}`}
               />
+              <Limit id="rv-title" value={draft.title} max={TITLE_MAX} what="title" />
               <textarea
                 value={draft.body}
                 onChange={e => setDraft({ ...draft, body: e.target.value })}
                 placeholder="What stuck with you?"
                 aria-label="Your review"
                 rows={4}
-                className={`${FIELD} resize-y p-3 leading-[1.5]`}
+                aria-describedby="rv-body-count rv-body-error"
+                aria-invalid={!!over(draft.body, BODY_MAX)}
+                className={`${FIELD} resize-y p-3 leading-[1.5] ${
+                  over(draft.body, BODY_MAX) ? '!border-coral-soft' : ''
+                }`}
               />
+              <Limit id="rv-body" value={draft.body} max={BODY_MAX} what="review" />
               <label className="flex w-fit cursor-pointer select-none items-center gap-2.5 text-meta text-ink-muted">
                 <input
                   type="checkbox"
@@ -704,7 +777,12 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
                 >
                   Cancel
                 </button>
-                <button type="submit" className={CORAL}>
+                <button
+                  type="submit"
+                  disabled={tooLong}
+                  title={tooLong ? 'Trim it under the limit first' : undefined}
+                  className={`${CORAL} disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-coral`}
+                >
                   Post review
                 </button>
               </div>
@@ -722,8 +800,6 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
                     mine={r.user_id === userId}
                     revealed={revealed.includes(r.id)}
                     reveal={() => setRevealed(v => [...v, r.id])}
-                    clamp={!r.spoiler && (r.body?.length ?? 0) > LONG}
-                    onExpand={() => goToReview(r.id)}
                   />
                 ))}
               </div>
@@ -747,7 +823,6 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
           userId={userId}
           revealed={revealed}
           reveal={id => setRevealed(v => (v.includes(id) ? v : [...v, id]))}
-          flash={flash}
           more={game.moreReviews}
           onMore={loadOlderReviews}
           state={rv}
@@ -805,16 +880,115 @@ function useReviewFilters() {
 }
 type RvState = ReturnType<typeof useReviewFilters>;
 
+/**
+ * Clamps a body and offers to open it where it stands, rather than letting one very
+ * long review own the page. Measured, not counted from the character length: the same
+ * text is four lines beside the cover and twenty across the full width, so only the
+ * element itself knows whether it overflowed.
+ */
+/**
+ * The soft half of a length limit: the field keeps taking what you type, and this
+ * says how much of it will not post. Quiet until the end is in sight — a counter
+ * sitting at 0 / 8000 is noise on a box most people put two sentences in — then gold,
+ * then coral with a count of what has to go.
+ *
+ * Sits under the field rather than inside it: the body is resizable, and a counter
+ * absolutely positioned in its corner follows the drag handle around.
+ */
+function Limit({ id, value, max, what }: { id: string; value: string; max: number; what: string }) {
+  const used = [...value].length;
+  const past = over(value, max);
+  const note = overflowNote(value, max, what);
+  // three quarters in, which is where a limit stops being trivia and starts being
+  // information. Always visible once over, obviously.
+  if (used < max * 0.75) return null;
+
+  return (
+    <div className="-mt-1 flex flex-col gap-1">
+      <span
+        id={`${id}-count`}
+        className={`self-end text-micro font-bold tabular-nums ${past ? 'text-coral-soft' : 'text-gold'}`}
+      >
+        {past ? `-${past.toLocaleString()}` : `${used.toLocaleString()} / ${max.toLocaleString()}`}
+      </span>
+      {/* polite, not assertive: this fires on a keystroke and must not interrupt
+          what a screen reader is already reading back */}
+      <span id={`${id}-error`} role="status" aria-live="polite" className="text-meta text-coral-soft">
+        {note}
+      </span>
+    </div>
+  );
+}
+
+function Expandable({
+  lines,
+  className,
+  children
+}: {
+  lines: number;
+  className?: string;
+  children: React.ReactNode;
+}) {
+  const [open, setOpen] = useState(false);
+  const [over, setOver] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    // Sticky: open, the clamp is gone and the element fits by definition, and a plain
+    // reading would take away the control that closes it again.
+    const check = () => setOver(was => was || el.scrollHeight > el.clientHeight + 1);
+    check();
+    // A narrower column turns four lines into nine, so re-measure when the width moves
+    const ro = new ResizeObserver(check);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
+
+  return (
+    <>
+      <div
+        ref={box}
+        className={className}
+        // Inline rather than line-clamp-N: the count is a prop, and Tailwind only
+        // emits the classes it can read as literals in the source.
+        style={
+          open
+            ? undefined
+            : {
+                display: '-webkit-box',
+                WebkitBoxOrient: 'vertical',
+                WebkitLineClamp: String(lines),
+                overflow: 'hidden'
+              }
+        }
+      >
+        {children}
+      </div>
+
+      {over && (
+        <button
+          type="button"
+          onClick={() => setOpen(v => !v)}
+          aria-expanded={open}
+          className="flex cursor-pointer items-center justify-center gap-1 self-center rounded-control px-3 py-1 text-meta font-bold text-ink-muted transition-colors hover:bg-white/6 hover:text-ink"
+        >
+          {open ? 'Show less' : 'Show more'}
+          <ChevronDown size={13} className={open ? 'rotate-180' : ''} />
+        </button>
+      )}
+    </>
+  );
+}
+
 function ReviewCard({
   r,
   type,
   mine,
   revealed,
   reveal,
-  big,
-  clamp,
-  onExpand,
-  flashing
+  big
 }: {
   r: Review;
   type: MediaType;
@@ -822,28 +996,14 @@ function ReviewCard({
   revealed: boolean;
   reveal: () => void;
   big?: boolean;
-  clamp?: boolean;
-  onExpand?: () => void;
-  flashing?: boolean;
 }) {
   const hidden = r.spoiler && !revealed;
   return (
     <article
       id={`rv-${r.id}`}
-      onClick={clamp && onExpand ? onExpand : undefined}
-      className={`${PANEL} group relative flex scroll-mt-6 flex-col ${big ? 'gap-3.5 p-6' : 'gap-2.5 p-4'} ${
+      className={`${PANEL} relative flex scroll-mt-6 flex-col ${big ? 'gap-3.5 p-6' : 'gap-2.5 p-4'} ${
         mine ? '!border-coral/45' : ''
-      } ${clamp ? 'cursor-pointer overflow-hidden transition-colors hover:!border-coral/60' : ''}`}
-      style={
-        flashing
-          ? {
-              borderColor: 'var(--color-coral)',
-              background: 'color-mix(in oklab, var(--color-coral) 8%, transparent)',
-              boxShadow: '0 0 0 3px color-mix(in oklab, var(--color-coral) 25%, transparent)',
-              transition: 'border-color .4s, background .4s, box-shadow .4s'
-            }
-          : undefined
-      }
+      }`}
     >
       <div className="flex items-center gap-2.5">
         {r.avatar ? (
@@ -891,29 +1051,18 @@ function ReviewCard({
         <>
           {r.title && <div className={`${PROSE} font-bold ${big ? 'text-lead' : 'text-body'}`}>{r.title}</div>}
           {r.body && (
-            <div
+            <Expandable
+              lines={big ? 10 : 4}
               className={`${PROSE} ${
                 big ? 'max-w-[78ch] text-body leading-[1.65] text-white/85' : 'text-body leading-[1.55] text-white/82'
-              } ${clamp ? 'line-clamp-4' : ''}`}
+              }`}
             >
               {r.body}
-            </div>
+            </Expandable>
           )}
         </>
       )}
 
-      {clamp && (
-        <div
-          aria-hidden
-          className="pointer-events-none absolute inset-x-0 bottom-0 flex h-19 items-end justify-center pb-3"
-          style={{ background: 'linear-gradient(transparent, color-mix(in oklab, var(--color-panel) 97%, transparent) 62%)' }}
-        >
-          <span className="flex items-center gap-1.5 rounded-control bg-coral px-3 py-[7px] text-micro font-extrabold text-ink-inverse opacity-0 transition-all duration-[180ms] group-hover:opacity-100 motion-safe:translate-y-1.5 motion-safe:group-hover:translate-y-0">
-            Read the full review
-            <ChevronDown size={13} />
-          </span>
-        </div>
-      )}
     </article>
   );
 }
@@ -924,7 +1073,6 @@ function AllReviews({
   userId,
   revealed,
   reveal,
-  flash,
   state,
   more,
   onMore
@@ -934,7 +1082,6 @@ function AllReviews({
   userId: string;
   revealed: number[];
   reveal: (id: number) => void;
-  flash: number | null;
   state: RvState;
   /** The game has reviews older than the ones fetched. */
   more: boolean;
@@ -1033,7 +1180,6 @@ function AllReviews({
               mine={r.user_id === userId}
               revealed={revealed.includes(r.id)}
               reveal={() => reveal(r.id)}
-              flashing={flash === r.id}
             />
           ))}
         </div>
@@ -1064,6 +1210,104 @@ function AllReviews({
 
 /** Billed cast. Photos are TMDB paths, so the size is chosen here rather than being
  *  frozen into the row when the film was added. */
+/** The whole series as one strip of covers, in reading order, with the book you are
+ *  on marked. Stored in Postgres when the first book of the series was catalogued, so
+ *  drawing this costs Hardcover nothing; only opening a book nobody has added yet does. */
+function Series({
+  list,
+  name,
+  here
+}: {
+  list: GameDetail['series'];
+  name: string | null;
+  here: string | null;
+}) {
+  const navigate = useNavigate();
+  const [opening, setOpening] = useState('');
+  const [err, setErr] = useState('');
+
+  async function open(b: GameDetail['series'][number]) {
+    if (opening) return;
+    setErr('');
+    setOpening(b.externalId);
+    try {
+      navigate(`/books/${await openSeriesBook(b.externalId)}`);
+    } catch (e) {
+      setErr(errText(e, `Could not open ${b.title}.`));
+    } finally {
+      setOpening('');
+    }
+  }
+
+  return (
+    <section className="flex flex-col gap-4">
+      <div className="flex items-center gap-3">
+        <h2 className={HEAD}>{name ?? 'The series'}</h2>
+        <span className="text-body text-ink-muted">{list.length}</span>
+        {err && <span className="text-meta text-coral-soft">{err}</span>}
+      </div>
+
+      {/* One row that scrolls rather than a grid that wraps: a series runs to forty
+          books, and wrapping buries the one you are actually on. */}
+      <div className="flex gap-4 overflow-x-auto pb-1">
+        {list.map(b => {
+          const on = !!here && b.externalId === here;
+          const busy = opening === b.externalId;
+          return (
+            <button
+              key={b.externalId}
+              type="button"
+              // the book you are reading about is the one place this cannot go
+              disabled={on || !!opening}
+              onClick={() => open(b)}
+              title={on ? b.title : `Open ${b.title}`}
+              aria-current={on ? 'page' : undefined}
+              className={`relative w-28 shrink-0 rounded-control transition-opacity ${
+                on ? 'cursor-default' : 'cursor-pointer hover:opacity-80 disabled:cursor-wait'
+              }`}
+            >
+              {b.cover ? (
+                <img
+                  src={b.cover}
+                  alt={b.title}
+                  loading="lazy"
+                  className={`aspect-2/3 w-full rounded-control border object-cover ${
+                    on ? 'border-coral' : 'border-white/8'
+                  }`}
+                />
+              ) : (
+                <span
+                  className={`flex aspect-2/3 w-full items-center justify-center rounded-control border p-2 text-center text-micro font-bold text-white/40 ${
+                    on ? 'border-coral' : 'border-white/8'
+                  }`}
+                  style={{ background: '#161214' }}
+                >
+                  {b.title}
+                </span>
+              )}
+
+              {busy && (
+                <span className="absolute inset-0 flex items-center justify-center rounded-control bg-ground/70">
+                  <Spinner label={`Opening ${b.title}`} />
+                </span>
+              )}
+
+              {b.position !== null && (
+                <span
+                  className="absolute bottom-1 right-1 rounded-control px-1.5 py-0.5 text-micro font-extrabold text-ink-inverse"
+                  style={{ background: 'var(--color-gold)' }}
+                >
+                  #{b.position}
+                </span>
+              )}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function Cast({ list }: { list: GameDetail['cast'] }) {
   const [all, setAll] = useState(false);
 
@@ -1478,14 +1722,20 @@ function StatusMenu({
   onPick,
   disabled,
   options = STATUS_ORDER,
-  compact
+  compact,
+  askFinish,
+  finished,
+  releasedOn
 }: {
   value: Status | null;
   type: MediaType;
-  onPick: (s: Status) => void;
+  onPick: (s: Status, finish?: Finish) => void;
   disabled?: boolean;
   options?: Status[];
   compact?: boolean;
+  askFinish?: boolean;
+  finished?: Finish | null;
+  releasedOn?: string | null;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -1496,6 +1746,8 @@ function StatusMenu({
 
   const { trigger, menu, onKeyDown } = useMenu(open && !disabled, () => setOpen(false));
   const current = value ? STATUS_META[value] : null;
+  const stamp =
+    value === STATUS.finished ? finishedLabel(finished?.at ?? null, finished?.precision ?? null) : '';
 
   return (
     <div className="relative shrink-0">
@@ -1517,6 +1769,9 @@ function StatusMenu({
         />
         <span className="mr-auto whitespace-nowrap">
           {value ? statusLabel(value, type) : 'Add to shelf'}
+          {/* the date rides on the label rather than sitting beside it: one control,
+              one thing it says, and nothing to realign when there is no date */}
+          {stamp && ` · ${stamp}`}
         </span>
         <ChevronDown className={`shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
       </button>
@@ -1527,14 +1782,17 @@ function StatusMenu({
           role="menu"
           aria-label="Set status"
           onKeyDown={onKeyDown}
-          className={`${MENU} left-0 top-11 w-64`}
+          className={`${MENU} left-0 top-11 w-fit min-w-64`}
         >
           <StatusOptions
             value={value}
             type={type}
             options={options}
-            onPick={s => {
-              onPick(s);
+            askFinish={askFinish}
+            finished={finished}
+            releasedOn={releasedOn}
+            onPick={(s, finish) => {
+              onPick(s, finish);
               setOpen(false);
             }}
           />

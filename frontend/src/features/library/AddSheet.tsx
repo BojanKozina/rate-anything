@@ -4,7 +4,7 @@ import { ChevronLeft, ChevronRight, Close } from '@/components/icons';
 import { Spinner } from '@/components/controls';
 import { useDialog } from '@/components/overlay';
 import { CATEGORIES } from '@/features/home/homeData';
-import { SOURCE, STATUS, enrichHit, errText, saveCatalogItem, searchMedia, searchable } from './api';
+import { SOURCE, STATUS, enrichHit, errText, releaseState, saveCatalogItem, searchMedia } from './api';
 import type { LibraryItem, MediaType, SearchHit } from './api';
 
 const TYPES: { type: MediaType; label: string; blurb: string }[] = [
@@ -16,9 +16,9 @@ const accent = (t: MediaType) => CATEGORIES[`${t}s` as keyof typeof CATEGORIES].
 
 /** IGDB lists announced-but-unreleased games; say so instead of showing a bare year. */
 const releaseLabel = (hit: SearchHit) => {
-  if (!hit.releaseDate) return { text: 'To be announced', upcoming: true };
-  const upcoming = new Date(hit.releaseDate) > new Date();
-  return { text: upcoming ? `${hit.year} · Upcoming` : (hit.year ?? ''), upcoming };
+  const { released, label } = releaseState(hit.releaseDate);
+  // the year is worth keeping either way: "2027 · Upcoming" says more than either half
+  return { text: [hit.year, label].filter(Boolean).join(' · '), upcoming: !released };
 };
 
 type Props = {
@@ -98,7 +98,6 @@ export default function AddSheet({ open, preset, library, onClose }: Props) {
       setHits([]);
       return;
     }
-    if (!searchable(type)) return; // Open Library not wired yet
     const t = setTimeout(() => run(query.trim(), false), 350);
     return () => clearTimeout(t);
   }, [query, type, run]);
@@ -111,7 +110,6 @@ export default function AddSheet({ open, preset, library, onClose }: Props) {
     setOpening(hit.externalId);
     try {
       const id = await saveCatalogItem(type, SOURCE[type], await enrichHit(type, hit));
-      if (type === 'book') return; // no details route for books yet
       onClose();
       navigate(`/${type}s/${id}`);
     } catch (e) {
@@ -207,14 +205,9 @@ export default function AddSheet({ open, preset, library, onClose }: Props) {
             </div>
 
             <div className="mt-3 flex max-h-80 flex-col gap-1.5 overflow-y-auto">
-              {!searchable(type) && (
-                <p className="py-6 text-center text-meta text-ink-faint">
-                  Open Library search isn’t wired up yet.
-                </p>
-              )}
               {err && <p className="py-2 text-meta text-coral-soft">{err}</p>}
               {busy && <p className="py-6 text-center text-meta text-ink-faint">Searching…</p>}
-              {!busy && !err && searchable(type) && query.trim().length >= 2 && !visible.length && (
+              {!busy && !err && query.trim().length >= 2 && !visible.length && (
                 <p className="py-6 text-center text-meta text-ink-faint">
                   {hiddenCount
                     ? `Already on your shelf${hiddenCount > 1 ? ` (${hiddenCount} matches)` : ''}.`
@@ -254,7 +247,7 @@ export default function AddSheet({ open, preset, library, onClose }: Props) {
                 );
               })}
 
-              {!busy && searchable(type) && visible.length > 0 && (
+              {!busy && visible.length > 0 && (
                 <div className="mt-1 flex items-center justify-end border-t border-white/8 pt-2.5">
                   <button
                     type="button"

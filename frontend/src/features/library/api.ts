@@ -1,55 +1,28 @@
 import { supabase } from '@/lib/supabaseClient';
 import { STATUS, shelfWrite } from './shelf';
-import type { ShelfPatch, Status } from './shelf';
+import { CAST_ROLE, CREDIT_ROLES, errText, year } from './labels';
+import { searchKey } from './search';
+import type { MediaType } from './labels';
+import type { Precision, ShelfPatch, Status } from './shelf';
+import { isPrimary, needsStrip, primaryBooks } from './series';
+import type { SeriesBook } from './series';
 
-export type MediaType = 'game' | 'movie' | 'book';
-
-/** [who made it, who released it], in the order the details page shows them. */
-export const CREDIT_ROLES: Record<MediaType, [string, string]> = {
-  game: ['developer', 'publisher'],
-  movie: ['director', 'studio'],
-  book: ['author', 'publisher']
-};
-
-export { STATUS, shelfWrite } from './shelf';
-export type { ShelfPatch, Status } from './shelf';
-
-const v = (name: string) => `var(--color-${name})`;
-/** The chip is the one place a status colour is filled. A 70% tint toward white is
- *  the lightest common rule under which dark ink clears 4.5:1 on all five — measured
- *  6.48 (Not started) to 13.63 (Playing). The raw token fails: #6f6868 reads 3.02. */
-const fill = (name: string) => ({
-  background: `color-mix(in oklab, ${v(name)} 70%, white)`,
-  color: 'var(--color-ink-inverse)'
-});
-
-/** Labels and colours for every status, shared by the shelf cards and the details
- *  page so the two can never disagree again. `dot` is the solid swatch, `pill` the
- *  filled badge. */
-export const STATUS_META: Record<Status, {
-  label: string;
-  dot: string;
-  help: string;
-  pill: { background: string; color: string };
-}> = {
-  not_started: { label: 'Not started', dot: v('status-not-started'), help: 'On the shelf, not opened yet', pill: fill('status-not-started') },
-  shelved:     { label: 'Shelved',     dot: v('status-shelved'),     help: 'Paused, and you mean to come back', pill: fill('status-shelved') },
-  in_progress: { label: 'Playing',     dot: v('status-playing'),     help: 'Going through it right now', pill: fill('status-playing') },
-  finished:    { label: 'Finished',    dot: v('status-finished'),    help: 'Reached the end', pill: fill('status-finished') },
-  gave_up:     { label: 'Gave up',     dot: v('status-gave-up'),     help: 'Stopped, and not going back', pill: fill('status-gave-up') }
-};
-
-/** The statuses a user can choose, in order: a shelf life from untouched to
- *  abandoned. `not_started` is pickable so a start can be taken back. */
-export const STATUS_ORDER: Status[] = [STATUS.notStarted, STATUS.inProgress, STATUS.finished, STATUS.shelved, STATUS.gaveUp];
-
-/** Only these two read differently per media type; the rest are shared. */
-const TYPED_LABEL: Partial<Record<Status, Record<MediaType, string>>> = {
-  in_progress: { game: 'Playing', movie: 'Watching', book: 'Reading' },
-  finished: { game: 'Finished', movie: 'Watched', book: 'Read' }
-};
-export const statusLabel = (s: Status, type: MediaType) =>
-  TYPED_LABEL[s]?.[type] ?? STATUS_META[s].label;
+export { STATUS, canFinishOn, finishBounds, finishedLabel, noon, releaseState, shelfWrite, ymd } from './shelf';
+export type { Finish, Precision, ShelfPatch, Status } from './shelf';
+export { isPrimary, needsStrip, primaryBooks } from './series';
+export type { SeriesBook } from './series';
+export {
+  CAST_ROLE,
+  CREDIT_ROLES,
+  STATUS_META,
+  STATUS_ORDER,
+  castPhoto,
+  errText,
+  statusLabel,
+  year
+} from './labels';
+export type { MediaType } from './labels';
+export { matches, searchKey } from './search';
 
 export type LibraryItem = {
   mediaId: number;
@@ -63,6 +36,11 @@ export type LibraryItem = {
   rating: number; // 0 = unrated. The shelf row owns it; a review is optional on top.
   addedAt: string; // user_media.created_at
   finishedAt: string | null; // null on rows finished before the column existed
+  finishedPrecision: Precision | null; // null means a full day, which is every old row
+  releaseDate: string | null; // the floor under the finish-date picker
+  /** Title, makers and series, lower-cased and joined — what the shelf search box
+   *  matches against. Built at fetch so a keystroke is one `includes` per row. */
+  search: string;
   ratedAt: string | null; // null on rows rated before the column existed
 };
 
@@ -84,26 +62,15 @@ export type SearchHit = {
   publishers: string[];
   /** Billed order. `photo` is a TMDB path like "/abc.jpg", never a full URL. */
   cast?: { name: string; character: string | null; photo: string | null }[];
+  /** Books only, and only the one series Hardcover features: a book can sit in
+   *  several, and "#3 in" is a lie unless it names which. */
+  seriesId?: number | null;
+  seriesName?: string | null;
+  seriesPosition?: number | null;
+  seriesCount?: number | null;
 };
-
-/** The one place the image host lives, so a size is a render-time choice and a bad
- *  host is one edit rather than a DELETE over every stored row. */
-export const castPhoto = (path: string | null, size: 'w185' | 'w342' = 'w342') =>
-  path ? `https://image.tmdb.org/t/p/${size}${path}` : null;
-
-/** media_credits.role for an actor. Everything else in that table is crew. */
-export const CAST_ROLE = 'cast';
-
-const year = (d: string | null) => (d ? String(d).slice(0, 4) : null);
 
 /** Everything on the signed-in user's shelves, newest first. */
-/** Supabase rejects with a plain {message, code, hint} object, not an Error, so
- *  `e instanceof Error` silently loses the only useful part. */
-export const errText = (e: unknown, fallback: string): string => {
-  const m = e && typeof e === 'object' ? (e as { message?: unknown }).message : null;
-  return typeof m === 'string' && m ? m : fallback;
-};
-
 /** Last fetch, so a remount paints shelves immediately instead of the empty state.
  *  Writes keep it honest, which is why it lives here and not in HomePage. */
 let cache: LibraryItem[] = [];
@@ -136,7 +103,7 @@ export async function fetchLibrary(userId: string): Promise<LibraryItem[]> {
   const startedAt = version;
   const { data: links, error } = await supabase
     .from('user_media')
-    .select('media_id, status, rating, favourited, created_at, finished_at, rated_at, cover_asset_id')
+    .select('media_id, status, rating, favourited, created_at, finished_at, finished_precision, rated_at, cover_asset_id')
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
   if (error) throw error;
@@ -145,21 +112,45 @@ export async function fetchLibrary(userId: string): Promise<LibraryItem[]> {
 
   const ids = links.map(l => l.media_id);
   // separate queries rather than a PostgREST embed, which needs the FK declared
-  const [{ data: media, error: mediaError }, { data: covers, error: coversError }] = await Promise.all([
-    supabase.from('media').select('id, name, media_type, release_date, external_id').in('id', ids),
+  const [
+    { data: media, error: mediaError },
+    { data: covers, error: coversError },
+    { data: credits, error: creditsError }
+  ] = await Promise.all([
+    supabase.from('media').select('id, name, media_type, release_date, external_id, series_name').in('id', ids),
     supabase
       .from('media_assets')
       .select('id, media_id, path, position')
       .eq('asset_type', 'cover')
       .in('media_id', ids)
-      .order('position')
+      .order('position'),
+    // Authors, directors, studios, developers, publishers — whoever made the thing.
+    // Cast is excluded: a film has twenty actors and a game has none, and searching
+    // one medium by its cast would make the box mean something different per tab.
+    supabase.from('media_credits').select('media_id, people(name)').in('media_id', ids).neq('role', CAST_ROLE)
   ]);
   // Swallowing these turned a failed lookup into an empty library: the flatMap below
   // drops every row whose title is missing, so the home page said "No games yet".
   if (mediaError) throw mediaError;
   if (coversError) throw coversError;
+  // Not fatal, unlike the two above: with no credits the box falls back to matching
+  // titles, which is what it did before. A blank shelf would be worse.
+  if (creditsError) console.error('[RateAnything] credits lookup failed', creditsError);
 
   const byId = new Map((media ?? []).map(m => [m.id, m]));
+  // PostgREST gives a one-to-one embed as an object and a one-to-many as an array,
+  // and the generated types call this one an array while the details page has always
+  // read it as an object. Rather than bet on which is right, take both.
+  type Person = { name?: string | null };
+  const makers = new Map<number, string[]>();
+  for (const c of (credits ?? []) as { media_id: number; people: Person | Person[] | null }[]) {
+    for (const p of Array.isArray(c.people) ? c.people : [c.people]) {
+      if (!p?.name) continue;
+      const held = makers.get(c.media_id);
+      if (held) held.push(p.name);
+      else makers.set(c.media_id, [p.name]);
+    }
+  }
   // cover resolution: the one the user picked, else position 0
   const byAssetId = new Map((covers ?? []).map(c => [c.id, c.path]));
   const defaultCover = new Map<number, string>();
@@ -176,12 +167,15 @@ export async function fetchLibrary(userId: string): Promise<LibraryItem[]> {
       type: m.media_type as MediaType,
       cover: (l.cover_asset_id ? byAssetId.get(l.cover_asset_id) : null) ?? defaultCover.get(m.id) ?? null,
       year: year(m.release_date),
+      releaseDate: (m.release_date as string | null) ?? null,
       status: l.status as Status,
       favourited: !!l.favourited,
       addedAt: l.created_at as string,
       finishedAt: (l.finished_at as string | null) ?? null,
+      finishedPrecision: (l.finished_precision as Precision | null) ?? null,
       ratedAt: (l.rated_at as string | null) ?? null,
-      rating: Number(l.rating ?? 0)
+      rating: Number(l.rating ?? 0),
+      search: searchKey(m.name, (m as { series_name?: string | null }).series_name, ...(makers.get(m.id) ?? []))
     }];
   }));
 }
@@ -192,23 +186,20 @@ export async function fetchLibrary(userId: string): Promise<LibraryItem[]> {
  * would. Session-lived — a reload starts clean.
  */
 const searchCache = new Map<string, SearchHit[]>();
+
 const cacheKey = (q: string) => q.trim().toLowerCase();
 /** A session of typing can reach hundreds of queries, each holding up to 40 hits. */
 const SEARCH_CACHE_MAX = 50;
 
 /** Who each catalog row came from, stored on media.external_source. */
-export const SOURCE: Record<MediaType, string> = { game: 'igdb', movie: 'tmdb', book: 'openlibrary' };
+export const SOURCE: Record<MediaType, string> = { game: 'igdb', movie: 'tmdb', book: 'hardcover' };
 
-/** The Edge Function behind each type. Both providers block browser CORS and need a
- *  secret, so neither can be called from here directly. */
-const SEARCH_FN: Partial<Record<MediaType, string>> = { game: 'igdb-search', movie: 'tmdb-search' };
-
-/** Whether this type can be searched at all, so the add sheet can say so plainly. */
-export const searchable = (type: MediaType) => type in SEARCH_FN;
+/** The Edge Function behind each type. Every provider needs a secret the browser must
+ *  never hold, so none of them can be called from here directly. */
+const SEARCH_FN: Record<MediaType, string> = { game: 'igdb-search', movie: 'tmdb-search', book: 'hardcover-search' };
 
 export async function searchMedia(type: MediaType, query: string, force = false): Promise<SearchHit[]> {
   const fn = SEARCH_FN[type];
-  if (!fn) return [];
   // the cache is shared across types, so the key has to carry the type too
   const key = `${type}:${cacheKey(query)}`;
   if (!force) {
@@ -230,7 +221,8 @@ export async function searchMedia(type: MediaType, query: string, force = false)
  * The full record for one search result, fetched only for the title actually being
  * added. TMDB serves cast, trailers and extra artwork from a per-film endpoint, so
  * asking for them at search time would mean one request per row on every keystroke.
- * IGDB returns everything in the search itself, so a game hit is already complete.
+ * IGDB and Hardcover return everything in the search itself, so a game or a book hit
+ * is already complete.
  */
 export async function enrichHit(type: MediaType, hit: SearchHit): Promise<SearchHit> {
   if (type !== 'movie') return hit;
@@ -285,7 +277,11 @@ export async function catalogRow(type: MediaType, source: string, hit: SearchHit
       external_rating: hit.rating,
       external_rating_count: hit.ratingCount,
       external_source: source,
-      external_id: hit.externalId
+      external_id: hit.externalId,
+      series_id: hit.seriesId ?? null,
+      series_name: hit.seriesName ?? null,
+      series_position: hit.seriesPosition ?? null,
+      series_count: hit.seriesCount ?? null
     })
     .select('id')
     .single();
@@ -307,7 +303,17 @@ export const detailError = (mediaId: number) => detailFailed.get(mediaId) ?? nul
 /** Writes the shared catalog rows — media, covers, categories, credits, assets —
  *  without putting the item on anyone's shelf. Opening a search result does this so
  *  the details page has something to show before the user commits to adding it. */
-export async function saveCatalogItem(type: MediaType, source: string, hit: SearchHit) {
+export async function saveCatalogItem(
+  type: MediaType,
+  source: string,
+  hit: SearchHit,
+  /** Whether to go on and catalog this book's whole series. False when we are already
+   *  inside that walk: a sibling's featured series is not always the one we came from
+   *  — an omnibus or a box set is its own series — and following each one would hop
+   *  from series to series until the Hardcover budget ran out. The guard below only
+   *  stops a series re-entering itself, which is a different loop. */
+  spread = true
+) {
   const mediaId = await catalogRow(type, source, hit);
 
   // Covers are load-bearing now that media.cover_url is gone, so they are allowed to
@@ -322,6 +328,12 @@ export async function saveCatalogItem(type: MediaType, source: string, hit: Sear
           { onConflict: 'media_id,asset_type,path', ignoreDuplicates: true }
         )
       : Promise.resolve({ error: null }),
+    // Awaited: two requests, and the details page this is about to open reads the
+    // strip straight away. Leaving it to the background meant the row was never there
+    // on the first view and only appeared on a reload.
+    saveSeries(hit.seriesId ?? null, hit.seriesCount ?? null).catch(e =>
+      console.error('[RateAnything] series strip failed for', hit.title, e)
+    ),
     saveCatalogDetail(mediaId, type, hit).then(
       () => detailFailed.delete(mediaId),
       e => {
@@ -334,12 +346,141 @@ export async function saveCatalogItem(type: MediaType, source: string, hit: Sear
   ]);
   if (coverError) throw coverError;
 
+  // Deliberately not awaited, and deliberately after the strip. A series can run to
+  // forty books and each one fans out into covers, credits and categories; the book
+  // you asked for is written by now and should open rather than wait on its siblings.
+  if (spread) catalogSeries(hit.seriesId ?? null);
+
   // A movie always arrives through enrichHit, so a missing `cast` field (not an empty
   // one) means that call failed and this is the shallow search row. catalogRow never
   // updates an existing row, so the thin version is what the page will show for good.
   if (type === 'movie' && !hit.cast) detailFailed.set(mediaId, 'Some details could not be loaded.');
 
   return mediaId;
+}
+
+/**
+ * Opens a book from the series strip, which holds only a title, a cover and a number.
+ * A sibling already in the catalog is just an id away; one nobody has added is fetched
+ * and catalogued on the spot. One Hardcover request, on a click, and only the once —
+ * never on a page view, which is what the strip itself was careful to avoid.
+ */
+export async function openSeriesBook(externalId: string): Promise<number> {
+  const { data: found, error } = await supabase
+    .from('media')
+    .select('id')
+    .eq('external_source', SOURCE.book)
+    .eq('external_id', externalId)
+    .maybeSingle();
+  if (error) throw error;
+  if (found) return found.id as number;
+
+  const [full] = await fetchBooks([externalId]);
+  if (!full) throw new Error('That book could not be loaded.');
+  return await saveCatalogItem('book', SOURCE.book, full);
+}
+
+/** Named books, complete, in one request. */
+async function fetchBooks(externalIds: string[]): Promise<SearchHit[]> {
+  if (!externalIds.length) return [];
+  const { data, error } = await supabase.functions.invoke(SEARCH_FN.book, { body: { ids: externalIds } });
+  if (error) throw error;
+  return (data?.results ?? []) as SearchHit[];
+}
+
+/**
+ * Series whose books are being catalogued right now. Cataloguing a sibling runs
+ * saveCatalogItem, which calls back in here for the same series — without this,
+ * adding one book would start the whole series again from inside itself, once per
+ * sibling, forever.
+ */
+const cataloguing = new Set<number>();
+
+/**
+ * The strip itself: two requests, and the details page reads it the moment it opens,
+ * so the add waits for this much. Giving every book in the series its own catalog row
+ * is the slow half and runs on its own afterwards — the page does not need it, and a
+ * click on a cover fetches whatever is still missing.
+ */
+async function saveSeries(seriesId: number | null, expected: number | null) {
+  if (!seriesId) return;
+
+  const { count, error: countError } = await supabase
+    .from('series_books')
+    .select('series_id', { count: 'exact', head: true })
+    .eq('series_id', seriesId);
+  if (countError) throw countError;
+
+  // Stored once and read by everyone after: a series gains a book about once a year,
+  // so asking Hardcover on every page view would spend a 60-a-minute budget redrawing
+  // a list nobody changed.
+  if (needsStrip(count ?? 0, expected)) {
+    const { data, error } = await supabase.functions.invoke(SEARCH_FN.book, { body: { seriesId } });
+    if (error) throw error;
+    const rows = primaryBooks((data?.series ?? []) as SeriesBook[]);
+    if (!rows.length) return;
+
+    const { error: writeError } = await supabase.from('series_books').upsert(
+      rows.map(r => ({
+        series_id: seriesId,
+        external_id: r.externalId,
+        title: r.title,
+        cover: r.cover,
+        position: r.position
+      })),
+      // ignoreDuplicates: a row that exists belongs to the shared catalog and must not
+      // be rewritten from a browser, same rule as catalogRow
+      { onConflict: 'series_id,external_id', ignoreDuplicates: true }
+    );
+    if (writeError) throw writeError;
+  }
+}
+
+/** Kicks off the slow half once, and never from inside itself. */
+function catalogSeries(seriesId: number | null) {
+  if (!seriesId || cataloguing.has(seriesId)) return;
+  cataloguing.add(seriesId);
+  void catalogSiblings(seriesId)
+    .catch(e => console.error('[RateAnything] series catalog failed for', seriesId, e))
+    .finally(() => cataloguing.delete(seriesId));
+}
+
+/**
+ * Gives every book of the series a real catalog row, so the strip opens instantly and
+ * each one can be shelved and rated like anything else. One request covers the lot —
+ * the books query takes a list — and only the ones still missing are asked for, so a
+ * run that died halfway is finished by the next person to add from this series rather
+ * than leaving seven books that can never fill in. catalogRow never updates, so a row
+ * written thin would stay thin: it is all of the detail or none of it.
+ */
+async function catalogSiblings(seriesId: number) {
+  const { data: strip, error: stripError } = await supabase
+    .from('series_books')
+    .select('external_id')
+    .eq('series_id', seriesId);
+  if (stripError) throw stripError;
+  const wanted = (strip ?? []).map(r => r.external_id as string);
+  if (!wanted.length) return;
+
+  // Matched on external_id rather than series_id: a book catalogued before this column
+  // existed carries no series, and catalogRow never backfills one, so asking by series
+  // would call it missing and refetch it on every add from here until the end of time.
+  const { data: had, error: hadError } = await supabase
+    .from('media')
+    .select('external_id')
+    .eq('external_source', SOURCE.book)
+    .in('external_id', wanted);
+  if (hadError) throw hadError;
+
+  const have = new Set((had ?? []).map(r => r.external_id as string));
+  const missing = wanted.filter(id => !have.has(id));
+  if (!missing.length) return;
+
+  // One at a time on purpose: each of these fans out into covers, credits and
+  // categories, and forty books at once is a burst of writes nobody is waiting on.
+  for (const hit of await fetchBooks(missing)) {
+    await saveCatalogItem('book', SOURCE.book, hit, false);
+  }
 }
 
 /** The per-user half: puts an existing catalog row on the shelf. */
@@ -523,6 +664,14 @@ export type GameDetail = {
   externalRating: number | null;
   externalRatingCount: number | null;
   externalSource: string | null;
+  seriesName: string | null;
+  seriesPosition: number | null;
+  seriesCount: number | null;
+  /** Empty unless this is a book in a series. The entry for this very book is in
+   *  here too — the strip marks it rather than leaving a gap. */
+  series: SeriesBook[];
+  /** Only read to find this book inside `series`. */
+  externalId: string | null;
   categories: string[];
   themes: { name: string; accuracy: number }[];
   credits: { role: string; name: string }[];
@@ -534,11 +683,19 @@ export type GameDetail = {
   reviews: Review[];
   /** True when the game has more reviews than were fetched, so the page can offer them. */
   moreReviews: boolean;
-  mine: { status: Status; rating: number; favourited: boolean; coverAssetId: number | null } | null;
+  mine: {
+    status: Status;
+    rating: number;
+    favourited: boolean;
+    coverAssetId: number | null;
+    finishedAt: string | null;
+    finishedPrecision: Precision | null;
+  } | null;
 };
 
 const DETAIL_SELECT =
   'id,name,description,summary,release_date,external_rating,external_rating_count,external_source,' +
+  'external_id,series_name,series_position,series_count,series_id,' +
   'media_categories(categories(name)),media_themes(accuracy,themes(name)),' +
   'media_credits(role,position,character_name,people(name,photo_path)),' +
   'media_assets(id,asset_type,path,position,name)';
@@ -556,7 +713,7 @@ export async function fetchGameDetail(mediaId: number, userId: string, reviewLim
         .range(0, reviewLimit),
       supabase
         .from('user_media')
-        .select('status,rating,favourited,cover_asset_id')
+        .select('status,rating,favourited,cover_asset_id,finished_at,finished_precision')
         .eq('media_id', mediaId)
         .eq('user_id', userId)
         .maybeSingle()
@@ -565,15 +722,39 @@ export async function fetchGameDetail(mediaId: number, userId: string, reviewLim
   // no shelf state" instead of an error
   if (error ?? reviewErr ?? mineErr) throw error ?? reviewErr ?? mineErr;
 
-  // Handles come from the profile_names view, never from profiles: the table stays
-  // private behind can_see_profile, the view exposes only the handle and avatar.
+  // Both of these need something from the batch above — the series id off the row,
+  // the author ids off the reviews — so they cannot join it. They can at least go
+  // together: run in sequence they were two round trips on a blank page.
   const authors = [...new Set((reviews ?? []).map((r: Row) => r.user_id as string))];
+  const [{ data: sib, error: sibErr }, { data: who, error: whoErr }] = await Promise.all([
+    (m as Row).series_id
+      ? supabase
+          .from('series_books')
+          .select('external_id,title,cover,position')
+          .eq('series_id', (m as Row).series_id)
+          .order('position')
+      : Promise.resolve({ data: null, error: null }),
+    // Handles come from the profile_names view, never from profiles: the table stays
+    // private behind can_see_profile, the view exposes only the handle and avatar.
+    authors.length
+      ? supabase.from('profile_names').select('id,username,profile_image_url').in('id', authors)
+      : Promise.resolve({ data: null, error: null })
+  ]);
+
+  // cosmetic, same as the handles: no strip beats no page
+  if (sibErr) console.error('series lookup failed', sibErr);
+  const series: SeriesBook[] = ((sib ?? []) as Row[])
+    .map(r => ({
+      externalId: r.external_id as string,
+      title: r.title as string,
+      cover: (r.cover as string) ?? null,
+      position: r.position === null ? null : Number(r.position)
+    }))
+    // strips written before the whole-number rule still hold 4.1 and 5.2
+    .filter(b => isPrimary(b.position));
+
   const names = new Map<string, { username: string; avatar: string | null }>();
-  if (authors.length) {
-    const { data: who, error: whoErr } = await supabase
-      .from('profile_names')
-      .select('id,username,profile_image_url')
-      .in('id', authors);
+  {
     // cosmetic, so a failure degrades the card rather than killing the page
     if (whoErr) console.error('profile_names lookup failed', whoErr);
     for (const p of (who ?? []) as Row[]) {
@@ -595,6 +776,11 @@ export async function fetchGameDetail(mediaId: number, userId: string, reviewLim
     externalRating: (m as Row).external_rating,
     externalRatingCount: (m as Row).external_rating_count,
     externalSource: (m as Row).external_source,
+    externalId: (m as Row).external_id ?? null,
+    series: series,
+    seriesName: (m as Row).series_name ?? null,
+    seriesPosition: (m as Row).series_position ?? null,
+    seriesCount: (m as Row).series_count ?? null,
     categories: ((m as Row).media_categories ?? []).map((c: Row) => c.categories?.name).filter(Boolean),
     themes: ((m as Row).media_themes ?? [])
       .map((t: Row) => ({ name: t.themes?.name as string, accuracy: t.accuracy as number }))
@@ -635,7 +821,9 @@ export async function fetchGameDetail(mediaId: number, userId: string, reviewLim
           status: (mine as Row).status as Status,
           rating: Number((mine as Row).rating ?? 0),
           favourited: !!(mine as Row).favourited,
-          coverAssetId: (mine as Row).cover_asset_id ?? null
+          coverAssetId: (mine as Row).cover_asset_id ?? null,
+          finishedAt: (mine as Row).finished_at ?? null,
+          finishedPrecision: ((mine as Row).finished_precision as Precision) ?? null
         }
       : null
   };
@@ -660,14 +848,28 @@ export async function setShelfState(
 
   // The cache moves first and every card reads from it, so one game shown in three
   // rows can never disagree with itself.
-  const wrote = stamped as { finished_at?: string | null; rated_at?: string | null; rating?: number | null };
+  const wrote = stamped as {
+    finished_at?: string | null;
+    finished_precision?: Precision | null;
+    rated_at?: string | null;
+    rating?: number | null;
+  };
   const touched = !!(patch.status || wrote.rating !== undefined || patch.favourited !== undefined);
   if (touched && cached) {
     cache = cache.map(i =>
       i.mediaId === mediaId
         ? {
             ...i,
-            ...(patch.status ? { status: patch.status, finishedAt: wrote.finished_at ?? null } : {}),
+            ...(patch.status
+              ? {
+                  status: patch.status,
+                  finishedAt: wrote.finished_at ?? null,
+                  // left out of the write means the date did not move, so neither did this
+                  ...(wrote.finished_precision === undefined
+                    ? {}
+                    : { finishedPrecision: wrote.finished_precision })
+                }
+              : {}),
             ...(wrote.rating === undefined ? {} : { rating: wrote.rating ?? 0, ratedAt: wrote.rated_at ?? null }),
             ...(patch.favourited === undefined ? {} : { favourited: patch.favourited })
           }

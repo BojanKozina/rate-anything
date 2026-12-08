@@ -32,11 +32,6 @@ CREATE INDEX "Media_Assets_media_id_asset_type_position_idx" ON public.media_ass
 CREATE INDEX media_assets_cover_idx ON public.media_assets USING btree (media_id, "position")
   WHERE (asset_type = 'cover'::public.asset_type);
 
-CREATE POLICY "catalog read" ON "public"."media_assets"
-  FOR SELECT
-  TO PUBLIC
-  USING (true);
-
 CREATE POLICY "catalog write" ON "public"."media_assets"
   FOR INSERT
   TO "authenticated"

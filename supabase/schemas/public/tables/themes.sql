@@ -12,11 +12,6 @@ ALTER TABLE "public"."themes"
 ALTER TABLE "public"."themes"
   ADD CONSTRAINT "themes_name_key" UNIQUE (name);
 
-CREATE POLICY "catalog read" ON "public"."themes"
-  FOR SELECT
-  TO PUBLIC
-  USING (true);
-
 CREATE POLICY "catalog write" ON "public"."themes"
   FOR INSERT
   TO "authenticated"

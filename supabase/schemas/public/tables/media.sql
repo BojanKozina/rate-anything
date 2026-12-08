@@ -37,19 +37,28 @@ ALTER TABLE "public"."media"
   ADD COLUMN "created_at" timestamp WITH time zone NOT NULL DEFAULT now();
 
 ALTER TABLE "public"."media"
+  ADD COLUMN "series_name" text;
+
+ALTER TABLE "public"."media"
+  ADD COLUMN "series_position" numeric;
+
+ALTER TABLE "public"."media"
+  ADD COLUMN "series_count" integer;
+
+ALTER TABLE "public"."media"
+  ADD COLUMN "series_id" integer;
+
+ALTER TABLE "public"."media"
   ADD CONSTRAINT "Media_external_source_external_id_key" UNIQUE (external_source, external_id);
 
 CREATE INDEX "Media_media_type_name_idx" ON public.media USING btree (media_type, name);
+
+CREATE INDEX media_series_id_idx ON public.media USING btree (series_id);
 
 CREATE POLICY "catalog insertable" ON "public"."media"
   FOR INSERT
   TO "authenticated"
   WITH CHECK (true);
-
-CREATE POLICY "catalog readable" ON "public"."media"
-  FOR SELECT
-  TO PUBLIC
-  USING (true);
 
 CREATE POLICY "Media_read" ON "public"."media"
   FOR SELECT

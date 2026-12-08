@@ -31,21 +31,18 @@ ALTER TABLE "public"."user_media"
   ADD COLUMN "rated_at" timestamp WITH time zone;
 
 ALTER TABLE "public"."user_media"
+  ADD COLUMN "finished_precision" text;
+
+ALTER TABLE "public"."user_media"
   ADD CONSTRAINT "user_media_cover_fk" FOREIGN KEY (media_id, cover_asset_id) REFERENCES public.media_assets(media_id, id) ON DELETE SET NULL (cover_asset_id);
 
 ALTER TABLE "public"."user_media"
-  ADD CONSTRAINT "user_media_rating_check" CHECK (((rating >= (1)::numeric) AND (rating <= (5)::numeric)));
+  ADD CONSTRAINT "user_media_finished_precision_check" CHECK (((finished_precision IS NULL) OR (finished_precision = ANY (ARRAY['day'::text, 'month'::text, 'year'::text]))));
 
 ALTER TABLE "public"."user_media"
   ADD CONSTRAINT "user_media_rating_step" CHECK (((rating >= (0)::numeric) AND (rating <= (5)::numeric) AND ((rating * (2)::numeric) = floor((rating * (2)::numeric)))));
 
 CREATE INDEX "User_Media_media_id_idx" ON public.user_media USING btree (media_id);
-
-CREATE POLICY "own shelf" ON "public"."user_media"
-  FOR ALL
-  TO "authenticated"
-  USING ((auth.uid() = user_id))
-  WITH CHECK ((auth.uid() = user_id));
 
 CREATE POLICY "user_media_read" ON "public"."user_media"
   FOR SELECT

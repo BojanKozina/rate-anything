@@ -9,9 +9,9 @@ CREATE TABLE "public"."reviews" (
   "contains_spoiler" boolean,
   CONSTRAINT "Reviews_media_id_fkey" FOREIGN KEY (media_id) REFERENCES public.media(id) ON DELETE CASCADE,
   CONSTRAINT "Reviews_pkey" PRIMARY KEY (id),
-  CONSTRAINT "Reviews_rating_check" CHECK (((rating >= (1)::numeric) AND (rating <= (5)::numeric))),
   CONSTRAINT "Reviews_user_id_fkey" FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE,
-  CONSTRAINT "Reviews_user_id_media_id_key" UNIQUE (user_id, media_id)
+  CONSTRAINT "Reviews_user_id_media_id_key" UNIQUE (user_id, media_id),
+  CONSTRAINT "reviews_rating_step" CHECK (((rating >= 0.5) AND (rating <= (5)::numeric) AND ((rating * (2)::numeric) = floor((rating * (2)::numeric)))))
 );
 
 ALTER TABLE "public"."reviews"
@@ -24,27 +24,6 @@ ALTER TABLE "public"."reviews"
   ADD COLUMN "edited" boolean NOT NULL DEFAULT false;
 
 CREATE INDEX "Reviews_media_id_idx" ON public.reviews USING btree (media_id);
-
-CREATE POLICY "delete own review" ON "public"."reviews"
-  FOR DELETE
-  TO PUBLIC
-  USING ((auth.uid() = user_id));
-
-CREATE POLICY "edit own review" ON "public"."reviews"
-  FOR UPDATE
-  TO PUBLIC
-  USING ((auth.uid() = user_id))
-  WITH CHECK ((auth.uid() = user_id));
-
-CREATE POLICY "read reviews" ON "public"."reviews"
-  FOR SELECT
-  TO PUBLIC
-  USING (true);
-
-CREATE POLICY "write own review" ON "public"."reviews"
-  FOR INSERT
-  TO PUBLIC
-  WITH CHECK ((auth.uid() = user_id));
 
 CREATE POLICY "reviews_read" ON "public"."reviews"
   FOR SELECT

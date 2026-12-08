@@ -13,11 +13,6 @@ ALTER TABLE "public"."people"
 ALTER TABLE "public"."people"
   ADD CONSTRAINT "people_name_key" UNIQUE (name);
 
-CREATE POLICY "catalog read" ON "public"."people"
-  FOR SELECT
-  TO PUBLIC
-  USING (true);
-
 CREATE POLICY "catalog write" ON "public"."people"
   FOR INSERT
   TO "authenticated"
