@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate, useParams } from 'react-router';
+import { useLocation, useNavigate, useParams } from 'react-router';
 import { supabase } from '@/lib/supabaseClient';
 import {
   CREDIT_ROLES,
@@ -124,9 +124,16 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
   const { id } = useParams();
   const navigate = useNavigate();
   const mediaId = Number(id);
-  // page 0 is the greeting; the category pages follow CATS in order
-  const back = () =>
-    navigate('/home', { state: { page: CATS.indexOf(`${type}s` as (typeof CATS)[number]) + 1 } });
+  // page 0 is the greeting; the category pages follow CATS in order. Whoever opened
+  // this page can say which one to go back to — a widget on the greeting sends 0 —
+  // and without that the item's own category is the best guess.
+  const from = (useLocation().state as { page?: number } | null)?.page;
+  // One expression for both, or the rail can name a page it will not open: `from` may
+  // be any page, not only the greeting, and the item's own category is just the guess
+  // for when nobody said.
+  const page = from ?? CATS.indexOf(`${type}s` as (typeof CATS)[number]) + 1;
+  const backTo = page === 0 ? 'home' : CATS[page - 1];
+  const back = () => navigate('/home', { state: { page } });
 
   const [userId, setUserId] = useState('');
   const [game, setGame] = useState<GameDetail | null>(null);
@@ -189,12 +196,12 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
     if (favTimer.current) window.clearTimeout(favTimer.current);
   }, []);
 
-  if (err) return <Shell type={type} onBack={back}><p className="text-body text-coral-soft">{err}</p></Shell>;
+  if (err) return <Shell type={type} to={backTo} onBack={back}><p className="text-body text-coral-soft">{err}</p></Shell>;
   // An empty box for the second the fetch takes reads as a page that has broken, not
   // one that is working. Same shell, so the back arrow is there throughout.
   if (!game)
     return (
-      <Shell type={type} onBack={back}>
+      <Shell type={type} to={backTo} onBack={back}>
         <div className="flex h-40 items-center">
           <Spinner label={`Loading this ${type}`} />
         </div>
@@ -394,7 +401,7 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
   }
 
   return (
-    <Shell cover={cover} type={type} onBack={back}>
+    <Shell cover={cover} type={type} to={backTo} onBack={back}>
       {/* hero */}
       {/* z-50, not z-10: the action bar below uses backdrop-filter, which opens a
           stacking context, and the finish-date panel is tall enough to overlap the
@@ -1806,12 +1813,15 @@ function Shell({
   cover,
   onBack,
   type,
+  to,
   children
 }: {
   cover?: string | null;
   onBack: () => void;
-  /** Picks the rail's wording and its accent dot. */
+  /** Picks the rail's accent dot. */
   type: MediaType;
+  /** Where the rail actually goes, so it cannot promise a page it will not open. */
+  to: string;
   children: React.ReactNode;
 }) {
   return (
@@ -1839,7 +1849,7 @@ function Shell({
         <button
           type="button"
           onClick={onBack}
-          aria-label={`Back to ${type}s`}
+          aria-label={`Back to ${to}`}
           className="group flex h-[calc(100vh-28px)] w-16 cursor-pointer flex-col items-center justify-between border-r border-white/8 bg-raised/72 py-7 text-white/78 backdrop-blur-[14px] transition-[width,background-color,color] motion-reduce:transition-[background-color,color] duration-250 ease-[cubic-bezier(.65,0,.35,1)] hover:w-21 hover:bg-coral/12 hover:text-coral"
         >
           <svg
@@ -1855,7 +1865,7 @@ function Shell({
             <path d="M19 12H5M11 18l-6-6 6-6" />
           </svg>
           <span className="whitespace-nowrap text-meta font-bold uppercase tracking-[0.32em] [writing-mode:vertical-rl] [transform:rotate(180deg)]">
-            Back to {type}s
+            Back to {to}
           </span>
           <span
             className="h-1.5 w-1.5 bg-[var(--dot)] transition-colors group-hover:bg-coral"

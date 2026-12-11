@@ -23,6 +23,14 @@ ALTER TABLE "public"."reviews"
 ALTER TABLE "public"."reviews"
   ADD COLUMN "edited" boolean NOT NULL DEFAULT false;
 
+-- The editor caps these at the same numbers (frontend/src/features/library/review.ts),
+-- but the editor is not the boundary: anyone signed in can post straight to the API.
+ALTER TABLE "public"."reviews"
+  ADD CONSTRAINT "reviews_title_len" CHECK ((char_length(title) <= 100));
+
+ALTER TABLE "public"."reviews"
+  ADD CONSTRAINT "reviews_body_len" CHECK ((char_length(body) <= 8000));
+
 CREATE INDEX "Reviews_media_id_idx" ON public.reviews USING btree (media_id);
 
 CREATE POLICY "reviews_read" ON "public"."reviews"

@@ -42,7 +42,16 @@ ALTER TABLE "public"."user_media"
 ALTER TABLE "public"."user_media"
   ADD CONSTRAINT "user_media_rating_step" CHECK (((rating >= (0)::numeric) AND (rating <= (5)::numeric) AND ((rating * (2)::numeric) = floor((rating * (2)::numeric)))));
 
+-- The newest thing that happened to this row. The friends feed sorts by it, so it has
+-- to cut by it too: ordering on created_at and re-sorting afterwards hid anything
+-- finished or rated long after it was shelved. Generated, so nothing can fall behind.
+ALTER TABLE "public"."user_media"
+  ADD COLUMN "last_event_at" timestamp WITH time zone
+  GENERATED ALWAYS AS (GREATEST(created_at, finished_at, rated_at)) STORED;
+
 CREATE INDEX "User_Media_media_id_idx" ON public.user_media USING btree (media_id);
+
+CREATE INDEX "user_media_last_event_idx" ON public.user_media USING btree (last_event_at DESC);
 
 CREATE POLICY "user_media_read" ON "public"."user_media"
   FOR SELECT

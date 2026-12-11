@@ -1,0 +1,292 @@
+/**
+ * The home widget grid: which widgets exist, how big each may be, and where they sit.
+ *
+ * Everything here is pure arithmetic over plain objects so it can be tested without a
+ * DOM — the grid itself (drag, resize, push-down) is react-grid-layout's job, and this
+ * module only covers what RGL does not: validating what came out of the database,
+ * finding a hole for a new tile, and putting an undone removal back.
+ */
+
+export const KINDS = [
+  'continue', 'year', 'friends', 'taste', 'ratings', 'streak', 'favs', 'otd', 'nudge', 'spin'
+] as const;
+export type Kind = (typeof KINDS)[number];
+
+/** Which media a widget counts. Each widget remembers its own choice. */
+export const MEDIA = ['all', 'game', 'movie', 'book'] as const;
+export type Media = (typeof MEDIA)[number];
+
+/** How long something has to have sat before the backlog widget nags about it. */
+export const AGES = ['week', 'month', 'half', 'year'] as const;
+export type Age = (typeof AGES)[number];
+export const AGE_LABEL: Record<Age, string> = {
+  week: 'A week', month: 'A month', half: 'Half a year', year: 'A year'
+};
+export const AGE_DEFAULT: Age = 'half';
+
+/**
+ * One tile. `kind` doubles as the identity: the add sheet only offers widgets that are
+ * not already placed, so a home can never hold two of the same, and a separate `id`
+ * would be the same string twice in every stored row.
+ *
+ * `age` is only read by the backlog widget. It is optional rather than on every row
+ * because nine of the ten widgets have no use for it.
+ */
+export type Widget = {
+  kind: Kind; x: number; y: number; w: number; h: number; media: Media; age?: Age;
+};
+
+export const COLS = 12;
+export const ROW_H = 180;
+export const GAP = 18;
+
+export const NAMES: Record<Kind, string> = {
+  continue: 'Continue',
+  year: 'Year so far',
+  friends: 'Friends',
+  taste: 'Your taste',
+  ratings: 'Your ratings',
+  streak: 'Activity',
+  favs: 'Favourites',
+  otd: 'On this day',
+  nudge: 'Backlog check',
+  spin: 'Can’t pick?'
+};
+
+export const DESC: Record<Kind, string> = {
+  continue: 'Everything you’re playing, watching or reading. Flip through with the arrows.',
+  year: 'How many things you finished this year, by type and month.',
+  friends: 'What people you follow just finished, rated or reviewed.',
+  taste: 'Your top themes, weighted by your ratings.',
+  ratings: 'Your average and how your stars are spread.',
+  streak: 'Days you logged, rated or finished something.',
+  favs: 'Everything you’ve hearted.',
+  otd: 'Something you finished a year ago today.',
+  nudge: 'Old shelved things, one at a time. Keep or drop.',
+  spin: 'Picks something random from your backlog.'
+};
+
+/** [minW, maxW, minH, maxH] in grid cells. */
+export const LIM: Record<Kind, [number, number, number, number]> = {
+  continue: [6, 12, 1, 3],
+  year: [3, 8, 2, 3],
+  friends: [3, 8, 2, 3],
+  taste: [6, 12, 1, 2],
+  ratings: [3, 6, 1, 2],
+  streak: [6, 12, 1, 2],
+  favs: [4, 12, 1, 2],
+  otd: [3, 6, 1, 2],
+  nudge: [3, 8, 1, 1],
+  spin: [3, 6, 1, 2]
+};
+
+/** The size a widget arrives at from the add sheet. */
+export const DEF_SIZE: Record<Kind, [number, number]> = {
+  continue: [8, 2], year: [4, 2], friends: [4, 2], taste: [8, 1], ratings: [4, 1],
+  streak: [8, 1], favs: [8, 1], otd: [4, 1], nudge: [4, 1], spin: [4, 1]
+};
+
+/** Named sizes, shown on the resize label and the add sheet's size buttons. */
+export const PRESETS: [number, number, string][] = [
+  [3, 1, 'Mini'], [4, 1, 'Small'], [4, 2, 'Tall'], [6, 1, 'Half'], [6, 2, 'Half tall'],
+  [8, 1, 'Wide'], [8, 2, 'Large'], [12, 1, 'Banner'], [12, 2, 'Full'], [4, 3, 'Tower'],
+  [8, 3, 'Poster'], [12, 3, 'Hero']
+];
+
+export const sizeName = (w: number, h: number) =>
+  PRESETS.find(p => p[0] === w && p[1] === h)?.[2] ?? 'Custom';
+
+export function fits(kind: Kind, w: number, h: number): boolean {
+  const [minW, maxW, minH, maxH] = LIM[kind];
+  return w >= minW && w <= maxW && h >= minH && h <= maxH;
+}
+
+/** Only sizes a widget allows, the default guaranteed among them, four at most. */
+export function sizeOptions(kind: Kind): [number, number, string][] {
+  const all = PRESETS.filter(([w, h]) => fits(kind, w, h));
+  const [dw, dh] = DEF_SIZE[kind];
+  const isDefault = (p: [number, number, string]) => p[0] === dw && p[1] === dh;
+  // Default first so the slice can never drop it, then ordered by area for display.
+  return [...all.filter(isDefault), ...all.filter(p => !isDefault(p))]
+    .slice(0, 4)
+    .sort((a, b) => a[0] * a[1] - b[0] * b[1]);
+}
+
+const DEFAULT: [Kind, number, number, number, number][] = [
+  ['continue', 0, 0, 8, 2],
+  ['year', 8, 0, 4, 2],
+  ['taste', 0, 2, 8, 1],
+  ['otd', 8, 2, 4, 1],
+  ['friends', 0, 3, 4, 2],
+  ['favs', 4, 3, 8, 1],
+  ['ratings', 4, 4, 4, 1]
+];
+
+export const defaultLayout = (): Widget[] =>
+  DEFAULT.map(([kind, x, y, w, h]) => ({ kind, x, y, w, h, media: 'all' as Media }));
+
+type Box = { x: number; y: number; w: number; h: number };
+
+export const overlaps = (a: Box, b: Box) =>
+  a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
+
+/** The row just past the lowest tile — how tall the grid has to be. */
+export const bottom = (list: readonly Box[]) => list.reduce((m, i) => Math.max(m, i.y + i.h), 0);
+
+/**
+ * Pull every tile up into the space above it, keeping the order they sit in.
+ *
+ * The grid compacts vertically, so a tile that gets pushed out of the way comes back
+ * as soon as there is room. Without this a single drag could shove a tile down three
+ * rows and leave it stranded there with empty space above it.
+ */
+export function compactUp(list: readonly Widget[]): Widget[] {
+  const placed: Widget[] = [];
+
+  for (const item of [...list].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const moved = { ...item };
+    while (moved.y > 0 && !placed.some(p => overlaps(p, { ...moved, y: moved.y - 1 }))) moved.y--;
+    placed.push(moved);
+  }
+
+  // Keep the caller's order; only the coordinates changed.
+  return list.map(i => placed.find(p => p.kind === i.kind) ?? i);
+}
+
+/**
+ * Settle a layout around one tile that just moved, grew or came back.
+ *
+ * The moved tile is pinned where it was put and anything it overlaps drops straight
+ * down — by as little as it takes to clear, never to the bottom of the grid. Then the
+ * whole layout floats back up, so a tile only stays low while something is actually in
+ * its way. RGL does this itself during a drag; this is for the moves it does not see
+ * — undo, and the keyboard.
+ */
+export function resolve(list: readonly Widget[], movedKind: Kind): Widget[] {
+  const moved = list.find(i => i.kind === movedKind);
+  const placed: Widget[] = moved ? [moved] : [];
+
+  for (const other of list
+    .filter(i => i.kind !== movedKind)
+    .map(i => ({ ...i }))
+    .sort((a, b) => a.y - b.y || a.x - b.x)) {
+    // Each push can land on a tile already settled, so keep dropping until it is clear.
+    // Bounded by the tile count: every pass puts `other` strictly below one more tile.
+    for (let pass = 0; pass <= placed.length; pass++) {
+      const clash = placed.find(p => overlaps(p, other));
+      if (!clash) break;
+      other.y = clash.y + clash.h;
+    }
+    placed.push(other);
+  }
+
+  // Keep the caller's order; only the coordinates changed.
+  return compactUp(list.map(i => placed.find(p => p.kind === i.kind) ?? i));
+}
+
+/** Top-left-most hole a w×h tile fits in, scanning rows then columns. */
+export function firstFree(list: readonly Widget[], w: number, h: number): { x: number; y: number } {
+  const rows = bottom(list) + h;
+  for (let y = 0; y <= rows; y++) {
+    for (let x = 0; x <= COLS - w; x++) {
+      if (!list.some(o => overlaps(o, { x, y, w, h }))) return { x, y };
+    }
+  }
+  return { x: 0, y: bottom(list) };
+}
+
+// ------------------------------------------------- dragging a new tile in
+
+/**
+ * How much grid an empty home offers, in rows.
+ *
+ * Only when there is nothing on it: a home with tiles is exactly as tall as they are.
+ * With no tiles there is no grid to aim the first widget at and no height for the
+ * container to be over, so this is the floor rather than spare room — edit mode used
+ * to add six rows under every home, which meant a screenful of empty page to scroll
+ * through with a widget in hand.
+ */
+export const EMPTY_ROWS = 6;
+
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** One column, in pixels. The gaps between columns are not columns. */
+export const colWidth = (gridWidth: number) => (gridWidth - GAP * (COLS - 1)) / COLS;
+
+/** What a w×h tile measures on screen, so the drag ghost is its true size. */
+export const ghostSize = (gridWidth: number, w: number, h: number) => ({
+  width: w * colWidth(gridWidth) + (w - 1) * GAP,
+  height: h * ROW_H + (h - 1) * GAP
+});
+
+/**
+ * Which cell a ghost whose top-left is `dx,dy` from the grid's top-left is aiming at.
+ *
+ * Rounded, not floored: the cell you are nearest to is the one you mean, so a tile
+ * snaps to the slot it mostly covers rather than the one its corner happens to be in.
+ */
+export function dropCell(dx: number, dy: number, gridWidth: number, w: number, maxY: number) {
+  return {
+    x: clamp(Math.round(dx / (colWidth(gridWidth) + GAP)), 0, COLS - w),
+    y: clamp(Math.round(dy / (ROW_H + GAP)), 0, Math.max(0, maxY))
+  };
+}
+
+/**
+ * Is the pointer close enough to the grid to be aiming at it?
+ *
+ * Generous on purpose — 80px to either side and 140px above. The sheet sits at the
+ * bottom of the screen, so a drag arrives travelling upward and should start targeting
+ * before it is strictly inside the grid.
+ */
+export const overGrid = (
+  px: number,
+  py: number,
+  box: { left: number; top: number; right: number; bottom: number }
+) => px >= box.left - 80 && px <= box.right + 80 && py >= box.top - 140 && py <= box.bottom;
+
+const isMedia = (v: unknown): v is Media => MEDIA.includes(v as Media);
+const isAge = (v: unknown): v is Age => AGES.includes(v as Age);
+
+/**
+ * What came back from `profiles.home_layout`, or the default if any of it is wrong.
+ *
+ * All-or-nothing on purpose: a layout is a single arrangement, and silently dropping
+ * the one tile that failed would leave a hole the user never made and cannot explain.
+ * A column that gained a widget in a later release also lands here, which is the right
+ * outcome — the stored layout predates it and has nowhere to put it.
+ */
+export function validate(raw: unknown): Widget[] {
+  if (!Array.isArray(raw) || raw.length === 0) return defaultLayout();
+
+  const seen = new Set<string>();
+  const out: Widget[] = [];
+
+  for (const row of raw) {
+    if (!row || typeof row !== 'object') return defaultLayout();
+    const { kind, x, y, w, h, media, age } = row as Record<string, unknown>;
+
+    if (!KINDS.includes(kind as Kind) || seen.has(kind as string)) return defaultLayout();
+    if (![x, y, w, h].every(n => Number.isInteger(n))) return defaultLayout();
+
+    const box = { x: x as number, y: y as number, w: w as number, h: h as number };
+    if (box.x < 0 || box.y < 0 || box.x + box.w > COLS) return defaultLayout();
+    if (!fits(kind as Kind, box.w, box.h)) return defaultLayout();
+
+    seen.add(kind as string);
+    // An unreadable filter is not worth discarding a whole layout over: it only decides
+    // what one tile counts, and "All media" is what a tile shows before anyone picks.
+    out.push({
+      kind: kind as Kind,
+      ...box,
+      media: isMedia(media) ? media : 'all',
+      // same reasoning as media: a filter nobody can read is not worth a reset
+      ...(isAge(age) ? { age } : {})
+    });
+  }
+
+  return out;
+}
+
+/** Stable per-tile jitter, so the wiggle does not run in lockstep across the grid. */
+export const hash = (s: string) => [...s].reduce((a, c) => (a * 31 + c.charCodeAt(0)) >>> 0, 7);

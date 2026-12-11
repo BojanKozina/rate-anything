@@ -65,10 +65,18 @@ let token: { value: string; expires: number } | null = null;
 
 async function appToken(id: string, secret: string) {
   if (token && token.expires > Date.now() + 60_000) return token.value;
-  const res = await fetch(
-    `https://id.twitch.tv/oauth2/token?client_id=${id}&client_secret=${secret}&grant_type=client_credentials`,
-    { method: 'POST' }
-  );
+  // Body, not query string. Twitch accepts either, but URLs are the part of a request
+  // that gets written to logs — by proxies, by platforms, by error trackers — and this
+  // one carries the client secret.
+  const res = await fetch('https://id.twitch.tv/oauth2/token', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({
+      client_id: id,
+      client_secret: secret,
+      grant_type: 'client_credentials'
+    })
+  });
   if (!res.ok) throw new Error(`Twitch auth failed: ${res.status}`);
   const body = await res.json();
   token = { value: body.access_token, expires: Date.now() + body.expires_in * 1000 };

@@ -107,3 +107,91 @@ body,
   outline: 2px solid var(--color-coral);
   outline-offset: 2px;
 }
+
+/* --- home widget grid ---------------------------------------------------
+   react-grid-layout ships a stylesheet, but all of it is either positioning
+   we already do or a look that fights the app: 20px handles that only appear
+   on hover, a red placeholder, and rotate() on each corner. These are the
+   four rules it actually needs, in the app's own colours. */
+
+.react-grid-item {
+  transition: transform 200ms ease, width 200ms ease, height 200ms ease;
+}
+
+/* A tile being moved must track the pointer exactly; easing it would lag. */
+.react-grid-item.react-draggable-dragging,
+.react-grid-item.resizing {
+  transition: none;
+  z-index: 30;
+}
+
+.react-grid-item.react-draggable-dragging {
+  transform-origin: center;
+  box-shadow: 0 30px 70px rgb(0 0 0 / 0.65);
+}
+
+/* The drop slot: where the lifted tile will land. */
+.react-grid-item.react-grid-placeholder {
+  z-index: 2;
+  border-radius: var(--radius-panel);
+  border: 2px dashed var(--color-coral);
+  background: color-mix(in oklab, var(--color-coral) 8%, transparent);
+  transition-duration: 100ms;
+}
+
+/* A resize from a west handle moves the slot's left edge and changes its width at the
+   same time, and those are two separate animations. Reverse direction mid-flight and
+   they run out of step — transform part-way back, width still part-way out — so the
+   slot's right edge briefly lands past the grid itself. East resizes only change the
+   width, which is why they never showed it. The tile already resizes without easing;
+   the slot has to match. Moves keep the ease: there, only the transform animates. */
+.react-grid-item.react-grid-placeholder.placeholder-resizing {
+  transition: none;
+}
+
+/* RGL renders the handles whether or not resizing is enabled, and these are drawn
+   rather than invisible-until-hover, so without this every tile would wear white
+   corner brackets on the ordinary home page. */
+.react-grid-item > .react-resizable-handle {
+  display: none;
+}
+
+/* 34px hit area with a 16px L-shaped marker, one corner rounded. */
+.ra-editing .react-grid-item > .react-resizable-handle {
+  position: absolute;
+  width: 34px;
+  height: 34px;
+  padding: 7px;
+  display: flex;
+  z-index: 2;
+  touch-action: none;
+}
+
+.ra-editing .react-grid-item > .react-resizable-handle::after {
+  content: "";
+  width: 16px;
+  height: 16px;
+  opacity: 0.9;
+}
+
+.ra-editing .react-grid-item > .react-resizable-handle-nw { top: 0; left: 0; cursor: nwse-resize; align-items: flex-start; justify-content: flex-start; }
+.ra-editing .react-grid-item > .react-resizable-handle-ne { top: 0; right: 0; cursor: nesw-resize; align-items: flex-start; justify-content: flex-end; }
+.ra-editing .react-grid-item > .react-resizable-handle-sw { bottom: 0; left: 0; cursor: nesw-resize; align-items: flex-end; justify-content: flex-start; }
+.ra-editing .react-grid-item > .react-resizable-handle-se { bottom: 0; right: 0; cursor: nwse-resize; align-items: flex-end; justify-content: flex-end; }
+
+.ra-editing .react-grid-item > .react-resizable-handle-nw::after { border-left: 3px solid #fff; border-top: 3px solid #fff; border-top-left-radius: 8px; }
+.ra-editing .react-grid-item > .react-resizable-handle-ne::after { border-right: 3px solid #fff; border-top: 3px solid #fff; border-top-right-radius: 8px; }
+.ra-editing .react-grid-item > .react-resizable-handle-sw::after { border-left: 3px solid #fff; border-bottom: 3px solid #fff; border-bottom-left-radius: 8px; }
+.ra-editing .react-grid-item > .react-resizable-handle-se::after { border-right: 3px solid #fff; border-bottom: 3px solid #fff; border-bottom-right-radius: 8px; }
+
+/* Alternating, so neighbouring tiles lean opposite ways. Each tile sets its own
+   duration and a negative delay from a hash of its name, so the grid never ticks
+   in unison. Reduced motion is handled in JS: the class is simply not applied. */
+@keyframes ra-wiggle {
+  from { rotate: -0.16deg; }
+  to   { rotate: 0.16deg; }
+}
+
+.ra-wiggle {
+  animation: ra-wiggle var(--wig-dur) ease-in-out var(--wig-delay) infinite alternate;
+}

@@ -11,7 +11,7 @@ CREATE OR REPLACE FUNCTION public.can_see_profile (
     or exists (select 1 from public."profiles" p
                 where p.id = target and p."public")
     or exists (select 1 from public."follows" f
-                where f.follower_id = auth.uid() and f.followee_id = target);$function$;
+                where f.follower_id = auth.uid() and f.followee_id = target and f.accepted);$function$;
 
 GRANT EXECUTE ON FUNCTION "public"."can_see_profile"(uuid) TO PUBLIC, "anon", "authenticated";
 

@@ -20,6 +20,7 @@
     "ogl": "^1.0.11",
     "react": "^19.2.8",
     "react-dom": "^19.3.0",
+    "react-grid-layout": "~2.4.0",
     "react-router": "^8.5.1",
     "tailwindcss": "^4.3.3"
   },
@@ -28,6 +29,7 @@
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.7",
     "@vitejs/plugin-react": "^6.1.1",
+    "jsdom": "^31.0.1",
     "oxlint": "^1.81.0",
     "typescript": "~6.0.2",
     "vite": "^8.3.0",

@@ -5,14 +5,16 @@ import AppDock from '@/app/layout/AppDock';
 import PatternWaves from '@/components/PatternWaves';
 import { ChevronLeft, ChevronRight, Lock } from '@/components/icons';
 import { useReducedMotion } from '@/components/motion';
+import { useScrollMemory } from '@/components/scrollMemory';
 import AddSheet from '@/features/library/AddSheet';
-import { cachedLibrary, clearLibraryCache, errText, fetchLibrary, onLibraryChange } from '@/features/library/api';
+import { cachedLibrary, clearLibraryCache, errText, fetchLibrary, libraryOwner, onLibraryChange } from '@/features/library/api';
 import type { LibraryItem, MediaType } from '@/features/library/api';
 import CategoryPage from './CategoryPage';
 import AppLoader from './AppLoader';
-import { CATEGORIES, CATS, DISCOVER_AT, greeting, typeOf } from './homeData';
-import type { CategoryKey } from './homeData';
-import { QuickAdd, Shelf, SectionHeading } from './cards';
+import { CATS, DISCOVER_AT, greeting, typeOf } from './homeData';
+import { QuickAdd, SectionHeading } from './cards';
+import { clearWidgetCache } from './widgets/data';
+import WidgetGrid from './widgets/WidgetGrid';
 
 const PAGES = ['Home', 'Games', 'Movies', 'Books'] as const;
 const WIPE_MS = 700;
@@ -38,6 +40,12 @@ export default function HomePage() {
   const [dir, setDir] = useState(1);
   const [phase, setPhase] = useState<'idle' | 'start' | 'run'>('idle');
   const [username, setUsername] = useState('');
+  // Whose shelves are already in hand, so a remount knows who it is before the auth
+  // round trip answers — everything cached for this page is stamped with the user id,
+  // and an empty one matches none of it.
+  const [uid, setUid] = useState(libraryOwner);
+  // lives here, not in the grid: it also hides the dock and the page arrows
+  const [editing, setEditing] = useState(false);
   const [items, setItems] = useState<LibraryItem[]>(cachedLibrary());
   const [loadError, setLoadError] = useState('');
   const [narrow, setNarrow] = useState(() => window.innerWidth < 1500);
@@ -61,6 +69,7 @@ export default function HomePage() {
       const u = data.session?.user;
       if (!u) return setShelvesReady(true);
       session.current = u.id;
+      setUid(u.id);
       setUsername(u.user_metadata?.username ?? u.email ?? '');
       reload(u.id);
     });
@@ -79,6 +88,7 @@ export default function HomePage() {
     played = false;
     sessionStorage.removeItem(PLAYED);
     clearLibraryCache();
+    clearWidgetCache();
     await supabase.auth.signOut();
     navigate('/');
   }
@@ -119,7 +129,8 @@ export default function HomePage() {
       // arrows belong to whatever has focus first: a caret in a search box, or an
       // open menu. Only a bare page gets to page.
       const el = e.target as HTMLElement | null;
-      if (sheet.open || el?.closest('input,textarea,[contenteditable],[role="menu"],[aria-expanded="true"]')) {
+      // while the home is being rearranged the arrows move a tile, not the page
+      if (editing || sheet.open || el?.closest('input,textarea,[contenteditable],[role="menu"],[aria-expanded="true"]')) {
         return;
       }
       if (e.key === 'ArrowRight') step(1);
@@ -199,9 +210,11 @@ export default function HomePage() {
               <HomeContent
                 live={i === page && phase === 'idle'}
                 username={username}
+                userId={uid}
                 items={items}
                 loadError={loadError}
-                onOpen={c => goTo(CATS.indexOf(c) + 1, 1)}
+                editing={editing}
+                onEditing={setEditing}
                 onAdd={openSheet}
               />
             ) : (
@@ -218,8 +231,9 @@ export default function HomePage() {
         ))}
       </div>
 
-      {arrow(-1)}
-      {arrow(1)}
+      {/* Paging away mid-rearrange would strand the edit; the dock goes with them. */}
+      {!editing && arrow(-1)}
+      {!editing && arrow(1)}
 
       <button type="button" onClick={signOut} className={`${PILL} absolute right-7 top-7 h-10 px-4 text-meta`}>
         Log out
@@ -233,8 +247,19 @@ export default function HomePage() {
       />
 
       {/* Dock positions itself absolutely, so its wrapper must be full-size, not
-          a zero-height box. pointer-events pass through everything but the dock. */}
-      <div className="pointer-events-none absolute inset-0 z-40 [&>*]:pointer-events-auto">
+          a zero-height box. pointer-events pass through everything but the dock.
+          While editing it slides out of the way: the add button takes the bottom
+          centre, and the dock is inert rather than merely invisible. */}
+      {/* inert, not aria-hidden: it hides the dock from screen readers, takes it out
+          of the tab order AND moves focus out of it. aria-hidden did the first only,
+          so tabbing to the dock and then starting a rearrange left focus on a button
+          nobody could see. */}
+      <div
+        inert={editing}
+        className={`pointer-events-none absolute inset-0 z-40 transition-[transform,opacity] duration-400 ease-[cubic-bezier(.2,.8,.2,1)] ${
+          editing ? 'translate-y-35 opacity-0' : '[&>*]:pointer-events-auto'
+        }`}
+      >
         <AppDock
           onHome={() => {
             setSheet({ open: false, preset: null });
@@ -250,22 +275,21 @@ export default function HomePage() {
 
 type HomeProps = {
   username: string;
+  userId: string;
   items: LibraryItem[];
   loadError: string;
-  onOpen: (c: CategoryKey) => void;
+  editing: boolean;
+  onEditing: (editing: boolean) => void;
   onAdd: (preset?: MediaType | null) => void;
 };
 
-function HomeContent({ live, username, items, loadError, onOpen, onAdd }: HomeProps & { live: boolean }) {
+function HomeContent({
+  live, username, userId, items, loadError, editing, onEditing, onAdd
+}: HomeProps & { live: boolean }) {
   const empty = items.length === 0;
   const unlocked = items.length >= DISCOVER_AT;
-  // newest rating first. A row rated before rated_at existed has no stamp, so it
-  // falls back to when it was finished and then to when it was shelved.
-  const ratedKey = (i: LibraryItem) => i.ratedAt ?? i.finishedAt ?? i.addedAt;
-  const rated = items
-    .filter(i => i.rating > 0)
-    .sort((a, b) => ratedKey(b).localeCompare(ratedKey(a)));
-  const favourites = items.filter(i => i.favourited);
+  // the home scrolls in here, not in the app shell, so this is the box to put back
+  const scroller = useScrollMemory<HTMLDivElement>('home');
 
   return (
     <>
@@ -279,17 +303,24 @@ function HomeContent({ live, username, items, loadError, onOpen, onAdd }: HomePr
         style={{ background: 'linear-gradient(180deg, rgba(11,9,9,.55) 0%, rgba(11,9,9,.72) 45%, rgba(11,9,9,.94) 80%)' }}
       />
 
-      <div className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin">
+      <div
+        ref={scroller}
+        className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin"
+      >
         <div className="mx-auto flex max-w-[1480px] flex-col gap-14 px-30 pb-40 pt-33">
 
-          <header className="pt-9 text-center">
-            <h1 className="text-display font-bold">
-              {greeting()}{username && `, ${username}`}
-            </h1>
-            <p className="mt-3 text-lead text-white/70">
-              {empty ? 'Let’s build your shelves.' : unlocked ? 'What are we rating today?' : 'Nice start. Keep going.'}
-            </p>
-          </header>
+          {/* The greeting steps aside while editing: the toolbar needs the width,
+              and a "Good evening" over a grid being rearranged is just noise. */}
+          {!editing && (
+            <header className="pt-9 text-center">
+              <h1 className="text-display font-bold">
+                {greeting()}{username && `, ${username}`}
+              </h1>
+              <p className="mt-3 text-lead text-white/70">
+                {empty ? 'Let’s build your shelves.' : unlocked ? 'What are we rating today?' : 'Nice start. Keep going.'}
+              </p>
+            </header>
+          )}
 
           {loadError && (
             <p className="rounded-panel border border-coral-soft/40 bg-coral-soft/10 p-4 text-body text-coral-soft">
@@ -297,47 +328,22 @@ function HomeContent({ live, username, items, loadError, onOpen, onAdd }: HomePr
             </p>
           )}
 
-          {unlocked ? <DiscoverRow /> : <DiscoverLocked count={items.length} />}
+          {/* Discover leads the page now, above the widgets. */}
+          {!editing && (unlocked ? <DiscoverRow /> : <DiscoverLocked count={items.length} />)}
 
-          <section>
-            <SectionHeading title="Your shelves" />
-            <div className="grid gap-5 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
-              {CATS.map(c => {
-                const cat = CATEGORIES[c];
-                return (
-                  <button
-                    key={c}
-                    type="button"
-                    onClick={() => onOpen(c)}
-                    className="flex h-45 cursor-pointer flex-col justify-end overflow-hidden rounded-panel border border-white/10 p-5 text-left transition-transform duration-200 motion-safe:hover:-translate-y-1"
-                    style={{
-                      background: `linear-gradient(160deg, color-mix(in oklab, ${cat.accent} 18%, transparent), var(--color-panel) 70%)`
-                    }}
-                  >
-                    <span className="text-section font-extrabold">{cat.name}</span>
-                    <span className="mt-2 text-body text-white/70">{cat.tagline}</span>
-                    <span className="mt-3 inline-flex items-center gap-1 text-body font-semibold" style={{ color: cat.text }}>
-                      Open<ChevronRight size={15} />
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </section>
-
-          {empty ? (
+          {/* Nothing on any shelf yet: ten empty widgets would be a dead end, so the
+              three add tiles stay until there is something to count. */}
+          {empty && !editing && (
             <section>
               <SectionHeading title="Start with something you loved" />
               <div className="grid gap-5 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
                 {CATS.map(c => <QuickAdd key={c} category={c} onAdd={() => onAdd(typeOf(c))} />)}
               </div>
             </section>
-          ) : (
-            <>
-              {/* Shelf renders nothing for an empty list, so no guard is needed */}
-              <Shelf title="Your favourites" items={favourites} />
-              <Shelf title="Recently rated" items={rated} />
-            </>
+          )}
+
+          {userId && (
+            <WidgetGrid items={items} userId={userId} editing={editing} onEditing={onEditing} />
           )}
         </div>
       </div>

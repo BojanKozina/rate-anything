@@ -134,10 +134,22 @@ async function ask(token: string, query: string, variables: Record<string, unkno
     },
     body: JSON.stringify({ query, variables })
   });
-  if (!res.ok) throw new Error(`Hardcover ${res.status}: ${await res.text()}`);
+  if (!res.ok) {
+    // The status, and nothing else. The catch at the bottom returns err.message to the
+    // caller, and Hardcover's own error bodies talk about the key and the account
+    // behind it — which is ours, not the user's. Same shape as igdb-search.
+    console.error(`Hardcover ${res.status}: ${await res.text()}`);
+    throw new Error(`Hardcover ${res.status}`);
+  }
   const body = await res.json();
   // GraphQL answers 200 with an errors array, so a bad query looks like success above
-  if (body.errors?.length) throw new Error(`Hardcover: ${body.errors[0]?.message ?? 'query failed'}`);
+  // — and this is the branch an expired or revoked key actually comes back on. Same
+  // rule as the status check above: log the detail, tell the caller nothing. Hardcover
+  // writes these messages about the key and the account behind it, which are ours.
+  if (body.errors?.length) {
+    console.error(`Hardcover query: ${JSON.stringify(body.errors)}`);
+    throw new Error('Hardcover query failed');
+  }
   return body.data;
 }
 

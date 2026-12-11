@@ -1,0 +1,913 @@
+/**
+ * The customisable home: a grid of widgets the user arranges themselves.
+ *
+ * react-grid-layout does the dragging, resizing and push-down. What is here is
+ * everything around it — loading and saving the arrangement, edit mode and its
+ * chrome, the add sheet, and dragging a new widget in from it.
+ *
+ * Free placement is the one setting that matters: `noCompactor` means a gap the user
+ * leaves stays a gap, and dropping on another tile pushes it down rather than
+ * swapping or refusing.
+ */
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import GridLayout, { calcGridItemPosition, useContainerWidth, verticalCompactor } from 'react-grid-layout';
+import type { Layout, LayoutItem, ResizeHandleAxis } from 'react-grid-layout';
+import { useReducedMotion } from '@/components/motion';
+import { Close } from '@/components/icons';
+import { STATUS, errText, libraryOwner, setShelfState } from '@/features/library/api';
+import type { LibraryItem } from '@/features/library/api';
+import type { Status } from '@/features/library/shelf';
+import { cachedFriends, cachedLayout, cachedThemes, fetchFriendFeed, fetchThemes, loadLayout, saveLayout } from './data';
+import type { FriendEvent } from './data';
+import {
+  AGE_DEFAULT,
+  COLS,
+  DEF_SIZE,
+  ghostSize,
+  GAP,
+  EMPTY_ROWS,
+  LIM,
+  NAMES,
+  ROW_H,
+  bottom,
+  defaultLayout,
+  firstFree,
+  hash,
+  resolve,
+  sizeName
+} from './layout';
+import type { Age, Kind, Media, Widget } from './layout';
+import { today } from './widgets';
+import { Body, IGNORE } from './body';
+import { BIN_H, scroller, useDragIn } from './dragIn';
+import { AddButton, AddSheet } from './sheet';
+import type { Logged } from './stats';
+
+const HANDLES: ResizeHandleAxis[] = ['nw', 'ne', 'sw', 'se'];
+const SAVE_AFTER = 600;
+const HOLD_MS = 450;
+const HOLD_SLOP = 8;
+const BIN_OPEN = 84;
+
+/** Only the part of a widget the grid owns. Media filters are saved the same way but
+ *  never move a tile, so they are compared separately. */
+const shape = (l: readonly Widget[]) =>
+  JSON.stringify(l.map(w => [w.kind, w.x, w.y, w.w, w.h, w.media, w.age ?? '']));
+
+/**
+ * Where each underlay cell goes.
+ *
+ * Measured with react-grid-layout's own function rather than laid out as a CSS grid
+ * with twelve `1fr` columns. They look equivalent and are not: RGL rounds every edge
+ * to a whole pixel and then nudges each item's width so the gap to its neighbour comes
+ * out exactly right, while `1fr` splits the remainder in fractional layout units. The
+ * two drift by a pixel or so per column, which is plainly visible when a dashed cell
+ * is supposed to sit directly behind a dashed tile.
+ */
+function cells(width: number, rows: number) {
+  const params = {
+    margin: [GAP, GAP] as const,
+    containerPadding: [0, 0] as const,
+    containerWidth: width,
+    cols: COLS,
+    rowHeight: ROW_H,
+    maxRows: Infinity
+  };
+  const out: { x: number; y: number; left: number; top: number; width: number; height: number }[] = [];
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < COLS; x++) {
+      out.push({ x, y, ...calcGridItemPosition(params, x, y, 1, 1) });
+    }
+  }
+  return out;
+}
+
+/**
+ * The dashed grid behind the grid.
+ *
+ * Its own memoised component so a drag cannot touch it. Placing a widget re-renders
+ * this page every time the pointer crosses into a new cell, and rebuilding a couple
+ * of hundred absolutely positioned cells each time is a good part of why adding a
+ * widget stuttered where moving one — which never leaves react-grid-layout — does not.
+ */
+const Underlay = memo(function Underlay({ width, rows }: { width: number; rows: number }) {
+  return (
+    <div aria-hidden className="pointer-events-none absolute inset-0">
+      {cells(width, rows).map(c => (
+        <span
+          key={`${c.x},${c.y}`}
+          className="absolute rounded-card border border-dashed border-white/9"
+          style={{ left: c.left, top: c.top, width: c.width, height: c.height }}
+        />
+      ))}
+    </div>
+  );
+});
+
+
+/** Is this pointer event down in the rail's band? */
+const lowOnScreen = (e: Event) => {
+  const y = (e as MouseEvent).clientY;
+  return typeof y === 'number' && y > window.innerHeight - BIN_H;
+};
+
+const canResize = (kind: Kind) => LIM[kind][0] !== LIM[kind][1] || LIM[kind][2] !== LIM[kind][3];
+
+
+type Props = {
+  items: LibraryItem[];
+  userId: string;
+  editing: boolean;
+  onEditing: (editing: boolean) => void;
+};
+
+export default function WidgetGrid({ items, userId, editing, onEditing }: Props) {
+  const reduced = useReducedMotion();
+  const { width, containerRef, mounted } = useContainerWidth();
+
+  // Seeded from the last visit's answers, so pressing back lands on the home that was
+  // there rather than on a blank waiting for the database. The fetches below still run
+  // and quietly replace whatever has changed.
+  const [layout, setLayout] = useState<Widget[] | null>(() => cachedLayout(userId));
+  const [loadError, setLoadError] = useState('');
+  const [saveError, setSaveError] = useState('');
+  const [themes, setThemes] = useState<ReadonlyMap<number, readonly string[]>>(
+    () => cachedThemes(items.map(i => i.mediaId)) ?? new Map()
+  );
+  const [friends, setFriends] = useState<FriendEvent[]>(() => cachedFriends(userId) ?? []);
+  const [friendsError, setFriendsError] = useState('');
+
+  const [sheet, setSheet] = useState(false);
+  const [peek, setPeek] = useState(false);
+  const [picks, setPicks] = useState<Partial<Record<Kind, [number, number]>>>({});
+  const [live, setLive] = useState(''); // what a screen reader hears after a keyboard move
+  const [flash, setFlash] = useState<Kind | null>(null);
+  const [sizing, setSizing] = useState<{ kind: Kind; w: number; h: number } | null>(null);
+  /**
+   * Which handle a live resize is pulling on.
+   *
+   * RGL bounds the element react-resizable actually draws with `maxW` alone, which
+   * cannot say which edge is moving — so one number has to serve both, and whichever
+   * it is fits only half the gesture. The grid's own `gridBounds` constraint knows
+   * better and clamps the *layout* per handle, which is why a resize snapped back
+   * instead of stopping: east stops at the last column, west at the first. This is
+   * that same rule, applied to the pixels.
+   */
+  const [grip, setGrip] = useState<ResizeHandleAxis | null>(null);
+  const westward = grip ? grip.endsWith('w') : false;
+  /**
+   * The bound to use when we do not know which edge is moving.
+   *
+   * The looser of the two, deliberately. Guessing the wrong edge does not look wrong,
+   * it stops the resize dead: pick the east rule for a tile against the right wall and
+   * `maxW` equals the width it already has, so the west handle has nowhere to go and
+   * the gesture does nothing at all. Too loose only lets the dragged element outrun
+   * the grid's edge by a few pixels while the mouse is down.
+   */
+  const room = (w: Widget) => Math.max(w.x + w.w, COLS - w.x);
+
+  // One clock for the whole page. Twelve widgets each calling new Date() would be
+  // twelve chances to disagree about what "today" is across a midnight.
+  const [now] = useState(() => new Date());
+
+  // ------------------------------------------------------------------ loading
+
+  useEffect(() => {
+    // An empty id is not a user, it is the moment before auth answers. Postgres
+    // rejects '' as a uuid, so asking anyway bought two red banners and a flash of the
+    // default layout on every reload.
+    if (!userId) return;
+    let alive = true;
+    loadLayout(userId)
+      .then(l => alive && setLayout(l))
+      .catch(e => {
+        if (!alive) return;
+        // The arrangement is a preference, not the content. Falling back to the
+        // default beats showing an empty page because one column would not read.
+        setLoadError(errText(e, 'Could not load your home layout; showing the default.'));
+        setLayout(defaultLayout());
+      });
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
+
+  useEffect(() => {
+    if (!userId) return;
+    let alive = true;
+    fetchFriendFeed(userId)
+      .then(f => alive && setFriends(f))
+      .catch(e => alive && setFriendsError(errText(e, 'Could not load your friends’ activity.')));
+    return () => {
+      alive = false;
+    };
+  }, [userId]);
+
+  const ids = useMemo(() => items.map(i => i.mediaId), [items]);
+  useEffect(() => {
+    let alive = true;
+    // Not fatal: without themes the taste tile says so and everything else is fine.
+    fetchThemes(ids)
+      .then(t => alive && setThemes(t))
+      .catch(e => console.error('[RateAnything] theme lookup failed', e));
+    return () => {
+      alive = false;
+    };
+  }, [ids]);
+
+  // ------------------------------------------------------------------- saving
+
+  const saved = useRef<string>('');
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The tail of the save queue. Every write waits for the one before it. */
+  const writes = useRef<Promise<void>>(Promise.resolve());
+
+  const flush = useCallback(
+    (next: Widget[]) => {
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = null;
+      // This arrangement is being sent now, so it is no longer waiting to be sent.
+      // Leaving it here meant Done, then navigating inside the round trip, sent it
+      // twice: unmount flushes whatever is still pending.
+      pending.current = null;
+      const attempt = shape(next);
+      if (attempt === saved.current) return;
+      // Chained, not fired off: two saves in flight can arrive out of order, and the
+      // loser is whatever the server keeps. `saved` would then name an arrangement
+      // that was never stored, so the grid refuses to send it again and the newest
+      // layout is lost until something else changes.
+      writes.current = writes.current
+        .then(() => saveLayout(userId, next))
+        .then(() => {
+          saved.current = attempt;
+          setSaveError('');
+        })
+        .catch(e => setSaveError(errText(e, 'Could not save your home layout.')));
+    },
+    [userId]
+  );
+
+  /** The arrangement a debounce is still holding, if any. */
+  const pending = useRef<Widget[] | null>(null);
+
+  /** Optimistic: the grid moves now and the write catches up. */
+  const commit = useCallback(
+    (next: Widget[]) => {
+      setLayout(next);
+      pending.current = next;
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        pending.current = null;
+        flush(next);
+      }, SAVE_AFTER);
+    },
+    [flush]
+  );
+
+  // Remember what the server already has, so the first onLayoutChange — which RGL
+  // fires on mount — does not write the layout straight back unchanged.
+  useEffect(() => {
+    if (layout && !saved.current) saved.current = shape(layout);
+  }, [layout]);
+
+  // Leaving edit mode saves at once rather than waiting out the debounce: Done is a
+  // promise that it is kept, and a close or a crash in those 600ms would break it.
+  const wasEditing = useRef(editing);
+  useEffect(() => {
+    if (wasEditing.current && !editing) {
+      if (layout) flush(layout);
+      setPeek(false);
+      setSheet(false);
+    }
+    wasEditing.current = editing;
+  }, [editing, layout, flush]);
+
+  // Leaving the page inside the debounce window used to drop the change on the floor:
+  // the cleanup cancelled the timer and nothing took its place. Drag a tile, click
+  // the dock, and the move was gone. Send it instead.
+  const latestFlush = useRef(flush);
+  useEffect(() => {
+    latestFlush.current = flush;
+  }, [flush]);
+
+  useEffect(
+    () => () => {
+      if (timer.current) clearTimeout(timer.current);
+      if (pending.current) latestFlush.current(pending.current);
+    },
+    []
+  );
+
+  // Unmount covers going somewhere else in the app. It does not run when the tab is
+  // closed or reloaded, so a change made in the last 600ms went with it. This is the
+  // event that does fire on both, and on a phone being put down.
+  useEffect(() => {
+    const hidden = () => {
+      if (document.hidden && pending.current) latestFlush.current(pending.current);
+    };
+    document.addEventListener('visibilitychange', hidden);
+    return () => document.removeEventListener('visibilitychange', hidden);
+  }, []);
+
+  // ------------------------------------------------------------------ actions
+
+  const finish = useCallback(async (item: Logged) => {
+    await setShelfState(libraryOwner(), item.mediaId, { status: STATUS.finished, finished: today(new Date()) });
+  }, []);
+
+  const setStatus = useCallback(async (item: Logged, status: Status) => {
+    await setShelfState(libraryOwner(), item.mediaId, { status });
+  }, []);
+
+  const ctx = useMemo(
+    () => ({ items: items as Logged[], themes, friends, friendsError, now, finish, setStatus }),
+    [items, themes, friends, friendsError, now, finish, setStatus]
+  );
+
+  // Read through a ref so these two can be the same functions for the life of the
+  // grid: a tile that is handed a new callback on every render re-renders with it.
+  const asItStands = useRef(layout);
+  asItStands.current = layout;
+
+  const setMedia = useCallback(
+    (kind: Kind, media: Media) => {
+      const l = asItStands.current;
+      if (l) commit(l.map(w => (w.kind === kind ? { ...w, media } : w)));
+    },
+    [commit]
+  );
+
+  const setAge = useCallback(
+    (kind: Kind, age: Age) => {
+      const l = asItStands.current;
+      if (l) commit(l.map(w => (w.kind === kind ? { ...w, age } : w)));
+    },
+    [commit]
+  );
+
+  // No undo toast: the widget is still in the add sheet, one drag away, and the
+  // layout is saved either way.
+  const remove = (kind: Kind) => {
+    if (layout) commit(layout.filter(w => w.kind !== kind));
+  };
+
+  const add = (kind: Kind) => {
+    if (!layout) return;
+    // DEF_SIZE, not the first button: sizeOptions is ordered by area, so sizes[0] is
+    // the smallest the widget allows rather than the one it is meant to arrive at
+    const [w, h] = picks[kind] ?? DEF_SIZE[kind];
+    const spot = firstFree(layout, w, h);
+    commit([...layout, { kind, ...spot, w, h, media: 'all' }]);
+    setSheet(false);
+    setFlash(kind);
+  };
+
+  // ------------------------------------------------- dragging a card onto the grid
+
+  const [binned, setBinned] = useState(false);
+  const { drag, slot, ghost, start: startDrag } = useDragIn({
+    layout,
+    width,
+    containerRef,
+    // the rail belongs to both drags, so the flag it sets lives out here
+    onBinned: setBinned,
+    onDrop: (kind, at, w, h) => {
+      if (!layout) return;
+      commit(resolve([...layout, { kind, ...at, w, h, media: 'all' }], kind));
+      setSheet(false);
+      // no flash: Enter-to-add needs to say where the widget went, a drop does not —
+      // you are already looking at the spot, and the outline only reads as a tile
+      // that has not finished landing
+    }
+  });
+  /** Which existing tile is being dragged, so the rail can offer to remove it. */
+  const [moving, setMoving] = useState<Kind | null>(null);
+  /** Set while an existing tile is being dragged over the rail. */
+  const overRail = useRef(false);
+  /** One layout report to ignore, because it describes a tile just thrown away. */
+  const skipSave = useRef(false);
+
+
+  /**
+   * The dead zone above the rail.
+   *
+   * react-grid-layout scrolls the page by itself whenever a drag comes within 50px of
+   * an edge, and v2 gives nothing to turn that off. Those pixels are exactly where the
+   * removal rail is, so reaching for the rail made the page run downwards instead —
+   * and with the spare rows open there is always somewhere further to run to. A
+   * pointer that low is aiming at the rail, not at a row below, so the page is pinned
+   * until it leaves. RGL scrolls on its own animation frames without reporting a drag,
+   * so a scroll listener is the only thing that sees it happen.
+   */
+  useEffect(() => {
+    if (!moving) return;
+    const el = scroller(containerRef.current);
+    if (!el) return;
+    let pin = el.scrollTop;
+    const held = () => {
+      if (overRail.current) el.scrollTop = pin;
+      else pin = el.scrollTop;
+    };
+    el.addEventListener('scroll', held);
+    return () => el.removeEventListener('scroll', held);
+  }, [moving, containerRef]);
+
+
+  useEffect(() => {
+    if (!flash) return;
+    document.querySelector(`[data-tile="${flash}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    const t = setTimeout(() => setFlash(null), 1400);
+    return () => clearTimeout(t);
+  }, [flash]);
+
+  // ---------------------------------------------------------- press and hold
+
+  const held = useRef<{ timer: ReturnType<typeof setTimeout>; x: number; y: number } | null>(null);
+  const cancelHold = () => {
+    if (held.current) clearTimeout(held.current.timer);
+    held.current = null;
+  };
+  const startHold = (e: React.PointerEvent) => {
+    if (editing || e.button !== 0) return;
+    // A press on a control inside the tile is aimed at that control, not at the grid.
+    if ((e.target as HTMLElement).closest('button,a,input,[role="menu"]')) return;
+    const { clientX: x, clientY: y } = e;
+    held.current = { timer: setTimeout(() => onEditing(true), HOLD_MS), x, y };
+  };
+  const moveHold = (e: React.PointerEvent) => {
+    const h = held.current;
+    // Moving means scrolling or selecting, not holding.
+    if (h && Math.hypot(e.clientX - h.x, e.clientY - h.y) > HOLD_SLOP) cancelHold();
+  };
+  useEffect(() => cancelHold, []);
+
+  // ------------------------------------------------------------- the keyboard
+
+  const nudge = (kind: Kind, dx: number, dy: number, resizing: boolean) => {
+    if (!layout) return;
+    const item = layout.find(w => w.kind === kind);
+    if (!item) return;
+    const [minW, maxW, minH, maxH] = LIM[kind];
+
+    const next = resizing
+      ? {
+          ...item,
+          w: Math.min(Math.max(item.w + dx, minW), Math.min(maxW, COLS - item.x)),
+          h: Math.min(Math.max(item.h + dy, minH), maxH)
+        }
+      : {
+          ...item,
+          x: Math.min(Math.max(item.x + dx, 0), COLS - item.w),
+          y: Math.max(item.y + dy, 0)
+        };
+
+    commit(resolve(layout.map(w => (w.kind === kind ? next : w)), kind));
+    setLive(
+      resizing
+        ? `${NAMES[kind]} resized to ${next.w} by ${next.h}, ${sizeName(next.w, next.h)}`
+        : `${NAMES[kind]} moved to column ${next.x + 1}, row ${next.y + 1}`
+    );
+  };
+
+  const onTileKey = (kind: Kind) => (e: React.KeyboardEvent) => {
+    if (!editing) return;
+    const step: Record<string, [number, number]> = {
+      ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1]
+    };
+    const d = step[e.key];
+    if (d) {
+      e.preventDefault();
+      e.stopPropagation(); // the page pages on bare arrows; a focused tile owns them
+      nudge(kind, d[0], d[1], e.shiftKey);
+      return;
+    }
+    if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      remove(kind);
+    }
+  };
+
+  useEffect(() => {
+    if (!editing) return;
+    // one layer at a time: the sheet, then the peek, then edit mode itself
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (sheet) setSheet(false);
+      else if (peek) setPeek(false);
+      else onEditing(false);
+    };
+
+    // Double-click the empty page to finish: the whole arrangement is on screen and
+    // the Done button is not, so the obvious gesture is to click away from it. A
+    // single click is not enough — that is how you dismiss a menu, not how you commit.
+    const onDouble = (e: MouseEvent) => {
+      const el = e.target as HTMLElement | null;
+      if (el?.closest('.react-grid-item, [role="dialog"], [data-edit-chrome]')) return;
+      onEditing(false);
+    };
+
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('dblclick', onDouble);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('dblclick', onDouble);
+    };
+  }, [editing, sheet, peek, onEditing]);
+
+  // ------------------------------------------------------------------ render
+
+  /**
+   * No early return while the layout loads, however much this page wants one.
+   *
+   * `useContainerWidth` attaches its ResizeObserver in a mount effect whose
+   * dependencies never change again, so if `containerRef` is empty at that one
+   * moment it quietly keeps its 1280px fallback for the life of the page. Returning
+   * a bare spinner here did exactly that on every cold load: twelve columns were then
+   * laid out across 1280px inside a container only ~1240px wide, so every tile came
+   * out about 3% too wide. Column zero starts at zero either way, which is why the
+   * left edge looked right and the rightmost column hung ~38px past the grid.
+   */
+  const list = layout ?? [];
+
+  // What the grid shows: the saved layout, plus the tile being dragged in, so the
+  // neighbours move out of its way while the pointer is still down.
+  const shown =
+    drag && slot
+      ? resolve([...list, { kind: drag.kind, ...slot, w: drag.w, h: drag.h, media: 'all' as Media }], drag.kind)
+      : list;
+
+  const rgl: LayoutItem[] = shown.map(w => ({
+    i: w.kind,
+    x: w.x, y: w.y, w: w.w, h: w.h,
+    minW: LIM[w.kind][0],
+    maxW: Math.min(LIM[w.kind][1], grip ? (westward ? w.x + w.w : COLS - w.x) : room(w)),
+    minH: LIM[w.kind][2], maxH: LIM[w.kind][3],
+    isResizable: canResize(w.kind)
+  }));
+
+  const onLayoutChange = (next: Layout) => {
+    if (!layout) return;
+    // mid-drag the grid holds a tile that is not committed yet; saving it would
+    // write a widget the user has not dropped
+    if (drag) return;
+    // RGL reports the layout the tile would have settled into, including the one just
+    // thrown away. Skipping that report is only an optimisation: whichever order RGL
+    // fires these in, the removal is what lands last.
+    if (skipSave.current) {
+      skipSave.current = false;
+      return;
+    }
+    const byKind = new Map(next.map(i => [i.i, i]));
+    const merged = layout.map(w => {
+      const got = byKind.get(w.kind);
+      return got ? { ...w, x: got.x, y: got.y, w: got.w, h: got.h } : w;
+    });
+    if (shape(merged) !== shape(layout)) commit(merged);
+  };
+
+  const missing = (Object.keys(NAMES) as Kind[]).filter(k => !list.some(w => w.kind === k));
+  // An empty home still gets the spare rows while editing — they are the only thing
+  // there to aim the first widget at.
+  // bottom(layout), not bottom(shown): a row count that holds still through a drag is
+  // what lets the underlay sit it out, instead of rebuilding every cell on every move.
+  const rows = bottom(list) || (editing ? EMPTY_ROWS : 0);
+
+  return (
+    <section aria-label="Home widgets">
+      <div className="mb-4 flex min-h-10 items-center gap-3">
+        {editing ? (
+          <>
+            <span className="flex h-10 items-center gap-2.5 whitespace-nowrap rounded-control border border-white/12 bg-[rgba(22,17,19,.9)] px-4 text-meta text-white/78">
+              <span className="h-2 w-2 rounded-full bg-coral" />
+              Editing home · drop anywhere on the grid · pull any corner to resize
+            </span>
+            <span className="flex-1" />
+            <button
+              type="button"
+              onClick={() => commit(defaultLayout())}
+              className="h-10 cursor-pointer whitespace-nowrap px-3 text-meta font-semibold text-white/65 transition-colors hover:text-white"
+            >
+              Reset to default
+            </button>
+            <button
+              type="button"
+              onClick={() => onEditing(false)}
+              className="h-10 cursor-pointer rounded-control bg-coral px-6 text-body font-extrabold text-ink-inverse transition-colors hover:bg-coral-hover"
+            >
+              Done
+            </button>
+          </>
+        ) : (
+          <>
+            <span className="flex-1" />
+            <span className="pb-px text-meta text-white/50">or press and hold any tile</span>
+            <button
+              type="button"
+              onClick={() => onEditing(true)}
+              className="flex h-10 cursor-pointer items-center gap-2 whitespace-nowrap rounded-control border border-white/18 bg-[rgba(10,8,10,.45)] px-4.5 text-body font-bold transition-colors hover:bg-white/10"
+            >
+              <GridIcon />
+              Edit home
+            </button>
+          </>
+        )}
+      </div>
+
+      {loadError && <Note>{loadError}</Note>}
+      {saveError && <Note>{saveError}</Note>}
+
+      <div
+        ref={containerRef}
+        // Only an empty home needs this: the tiles give the container its height, and
+        // without them it is a nought-pixel box that no drop can be over.
+        style={rows > bottom(list) ? { paddingBottom: rows * (ROW_H + GAP) } : undefined}
+        className={`relative ${editing ? 'ra-editing' : ''}`}
+      >
+        {/* The grid under the grid: somewhere to aim. It ends where the tiles end —
+            edit mode used to open six spare rows below them, which made the page
+            scroll a screenful into empty space with a widget in your hand. */}
+        {layout && editing && rows > 0 && mounted && <Underlay width={width} rows={rows} />}
+
+        {/* The empty-state card is for looking at, not for editing: while edit mode is
+            open the bare underlay stands in its place, or the first widget has nothing
+            to land on. */}
+        {!layout ? (
+          <div className="h-90" aria-busy="true" />
+        ) : !layout.length && !editing ? (
+          <div className="flex flex-col items-center gap-3 rounded-panel border-[1.5px] border-dashed border-white/16 px-6 py-12 text-center">
+            <span className="text-title font-extrabold">Your home is empty</span>
+            <span className="text-body text-white/60">Add a few widgets to get started.</span>
+            <button
+              type="button"
+              onClick={() => {
+                onEditing(true);
+                setSheet(true);
+              }}
+              className="mt-1 h-10 cursor-pointer rounded-control bg-coral px-5 text-body font-extrabold text-ink-inverse hover:bg-coral-hover"
+            >
+              Add widgets
+            </button>
+          </div>
+        ) : (
+          mounted && (
+            <GridLayout
+              width={width}
+              layout={rgl}
+              gridConfig={{ cols: COLS, rowHeight: ROW_H, margin: [GAP, GAP], containerPadding: [0, 0] }}
+              // free placement: gaps are kept and a drop pushes, never swaps
+              // tiles float back up into whatever room opens above them, rather than
+          // staying wherever a drag happened to shove them
+          compactor={verticalCompactor}
+              dragConfig={{ enabled: editing, cancel: '.no-drag', allowMobileScroll: true }}
+              resizeConfig={{ enabled: editing, handles: HANDLES }}
+              onLayoutChange={onLayoutChange}
+              onDrag={(_l, _o, item, _p, e) => {
+                if (!item) return;
+                setMoving(item.i as Kind);
+                // the last position the drag reported, not the release event, which
+                // can arrive from anywhere once the button is already up
+                overRail.current = lowOnScreen(e);
+                setBinned(overRail.current);
+              }}
+              onDragStop={(_l, _o, item) => {
+                if (overRail.current && item) {
+                  skipSave.current = true;
+                  remove(item.i as Kind);
+                }
+                overRail.current = false;
+                setMoving(null);
+                setBinned(false);
+              }}
+              onResizeStart={(_l, _o, _i, _p, e) => {
+                // Read off react-resizable's own class name, which is not a documented
+                // API. RGL has the axis — it reads `data.handle` itself — but drops it
+                // before calling this, so the class is the only route to it. Verified
+                // against react-grid-layout 2.4.0, hence the ~2.4.0 pin; if a rename
+                // ever makes this match nothing, `room` above keeps every handle
+                // working and only the pixel bound is lost. Re-check on a 2.5 bump.
+                const grabbed = (e.target as HTMLElement | null)?.closest('[class*="react-resizable-handle-"]');
+                const axis = grabbed && /react-resizable-handle-(nw|ne|sw|se)/.exec(grabbed.className);
+                setGrip(axis ? (axis[1] as ResizeHandleAxis) : null);
+              }}
+              onResize={(_l, _o, item) => item && setSizing({ kind: item.i as Kind, w: item.w, h: item.h })}
+              onResizeStop={() => {
+                setSizing(null);
+                setGrip(null);
+              }}
+            >
+              {shown.map(w => (
+                <div
+                  key={w.kind}
+                  data-tile={w.kind}
+                  data-landing={drag?.kind === w.kind || undefined}
+                  tabIndex={editing ? 0 : -1}
+                  role={editing ? 'application' : undefined}
+                  aria-label={editing ? `${NAMES[w.kind]}. Arrows move, shift and arrows resize` : undefined}
+                  onKeyDown={onTileKey(w.kind)}
+                  onPointerDown={startHold}
+                  onPointerMove={moveHold}
+                  onPointerUp={cancelHold}
+                  onPointerCancel={cancelHold}
+                  className={`relative min-h-0 min-w-0 ${editing ? 'cursor-grab touch-none select-none' : ''}`}
+                >
+                  {/* Where it will land, drawn the same way the grid draws a tile being
+                      moved: the ghost under the pointer is already the widget itself,
+                      and a second live copy of it sitting in the grid reads as two. */}
+                  {drag?.kind === w.kind ? (
+                    <div
+                      aria-hidden
+                      className="h-full w-full rounded-panel border-2 border-dashed border-coral bg-[color-mix(in_oklab,var(--color-coral)_8%,transparent)]"
+                    />
+                  ) : (
+                  <div
+                    className={`h-full w-full rounded-panel ${editing && !reduced ? 'ra-wiggle' : ''}`}
+                    style={
+                      editing
+                        ? {
+                            outline: '2px dashed rgba(255,255,255,.16)',
+                            outlineOffset: 3,
+                            // a hash of the name, so no two tiles tick together
+                            ['--wig-dur' as string]: `${520 + (hash(w.kind) % 160)}ms`,
+                            ['--wig-delay' as string]: `-${hash(w.kind) % 520}ms`
+                          }
+                        : undefined
+                    }
+                  >
+                    {/* In edit mode the whole tile is a drag target, so nothing inside
+                        it should react to a pointer — including its own buttons. */}
+                    <div className={`h-full w-full ${editing ? 'pointer-events-none' : ''}`}>
+                      <Body
+                        kind={w.kind}
+                        ctx={ctx}
+                        media={w.media}
+                        age={w.age ?? AGE_DEFAULT}
+                        w={w.w}
+                        h={w.h}
+                        onMedia={setMedia}
+                        onAge={setAge}
+                      />
+                    </div>
+
+                    {flash === w.kind && (
+                      <span
+                        aria-hidden
+                        className="pointer-events-none absolute inset-0 rounded-panel"
+                        style={{ outline: '2px solid var(--color-coral)', outlineOffset: 3 }}
+                      />
+                    )}
+
+                    {editing && (
+                      <button
+                        type="button"
+                        // stop the press here or the grid starts a drag under the button
+                        onPointerDown={e => e.stopPropagation()}
+                        onClick={() => remove(w.kind)}
+                        aria-label={`Remove ${NAMES[w.kind]}`}
+                        title="Remove"
+                        className="no-drag absolute -top-3.5 left-[calc(50%-14px)] z-20 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/24 bg-[#2A2224] shadow-[0_4px_12px_rgba(0,0,0,.5)] transition-colors hover:border-coral hover:bg-coral hover:text-ink-inverse"
+                      >
+                        <Close size={12} />
+                      </button>
+                    )}
+                  </div>
+                  )}
+
+                  {sizing?.kind === w.kind && (
+                    <div
+                      aria-hidden
+                      className="pointer-events-none absolute -inset-1 flex items-end justify-end rounded-[18px] border-2 border-coral p-3"
+                    >
+                      <span className="flex h-7 items-center whitespace-nowrap rounded-control bg-coral px-3 text-[12px] font-extrabold text-ink-inverse">
+                        {sizing.w} × {sizing.h} · {sizeName(sizing.w, sizing.h)}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ))}
+            </GridLayout>
+          )
+        )}
+      </div>
+
+      <p aria-live="polite" className="sr-only">{live}</p>
+
+      {editing && !drag && !moving && (
+        <AddButton
+          peek={peek}
+          onPeek={setPeek}
+          missing={missing}
+          onOpen={() => {
+            setPeek(false);
+            setSheet(true);
+          }}
+        />
+      )}
+
+      {editing && (
+        <AddSheet
+          open={sheet}
+          missing={missing}
+          picks={picks}
+          onPick={(kind, size) => setPicks(p => ({ ...p, [kind]: size }))}
+          onAdd={add}
+          onLift={startDrag}
+          dragging={drag?.kind ?? null}
+          onClose={() => setSheet(false)}
+          ctx={ctx}
+        />
+      )}
+
+      {/* The ghost: the real widget at the size it will actually be, following the
+          pointer. Positioned straight onto the element each move — routing a drag
+          through React state would re-render the whole grid sixty times a second.
+          Dressed exactly as a tile the grid is moving: the same shadow .react-grid-item
+          .react-draggable-dragging wears, the same dashed outline, the same wiggle. */}
+      {drag && (
+        <div
+          ref={ghost}
+          data-ghost
+          aria-hidden
+          // its own layer: the ghost is a real widget at real size under a big soft
+          // shadow, and repainting that on every pointer move is the whole stutter
+          style={{ ...ghostSize(width, drag.w, drag.h), willChange: 'transform' }}
+          className="pointer-events-none fixed left-0 top-0 z-70 rounded-panel shadow-[0_30px_70px_rgba(0,0,0,.65)]"
+        >
+          <div
+            className={`h-full w-full overflow-hidden rounded-panel ${reduced ? '' : 'ra-wiggle'}`}
+            style={{
+              outline: '2px dashed rgba(255,255,255,.16)',
+              outlineOffset: 3,
+              ['--wig-dur' as string]: `${520 + (hash(drag.kind) % 160)}ms`,
+              ['--wig-delay' as string]: `-${hash(drag.kind) % 520}ms`
+            }}
+          >
+            <Body
+              kind={drag.kind}
+              ctx={ctx}
+              media="all"
+              age={AGE_DEFAULT}
+              w={drag.w}
+              h={drag.h}
+              onMedia={IGNORE}
+              onAge={IGNORE}
+            />
+          </div>
+        </div>
+      )}
+
+      {/* Somewhere to put it back. Dropping outside the grid cancels anyway, but an
+          edge to aim at beats aiming at "not the grid" — the same rail the details
+          page uses to go back, turned on its side. */}
+      {(drag || moving) && (
+        <div
+          aria-hidden
+          style={{ height: binned ? BIN_OPEN : BIN_H }}
+          className={`pointer-events-none fixed inset-x-0 bottom-0 z-60 flex items-center justify-center gap-4 border-t backdrop-blur-[14px] transition-[height,background-color,color,border-color] duration-250 ease-[cubic-bezier(.65,0,.35,1)] motion-reduce:transition-[background-color,color,border-color] ${
+            binned ? 'border-coral/40 bg-coral/12 text-coral' : 'border-white/8 bg-raised/72 text-white/78'
+          }`}
+        >
+          <svg
+            width="20"
+            height="20"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          >
+            <path d="M12 5v14M18 11l-6 6-6-6" />
+          </svg>
+          <span className="whitespace-nowrap text-meta font-bold uppercase tracking-[0.32em]">
+            {/* a new widget goes back where it came from; one already on the home goes away */}
+            {moving
+              ? binned
+                ? `Release to remove ${NAMES[moving]}`
+                : 'Drop here to remove'
+              : binned
+                ? 'Release to cancel'
+                : 'Drop here to cancel'}
+          </span>
+        </div>
+      )}
+
+    </section>
+  );
+}
+
+function Note({ children }: { children: React.ReactNode }) {
+  return (
+    <p className="mb-4 rounded-panel border border-coral-soft/40 bg-coral-soft/10 p-3 text-meta text-coral-soft">
+      {children}
+    </p>
+  );
+}
+
+const GridIcon = () => (
+  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+    <rect x="3" y="3" width="7" height="9" rx="1.5" />
+    <rect x="14" y="3" width="7" height="5" rx="1.5" />
+    <rect x="14" y="12" width="7" height="9" rx="1.5" />
+    <rect x="3" y="16" width="7" height="5" rx="1.5" />
+  </svg>
+);
