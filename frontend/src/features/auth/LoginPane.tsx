@@ -21,7 +21,7 @@ export default function LoginPane({ active, email, setEmail, go }: Props) {
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
 
-  // leaving the screen drops its messages, as the old shared go() did
+  // leaving the screen drops its messages
   useEffect(() => {
     if (!active) setErr('');
   }, [active]);
@@ -60,15 +60,17 @@ export default function LoginPane({ active, email, setEmail, go }: Props) {
           <Note msg={bad('email')} bad />
         </label>
 
-        <label className="flex flex-col gap-2">
+        {/* a div, not a label: a label wrapping these buttons made "Password" click Forgot */}
+        <div className="flex flex-col gap-2">
           <span className="flex items-baseline justify-between">
-            <span className={LABEL}>Password</span>
+            <label htmlFor="login-password" className={LABEL}>Password</label>
             <button type="button" onClick={() => go('forgot')} className={`text-meta ${LINK}`}>
               Forgot password?
             </button>
           </span>
           <span className="relative flex">
             <input
+              id="login-password"
               type={show ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••"
               value={password} onChange={e => setPassword(e.target.value)}
               aria-invalid={!!bad('pw')}
@@ -79,7 +81,7 @@ export default function LoginPane({ active, email, setEmail, go }: Props) {
             </button>
           </span>
           <Note msg={bad('pw')} bad />
-        </label>
+        </div>
 
         <label className="flex cursor-pointer select-none items-center gap-2.5 text-meta text-ink-muted">
           <input

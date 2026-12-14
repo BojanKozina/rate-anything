@@ -11,6 +11,66 @@ export const activeEdge = (on: boolean) => ({
   borderColor: on ? 'color-mix(in oklab, var(--color-coral) 70%, transparent)' : 'rgba(255,255,255,.16)'
 });
 
+/**
+ * The pill every action in the app is made of: one height, one radius, one weight.
+ *
+ * Here rather than beside the widgets because the home tiles, the rating step and
+ * the profile all wear the same buttons, and a second set of nearly-identical
+ * values is how two of them end up disagreeing.
+ */
+export const BTN =
+  'h-9 shrink-0 cursor-pointer rounded-control px-4 text-meta font-bold whitespace-nowrap transition-colors';
+/** The one real action in view. */
+export const SOLID = `${BTN} bg-white text-[#111] hover:bg-[#FFE3E3]`;
+/** The one real action when it is also a commitment: adding a friend, saving. */
+export const CORAL = `${BTN} bg-coral text-ink-inverse hover:bg-coral-hover`;
+/** Everything beside it. */
+export const GHOST = `${BTN} border border-white/20 hover:border-coral`;
+/** A way out that should not look like a choice: no border until you reach for it. */
+export const QUIET = `${BTN} text-white/70 hover:bg-white/8 hover:text-white`;
+/** A round button that holds only an icon: settings, carousel arrows, close. */
+export const ICON =
+  'flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/20 text-white/75 transition-colors hover:border-coral hover:text-white';
+/** The Undo inside a toast: the same size everywhere, coral so it reads as the way back. */
+export const UNDO =
+  'h-7 shrink-0 cursor-pointer rounded-control bg-white/8 px-3 text-meta font-bold text-coral transition-colors hover:bg-white/14';
+/**
+ * Every toast in the app, in one place: bottom right, clear of the dock in the
+ * middle, the same surface and type wherever it is raised.
+ */
+export const TOAST =
+  'fixed bottom-6 right-6 z-[150] flex max-w-[min(420px,calc(100vw-48px))] items-center gap-3 rounded-card border border-white/14 bg-raised py-2 pl-4 pr-2 text-meta font-semibold shadow-lifted motion-safe:animate-[toast_.28s_cubic-bezier(.2,.8,.2,1)_both]';
+/** Offered but not yet possible, and saying so rather than failing quietly. */
+export const DEAD = `${BTN} cursor-not-allowed bg-white/10 text-white/45`;
+
+/**
+ * A cover, or the title in its place.
+ *
+ * Every list of things in the app is a list of covers, and a catalog row can reach
+ * the client without one — so the fallback is part of the component rather than
+ * something each caller remembers to write.
+ */
+export function Cover({
+  src,
+  alt,
+  className = '',
+  style
+}: {
+  src: string | null;
+  alt: string;
+  className?: string;
+  /** For sizes a class cannot express, such as the bloom's `min(46cqh, 176px)`. */
+  style?: React.CSSProperties;
+}) {
+  return src ? (
+    <img src={src} alt="" loading="lazy" style={style} className={`bg-white/8 object-cover ${className}`} />
+  ) : (
+    <span style={style} className={`flex items-end bg-white/8 p-1.5 ${className}`}>
+      <span className="line-clamp-3 text-[9px] font-bold leading-tight text-white/60">{alt}</span>
+    </span>
+  );
+}
+
 export const DASHED =
   'rounded-panel border-[1.5px] border-dashed border-white/14 px-5 py-[22px] text-center text-body text-white/55';
 
@@ -48,11 +108,14 @@ export function Picker({
   active,
   openId,
   setOpenId,
-  onPick
+  onPick,
+  wide
 }: {
   name: string;
   value: string;
   options: Option[];
+  /** a longer trigger, for a row where the picker shares space with a search */
+  wide?: boolean;
   active: boolean;
   openId: string | null;
   setOpenId: (id: string | null) => void;
@@ -73,7 +136,7 @@ export function Picker({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpenId(open ? null : name)}
-        className="flex h-10 min-w-45 cursor-pointer items-center gap-2 rounded-control border bg-panel/85 px-3.5 text-meta transition-colors hover:bg-raised"
+        className={`flex h-10 ${wide ? 'min-w-72' : 'min-w-45'} cursor-pointer items-center gap-2 rounded-control border bg-panel/85 px-3.5 text-meta transition-colors hover:bg-raised`}
         style={activeEdge(active)}
       >
         <span className="font-semibold text-white/55">{name}</span>

@@ -47,23 +47,33 @@ export function useScrollMemory<T extends HTMLElement>(key: string) {
 
     let frame = 0;
     let theirs = false;
+    let settling = true;
     const give = () => {
       theirs = true;
+      settling = false;
     };
 
-    if (to > 0) {
-      const until = performance.now() + SETTLE_MS;
-      const tick = () => {
-        if (theirs || el.scrollTop >= to || performance.now() > until) return;
-        el.scrollTop = to;
-        frame = requestAnimationFrame(tick);
-      };
-      tick();
-      el.addEventListener('wheel', give, { passive: true, once: true });
-      el.addEventListener('pointerdown', give, { once: true });
-    }
+    // Always set, 0 included: the box outlives the route, so a page with nothing
+    // saved would otherwise open wherever the last page was left.
+    el.scrollTop = to;
+    const until = performance.now() + SETTLE_MS;
+    const tick = () => {
+      // Landed means equal, not "at least": a box still scrolled down from the
+      // previous page is already past a smaller target.
+      if (theirs || Math.abs(el.scrollTop - to) <= 1 || performance.now() > until) {
+        settling = false;
+        return;
+      }
+      el.scrollTop = to;
+      frame = requestAnimationFrame(tick);
+    };
+    tick();
+    el.addEventListener('wheel', give, { passive: true, once: true });
+    el.addEventListener('pointerdown', give, { once: true });
 
-    const save = () => remember(key, el.scrollTop);
+    // Not while settling: a page still too short clamps the position, and saving
+    // that clamp would overwrite the place being restored.
+    const save = () => !settling && remember(key, el.scrollTop);
     el.addEventListener('scroll', save, { passive: true });
     return () => {
       cancelAnimationFrame(frame);

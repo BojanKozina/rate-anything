@@ -43,12 +43,15 @@ export function Stars({ n, size = 13, none }: { n: number; size?: number; none?:
 export function StarPicker({
   value,
   onPick,
+  onHover,
   size = 20,
   box,
   disabled
 }: {
   value: number;
   onPick: (n: number) => void;
+  /** What the pointer or the keyboard is currently over, 0 for nothing. */
+  onHover?: (n: number) => void;
   size?: number;
   /** Extra height/padding for the hit area; the width always follows `size`. */
   box?: string;
@@ -56,9 +59,13 @@ export function StarPicker({
 }) {
   const [hover, setHover] = useState(0);
   const lit = disabled ? value : hover || value;
+  const peek = (n: number) => {
+    setHover(n);
+    onHover?.(n);
+  };
 
   return (
-    <span className="flex items-center gap-0.5" onMouseLeave={() => setHover(0)}>
+    <span className="flex items-center gap-0.5" onMouseLeave={() => peek(0)}>
       {[1, 2, 3, 4, 5].map(i => (
         <span
           key={i}
@@ -74,7 +81,7 @@ export function StarPicker({
               type="button"
               disabled={disabled}
               aria-label={`Rate ${n} of 5`}
-              onMouseEnter={() => setHover(n)}
+              onMouseEnter={() => peek(n)}
               onClick={() => onPick(n)}
               className={`absolute top-1/2 w-1/2 -translate-y-1/2 not-disabled:cursor-pointer disabled:cursor-not-allowed ${
                 n === i ? 'right-0' : 'left-0'

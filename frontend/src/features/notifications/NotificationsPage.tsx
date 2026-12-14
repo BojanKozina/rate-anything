@@ -1,0 +1,275 @@
+/**
+ * Notifications.
+ *
+ * Nothing is stored except what you have read and what you have dismissed: the
+ * notices themselves are worked out from pending follows, friends' shelves and your
+ * own streak each time the page opens. That means there is no log to fall out of
+ * step with reality, and a type can be switched off by simply not asking.
+ */
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
+import { GHOST } from '@/components/controls';
+import { useDialog } from '@/components/overlay';
+import AddSheet from '@/features/library/AddSheet';
+import { cachedLibrary, errText } from '@/features/library/api';
+import type { LibraryItem } from '@/features/library/api';
+import { acceptFriend, dropFriend } from '@/features/profile/api';
+import { cachedFeed, clearFeedCache, dismiss, fetchFeed, markRead, restore, savePrefs } from './api';
+import type { Feed } from './api';
+import { ALL_ON, group } from './data';
+import type { Note, Prefs } from './data';
+import { EMPTY, Empty, RequestCard, Row, Settings, SettingsButton, Tabs, Toast, useNow } from './parts';
+import type { Tab } from './parts';
+
+/** How long Undo lasts: longer for a decline than for a dismiss. */
+const DECLINE_MS = 5000;
+const DISMISS_MS = 4500;
+
+/**
+ * Notifications as a panel over whatever screen you are on, opened from the dock's
+ * bell: checking them is a glance, and a whole page meant leaving and coming back.
+ */
+export default function NotificationsPage({ onClose = () => {} }: { onClose?: () => void }) {
+  const navigate = useNavigate();
+  const panel = useDialog(true, onClose);
+  const [feed, setFeed] = useState<Feed | null>(cachedFeed);
+  const [state, setState] = useState<'loading' | 'ready' | 'error'>(feed ? 'ready' : 'loading');
+  const [error, setError] = useState('');
+  const [tab, setTab] = useState<Tab>('all');
+  const [gear, setGear] = useState(false);
+  const [sheet, setSheet] = useState(false);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
+  /** What the buttons have done to a request since the page loaded. */
+  const [answered, setAnswered] = useState<Record<string, 'accepted' | 'declined'>>({});
+  /** Dismissed here and now, so the row goes before the write lands. */
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+
+  // the relative times on every row go stale as you sit here
+  useNow(state === 'ready');
+
+  const timers = useRef<Map<string, { timer: ReturnType<typeof setTimeout>; run: () => void }>>(new Map());
+  const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(
+    () => () => {
+      // closing inside the Undo window is not an undo: the decline still goes through
+      timers.current.forEach(p => {
+        clearTimeout(p.timer);
+        p.run();
+      });
+      clearTimeout(toastTimer.current);
+    },
+    []
+  );
+
+  const say = (text: string, ms: number, undo?: () => void) => {
+    setToast({ text, undo });
+    clearTimeout(toastTimer.current);
+    toastTimer.current = setTimeout(() => setToast(null), ms);
+  };
+
+  const load = useCallback(async (quiet = false) => {
+    if (!quiet) setState('loading');
+    try {
+      setFeed(await fetchFeed(quiet));
+      setState('ready');
+    } catch (e) {
+      setError(errText(e, 'Could not load your notifications.'));
+      setState('error');
+    }
+  }, []);
+
+  const fetched = useRef(false);
+  useEffect(() => {
+    if (fetched.current) return;
+    fetched.current = true;
+    void load(!!feed);
+  }, [load, feed]);
+
+  const me = feed?.me ?? '';
+  const prefs = feed?.prefs ?? ALL_ON;
+
+  /** Everything still on screen: dismissed rows and answered requests drop out. */
+  const live = useMemo(
+    () => (feed?.notes ?? []).filter(n => !gone.has(n.key)),
+    [feed, gone]
+  );
+  // A declined request stays on screen, greyed, until its five seconds are up: that
+  // card is the only place Undo lives.
+  const requests = live.filter(n => n.kind === 'request');
+  const settled = live.filter(n => n.kind !== 'request');
+  const shown = settled.filter(n => (tab === 'all' ? true : tab === 'requests' ? n.tab === 'requests' : n.tab === 'activity'));
+
+  // an answered request is no longer waiting on you, even while its card stays up
+  const waiting = (n: Note) => (n.kind === 'request' ? !answered[n.key] : !n.read);
+  const counts: Record<Tab, number> = {
+    all: live.filter(waiting).length,
+    requests: live.filter(n => n.tab === 'requests' && waiting(n)).length,
+    activity: settled.filter(n => n.tab === 'activity' && !n.read).length
+  };
+  const unread = settled.some(n => !n.read);
+
+  const touch = (keys: string[]) => {
+    if (!keys.length) return;
+    setFeed(f => (f ? { ...f, notes: f.notes.map(n => (keys.includes(n.key) ? { ...n, read: true } : n)) } : f));
+    void markRead(me, keys).then(clearFeedCache).catch(() => {});
+  };
+
+  const open = (note: Note) => {
+    if (!note.read) touch([note.key]);
+    if (note.kind === 'accepted' && note.who) return (navigate(`/@${note.who.username}`), onClose());
+    if (note.media) return (navigate(`/${note.media.type}s/${note.media.id}`), onClose());
+    setSheet(true);
+  };
+
+  const hide = (note: Note) => {
+    setGone(g => new Set(g).add(note.key));
+    void dismiss(me, note.key).then(clearFeedCache).catch(() => {});
+    say('Notification dismissed', DISMISS_MS, () => {
+      setGone(g => {
+        const next = new Set(g);
+        next.delete(note.key);
+        return next;
+      });
+      void restore(me, note.key).then(clearFeedCache).catch(() => {});
+      setToast(null);
+    });
+  };
+
+  const accept = async (note: Note) => {
+    if (!note.who) return;
+    setAnswered(a => ({ ...a, [note.key]: 'accepted' }));
+    try {
+      await acceptFriend(me, note.who.id);
+      clearFeedCache();
+      say(`You and ${note.who.username} are now friends`, DISMISS_MS);
+    } catch (e) {
+      setAnswered(a => {
+        const next = { ...a };
+        delete next[note.key];
+        return next;
+      });
+      say(errText(e, 'Could not accept that.'), DISMISS_MS);
+    }
+  };
+
+  /** Nothing is written for five seconds: Undo has to be able to call it all off. */
+  const decline = (note: Note) => {
+    if (!note.who) return;
+    const them = note.who.id;
+    setAnswered(a => ({ ...a, [note.key]: 'declined' }));
+    const run = () => void dropFriend(me, them).then(clearFeedCache).catch(() => {});
+    const timer = setTimeout(() => {
+      timers.current.delete(note.key);
+      setGone(g => new Set(g).add(note.key));
+      run();
+    }, DECLINE_MS);
+    timers.current.set(note.key, { timer, run });
+  };
+
+  const undoDecline = (note: Note) => {
+    clearTimeout(timers.current.get(note.key)?.timer);
+    timers.current.delete(note.key);
+    setAnswered(a => {
+      const next = { ...a };
+      delete next[note.key];
+      return next;
+    });
+  };
+
+  const change = (next: Prefs) => {
+    const before = prefs;
+    setFeed(f => (f ? { ...f, prefs: next } : f));
+    // a type switched off has to stop showing at once, which means asking again
+    void savePrefs(me, next)
+      .then(() => {
+        clearFeedCache();
+        return load(true);
+      })
+      .catch(e => {
+        // the switch must not claim a setting that was never saved
+        setFeed(f => (f ? { ...f, prefs: before } : f));
+        say(errText(e, 'Could not save that.'), DISMISS_MS);
+      });
+  };
+
+  const body = () => {
+    if (state === 'loading') return <p className="mt-16 text-center text-body text-white/55">Loading…</p>;
+    if (state === 'error') {
+      return (
+        <div className="mt-16 flex flex-col items-center gap-3 text-center">
+          <p className="text-body text-coral-soft">{error}</p>
+          <button type="button" onClick={() => void load()} className={GHOST}>
+            Try again
+          </button>
+        </div>
+      );
+    }
+
+    const withRequests = tab !== 'activity' && requests.length > 0;
+    if (!withRequests && !shown.length) return <Empty {...EMPTY[tab]} />;
+
+    return (
+      <>
+        {withRequests && (
+          <section className="flex flex-col gap-3">
+            <h2 className="text-lead font-extrabold">Friend requests</h2>
+            {requests.map(n => (
+              <RequestCard
+                key={n.key}
+                note={n}
+                state={answered[n.key] ?? 'open'}
+                onAccept={() => void accept(n)}
+                onDecline={() => decline(n)}
+                onUndo={() => undoDecline(n)}
+                onProfile={() => n.who && navigate(`/@${n.who.username}`)}
+              />
+            ))}
+          </section>
+        )}
+
+        {group(shown).map(({ bucket, notes }) => (
+          <section key={bucket} className="flex flex-col gap-1">
+            <h2 className="mb-1 text-lead font-extrabold">{bucket}</h2>
+            {notes.map(n => (
+              <Row key={n.key} note={n} onOpen={() => open(n)} onDismiss={() => hide(n)} />
+            ))}
+          </section>
+        ))}
+      </>
+    );
+  };
+
+  return (
+    <>
+      {/* the screen stays visible behind; a click on it closes the panel */}
+      <div aria-hidden className="fixed inset-0 z-40 bg-black/45" onClick={onClose} />
+      <div
+        ref={panel}
+        role="dialog"
+        aria-modal="true"
+        aria-label="Notifications"
+        className="fixed bottom-24 left-1/2 z-50 flex max-h-[min(640px,calc(100vh-150px))] w-[min(460px,calc(100vw-48px))] -translate-x-1/2 flex-col rounded-panel border border-white/12 bg-panel text-white shadow-panel"
+      >
+        <header className="flex items-center gap-2.5 border-b border-white/8 px-5 pb-3.5 pt-4">
+          <h2 className="flex-1 text-title font-extrabold">Notifications</h2>
+          {unread && (
+            <button type="button" onClick={() => touch(settled.filter(n => !n.read).map(n => n.key))} className={GHOST}>
+              Mark all as read
+            </button>
+          )}
+          <span className="relative">
+            <SettingsButton onClick={() => setGear(g => !g)} />
+            {gear && <Settings prefs={prefs} onChange={change} onClose={() => setGear(false)} />}
+          </span>
+        </header>
+        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5 pt-4 scrollbar-thin">
+          <Tabs tab={tab} onTab={setTab} counts={counts} />
+          {body()}
+        </div>
+      </div>
+
+      {toast && <Toast text={toast.text} onUndo={toast.undo} onClose={() => setToast(null)} />}
+      <AddSheet open={sheet} preset={null} library={cachedLibrary() as LibraryItem[]} onClose={() => setSheet(false)} />
+    </>
+  );
+}

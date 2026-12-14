@@ -76,7 +76,7 @@ export default function AuthPage() {
       </div>
 
       {/* Auth panel */}
-      <div className="relative min-w-0 overflow-hidden border-l border-white/8 bg-ground/72 font-['Segoe_UI',system-ui,sans-serif] text-white backdrop-blur-[14px]">
+      <div className="relative min-w-0 overflow-hidden border-l border-white/8 bg-ground/72 text-white backdrop-blur-[14px]">
         <div
           className="flex h-full transition-transform duration-550 ease-[cubic-bezier(.65,0,.25,1)] motion-reduce:transition-none"
           style={{

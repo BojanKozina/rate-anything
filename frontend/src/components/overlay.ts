@@ -35,8 +35,8 @@ export function menuTarget(key: string, i: number, n: number): number | 'close' 
 
 /**
  * Keyboard contract for a menu of buttons. Opening moves focus to the current
- * item, arrows walk the list, and closing hands focus back to the trigger — the
- * part that was missing, so Escape used to drop the user on <body>.
+ * item, arrows walk the list, and closing hands focus back to the trigger rather
+ * than dropping it on <body>.
  */
 export function useMenu(open: boolean, close: () => void) {
   const trigger = useRef<HTMLButtonElement>(null);

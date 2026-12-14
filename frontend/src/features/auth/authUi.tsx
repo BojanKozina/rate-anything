@@ -20,7 +20,7 @@ export const FIELD =
 export const border = (bad: boolean) => (bad ? 'border-coral-soft' : 'border-line');
 
 export const BTN =
-  'mt-1.5 h-12 cursor-pointer rounded-card bg-coral text-body font-bold text-ink-inverse ' +
+  'mt-1.5 h-11 cursor-pointer rounded-control bg-coral text-body font-bold text-ink-inverse ' +
   'transition-colors duration-150 hover:bg-coral-hover active:bg-coral disabled:cursor-default';
 export const LINK = 'cursor-pointer text-coral hover:text-coral-hover hover:underline';
 export const BACK =
