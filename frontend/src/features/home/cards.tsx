@@ -2,7 +2,6 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { CATEGORIES } from './homeData';
 import type { CategoryKey } from './homeData';
-import { Heart } from '@/components/icons';
 import { MENU } from '@/components/controls';
 import { StarPicker, Stars } from '@/components/stars';
 import { closeOnFocusOut, useMenu } from '@/components/overlay';
@@ -29,13 +28,11 @@ const stamp = (iso: string) =>
 /** The card's own rating control. Not started cannot be rated — the same rule the
  *  details page enforces, since a rating implies you have started the thing. */
 function CardRating({ item, fail }: { item: LibraryItem; fail: (msg: string) => void }) {
-
   if (item.status === STATUS.notStarted) return <Stars n={item.rating} none="Not rated" />;
 
   async function rate(n: number) {
     try {
-      // clicking the star you are on clears the rating; movies and books have no
-      // details page to do it from
+      // clicking the star you are on clears the rating
       await setShelfState(libraryOwner(), item.mediaId, { rating: n === item.rating ? null : n });
       fail('');
     } catch {
@@ -69,21 +66,12 @@ export function ShelfCard({ item, fill, lead }: { item: LibraryItem; fill?: bool
   const [err, setErr] = useState('');
   const { trigger, menu, onKeyDown } = useMenu(open, () => setOpen(false));
 
-  const { status, favourited: fav } = item;
+  const { status } = item;
   const label = statusLabel(status, item.type);
   const when =
     status === STATUS.finished && item.finishedAt
       ? `Finished ${finishedLabel(item.finishedAt, item.finishedPrecision)}`
       : `Added ${stamp(item.addedAt)}`;
-
-  async function toggleFav() {
-    try {
-      await setShelfState(libraryOwner(), item.mediaId, { favourited: !fav });
-      setErr('');
-    } catch {
-      setErr('Could not save that');
-    }
-  }
 
   async function pick(s: Status, finished?: Finish) {
     setOpen(false);
@@ -99,26 +87,15 @@ export function ShelfCard({ item, fill, lead }: { item: LibraryItem; fill?: bool
     <article
       /* isolate keeps the chip's z inside this box, so a card can never paint over
          the sticky filter bar; the open card still rises above its siblings. */
-      className={`${fill ? 'w-full' : 'w-49 shrink-0'} relative isolate rounded-card bg-raised shadow-card transition-transform duration-200 ${
-        open ? 'z-30' : ''
-      } motion-safe:hover:-translate-y-1`}
+      // no box: the cover is the object and the text sits on the page under it,
+      // as on a shelf. Only the cover lifts on hover.
+      className={`${fill ? 'w-full' : 'w-49 shrink-0'} group relative isolate ${open ? 'z-30' : ''}`}
     >
-      <div className="relative overflow-hidden rounded-t-card">
+      <div className="relative overflow-hidden rounded-card shadow-card ring-1 ring-white/8 transition-transform duration-200 motion-safe:group-hover:-translate-y-1">
         <Cover src={item.cover} alt={item.title} />
-        <button
-          type="button"
-          aria-pressed={fav}
-          aria-label={`${fav ? 'Remove' : 'Add'} ${item.title} ${fav ? 'from' : 'to'} favourites`}
-          onClick={toggleFav}
-          className={`absolute right-2 top-2 z-20 flex h-[30px] w-[30px] cursor-pointer items-center justify-center rounded-control border bg-scrim/80 backdrop-blur-[6px] transition-colors hover:border-coral hover:bg-scrim/92 hover:text-coral ${
-            fav ? 'border-coral/60 text-coral' : 'border-white/14 text-white/85'
-          }`}
-        >
-          <Heart size={15} on={fav} />
-        </button>
       </div>
 
-      <div className="px-3 pb-3 pt-2.5">
+      <div className="pt-3">
         {/* year disambiguates a remaster from its original, and it was already fetched */}
         <h3 id={`card-${item.mediaId}`} className="truncate text-body font-bold" title={item.title}>
           {item.title}
@@ -183,7 +160,7 @@ export function ShelfCard({ item, fill, lead }: { item: LibraryItem; fill?: bool
       {/* Sits over the footer row rather than below it, so the card never changes
           height. Only a failure shows: a success is visible in the chip itself. */}
       {err && (
-        <div className="absolute inset-x-3 bottom-3 z-40 flex h-5 items-center rounded-control bg-raised">
+        <div className="absolute inset-x-0 bottom-0 z-40 flex h-5 items-center rounded-control bg-ground">
           <span role="status" className="truncate text-micro text-coral-soft">{err}</span>
         </div>
       )}

@@ -6,14 +6,13 @@
  * the grid — which widgets are missing, and that a press on a card may become a drag —
  * and says both through props.
  */
+import { HugeiconsIcon } from '@hugeicons/react';
+import { PlusSignIcon } from '@hugeicons/core-free-icons';
 import { useDialog } from '@/components/overlay';
 import { Close } from '@/components/icons';
-import { Body, IGNORE } from './body';
-import { AGE_DEFAULT, DEF_SIZE, DESC, NAMES, sizeOptions } from './layout';
+import { DEF_SIZE, DESC, NAMES, sizeOptions } from './layout';
 import type { Kind } from './layout';
-import type { WidgetBody } from './widgets';
-
-type Ctx = React.ComponentProps<typeof WidgetBody>['ctx'];
+import { Preview } from './previews';
 
 // =========================================================== the add button + peek
 
@@ -49,21 +48,20 @@ export function AddButton({
       >
         <span className="flex items-baseline gap-2.5">
           <span className="text-lead font-extrabold">Add more widgets</span>
-          <span className="text-[12px] text-white/55">{missing.length} not on your home</span>
           <span className="flex-1" />
-          <span className="whitespace-nowrap text-[12px] font-bold text-coral-soft">Browse all ↑</span>
+          <span className="whitespace-nowrap text-meta font-bold text-coral-soft">Browse all ↑</span>
         </span>
         <span className="flex flex-wrap gap-1.5">
           {missing.slice(0, 4).map(k => (
             <span
               key={k}
-              className="flex h-6.5 items-center whitespace-nowrap rounded-control border border-white/10 bg-white/7 px-2.5 text-[12px] font-bold"
+              className="flex h-6.5 items-center whitespace-nowrap rounded-control border border-white/10 bg-white/7 px-2.5 text-meta font-bold"
             >
               {NAMES[k]}
             </span>
           ))}
           {missing.length > 4 && (
-            <span className="flex h-6.5 items-center rounded-control border border-white/10 bg-white/7 px-2.5 text-[12px] font-bold">
+            <span className="flex h-6.5 items-center rounded-control border border-white/10 bg-white/7 px-2.5 text-meta font-bold">
               +{missing.length - 4} more
             </span>
           )}
@@ -76,15 +74,14 @@ export function AddButton({
         aria-expanded={peek}
         aria-label={peek ? 'Hide widget list' : 'Add widgets'}
         title="Add widgets"
-        className="pointer-events-auto absolute left-[calc(50%-30px)] flex h-15 w-15 cursor-pointer items-center justify-center rounded-full bg-coral text-ink-inverse shadow-[0_14px_34px_rgba(255,113,113,.35)] transition-[bottom,transform] duration-[320ms] ease-[cubic-bezier(.2,.8,.2,1)]"
+        // the same button as the dock's add-media plus: same size, squircle, glow and
+        // inset highlight, so the two plus buttons on the page are plainly one thing
+        className="pointer-events-auto absolute left-[calc(50%-22px)] flex h-11 w-11 cursor-pointer items-center justify-center rounded-panel bg-coral text-ink-inverse shadow-[0_8px_20px_rgba(255,113,113,.4),inset_0_1px_0_rgba(255,255,255,.35)] transition-[bottom,transform,background-color] duration-[320ms] ease-[cubic-bezier(.2,.8,.2,1)] hover:bg-coral-hover"
         /* Clear of the panel, not sunk into it: the panel is 150px tall, so the plus
            has to start above that or the two overlap. */
         style={{ bottom: peek ? 164 : 28, transform: `rotate(${peek ? 45 : 0}deg)` }}
       >
-        {/* an SVG, not a "+" glyph: text plus signs do not sit on the optical centre */}
-        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" aria-hidden>
-          <path d="M12 5v14M5 12h14" />
-        </svg>
+        <HugeiconsIcon icon={PlusSignIcon} size={24} strokeWidth={2.6} />
       </button>
     </div>
   );
@@ -109,8 +106,7 @@ export function AddSheet({
   onAdd,
   onLift,
   dragging,
-  onClose,
-  ctx
+  onClose
 }: {
   open: boolean;
   missing: Kind[];
@@ -120,7 +116,6 @@ export function AddSheet({
   onLift: (kind: Kind, size: [number, number], e: React.PointerEvent, box: DOMRect) => void;
   dragging: Kind | null;
   onClose: () => void;
-  ctx: Ctx;
 }) {
   const panel = useDialog(open, onClose);
   // out of the way while a card is being dragged out of it, but still open: a cancel
@@ -143,7 +138,6 @@ export function AddSheet({
         <span aria-hidden className="h-1.25 w-11 self-center rounded-full bg-white/20" />
         <div className="flex items-center gap-3.5">
           <span className="text-title font-extrabold">Add widgets</span>
-          <span className="text-meta text-white/55">{missing.length} not on your home</span>
           <span className="flex-1" />
           {!!missing.length && (
             <span className="flex items-center gap-2 text-meta text-white/60">
@@ -189,35 +183,19 @@ export function AddSheet({
                   style={{ opacity: dragging === kind ? 0.3 : 1 }}
                   className="flex w-75 shrink-0 cursor-grab touch-none select-none flex-col gap-2.5 rounded-panel outline-offset-4 transition-transform duration-[220ms] hover:-translate-y-[5px] focus-visible:-translate-y-[5px]"
                 >
-                  {/* the real widget at half scale, so the card cannot drift from it */}
+                  {/* a drawing of the widget, not your data: the same picture for everyone */}
                   <div
                     data-preview
                     className="relative h-44 shrink-0 overflow-hidden rounded-panel shadow-[0_14px_30px_rgba(0,0,0,.35)] ring-1 ring-white/8"
                   >
-                    <div
-                      aria-hidden
-                      className="pointer-events-none absolute left-0 top-0 h-88 w-150 origin-top-left scale-50"
-                    >
-                      <Body
-                        kind={kind}
-                        ctx={ctx}
-                        media="all"
-                        age={AGE_DEFAULT}
-                        w={8}
-                        h={2}
-                        onMedia={IGNORE}
-                        onAge={IGNORE}
-                      />
+                    <div aria-hidden className="pointer-events-none absolute inset-0">
+                      <Preview kind={kind} />
                     </div>
-                    <span className="absolute bottom-2 right-2 flex h-6 items-center gap-1.5 rounded-control border border-white/14 bg-[rgba(10,8,10,.78)] px-2 text-micro font-bold">
-                      <GripIcon />
-                      Drag
-                    </span>
                   </div>
 
                   <div className="flex items-baseline gap-2">
                     <span className="min-w-0 flex-1 truncate text-body font-extrabold">{NAMES[kind]}</span>
-                    <span className="shrink-0 text-[12px] font-semibold tabular-nums text-white/50">
+                    <span className="shrink-0 text-meta font-semibold tabular-nums text-white/50">
                       {pw}×{ph}
                     </span>
                   </div>
@@ -236,7 +214,7 @@ export function AddSheet({
                           onPointerDown={e => e.stopPropagation()}
                           onClick={() => onPick(kind, [sw, sh])}
                           className={`h-7 flex-1 cursor-pointer rounded-control text-micro font-extrabold tabular-nums ${
-                            on ? 'bg-white text-[#111]' : 'bg-white/8 hover:bg-white/14'
+                            on ? 'bg-white text-ink-inverse' : 'bg-white/8 hover:bg-white/14'
                           }`}
                         >
                           {sw}×{sh}
@@ -245,7 +223,7 @@ export function AddSheet({
                     })}
                   </div>
 
-                  <span className="text-pretty text-[12px] leading-snug text-white/70">{DESC[kind]}</span>
+                  <span className="text-pretty text-meta leading-snug text-white/70">{DESC[kind]}</span>
                 </div>
               );
             })}

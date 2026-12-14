@@ -28,9 +28,14 @@ describe('statusLabel', () => {
     expect(statusLabel(STATUS.finished, 'book')).toBe('Read');
   });
 
+  it('names Not started per type', () => {
+    expect(statusLabel(STATUS.notStarted, 'game')).toBe('Want to play');
+    expect(statusLabel(STATUS.notStarted, 'movie')).toBe('Want to watch');
+    expect(statusLabel(STATUS.notStarted, 'book')).toBe('Want to read');
+  });
+
   it('shares the rest, because "Shelved" reads the same for all three', () => {
     for (const t of TYPES) {
-      expect(statusLabel(STATUS.notStarted, t)).toBe('Not started');
       expect(statusLabel(STATUS.shelved, t)).toBe('Shelved');
       expect(statusLabel(STATUS.gaveUp, t)).toBe('Gave up');
     }

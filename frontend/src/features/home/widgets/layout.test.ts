@@ -3,12 +3,15 @@ import {
   COLS,
   DEF_SIZE,
   KINDS,
+  LAYOUTS,
   LIM,
   NAMES,
   bottom,
   colWidth,
   compactUp,
   defaultLayout,
+  presetLayout,
+  samePlaces,
   dropCell,
   firstFree,
   ghostSize,
@@ -399,5 +402,77 @@ describe('drag-to-place geometry', () => {
     expect(overGrid(1390, 500, box)).toBe(false);
     // below the grid is not the grid: that is where the cancel strip lives
     expect(overGrid(700, 950, box)).toBe(false);
+  });
+});
+
+describe('layout presets', () => {
+  it('offers every preset the design names', () => {
+    expect(LAYOUTS.map(([name]) => name)).toEqual([
+      'Balanced',
+      'Catch up',
+      'Stats',
+      'Social',
+      'Minimal'
+    ]);
+  });
+
+  // The guard that matters: `resolve` and `validate` throw away a layout they do not
+  // like, so a typo here would apply on screen and be gone after a reload.
+  it.each(LAYOUTS)('%s is a layout the grid will keep', (_name, _desc, rows) => {
+    const list = presetLayout(rows);
+
+    for (const w of list) {
+      expect(fits(w.kind, w.w, w.h), `${w.kind} ${w.w}x${w.h}`).toBe(true);
+      expect(w.x, `${w.kind} x`).toBeGreaterThanOrEqual(0);
+      expect(w.y, `${w.kind} y`).toBeGreaterThanOrEqual(0);
+      expect(w.x + w.w, `${w.kind} right edge`).toBeLessThanOrEqual(COLS);
+    }
+
+    // one tile per kind, or the grid has two things with the same key
+    expect(new Set(list.map(w => w.kind)).size).toBe(list.length);
+
+    for (const a of list) {
+      for (const b of list) {
+        if (a !== b) expect(overlaps(a, b), `${a.kind} over ${b.kind}`).toBe(false);
+      }
+    }
+  });
+
+  it('puts every widget the app offers in at least one preset', () => {
+    // a preset row is the only place most people will meet a widget: one that is in
+    // none of them is reachable from the add sheet alone
+    const placed = new Set(LAYOUTS.flatMap(([, , rows]) => rows.map(([kind]) => kind)));
+    expect([...KINDS].filter(k => !placed.has(k))).toEqual([]);
+  });
+
+  it('starts every preset tile on All media', () => {
+    for (const [, , rows] of LAYOUTS) {
+      expect(presetLayout(rows).every(w => w.media === 'all')).toBe(true);
+    }
+  });
+
+  it('has Balanced be the default home, so the two cannot drift apart', () => {
+    const balanced = LAYOUTS.find(([n]) => n === 'Balanced')!;
+    expect(samePlaces(presetLayout(balanced[2]), defaultLayout())).toBe(true);
+  });
+});
+
+describe('samePlaces', () => {
+  const a = defaultLayout();
+
+  it('does not care what order the tiles come in', () => {
+    // the grid reorders its items as they are dragged, which must not read as a change
+    expect(samePlaces(a, [...a].reverse())).toBe(true);
+  });
+
+  it('does not care what each tile counts', () => {
+    const filtered = a.map(w => ({ ...w, media: 'book' as const }));
+    expect(samePlaces(a, filtered)).toBe(true);
+  });
+
+  it('notices a tile that moved, resized, or went missing', () => {
+    expect(samePlaces(a, a.map((w, i) => (i ? w : { ...w, x: w.x + 1 })))).toBe(false);
+    expect(samePlaces(a, a.map((w, i) => (i ? w : { ...w, w: w.w - 1 })))).toBe(false);
+    expect(samePlaces(a, a.slice(1))).toBe(false);
   });
 });

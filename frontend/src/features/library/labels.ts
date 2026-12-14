@@ -45,8 +45,9 @@ export const STATUS_META: Record<Status, {
  *  abandoned. `not_started` is pickable so a start can be taken back. */
 export const STATUS_ORDER: Status[] = [STATUS.notStarted, STATUS.inProgress, STATUS.finished, STATUS.shelved, STATUS.gaveUp];
 
-/** Only these two read differently per media type; the rest are shared. */
+/** Only these three read differently per media type; the rest are shared. */
 const TYPED_LABEL: Partial<Record<Status, Record<MediaType, string>>> = {
+  not_started: { game: 'Want to play', movie: 'Want to watch', book: 'Want to read' },
   in_progress: { game: 'Playing', movie: 'Watching', book: 'Reading' },
   finished: { game: 'Finished', movie: 'Watched', book: 'Read' }
 };

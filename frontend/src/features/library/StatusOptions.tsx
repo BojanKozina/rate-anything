@@ -112,8 +112,8 @@ const PILL =
   'not-disabled:cursor-pointer disabled:cursor-default';
 
 /**
- * The second panel: finished is not one fact but two, and the date is the one the app
- * used to guess. Three quick answers cover almost every case in a single click; the
+ * The second panel: finished is not one fact but two, and the date is the one worth
+ * asking rather than guessing. Three quick answers cover almost every case in a single click; the
  * tabs underneath are for the rest, and each one is only ever as precise as the person
  * actually is — a month or a year is a real answer here, not a half-filled day.
  *
@@ -163,7 +163,7 @@ function FinishPanel({
 
       <div className="flex items-center gap-2.5">
         <span className="h-px flex-1 bg-white/8" />
-        <span className="text-micro font-bold tracking-[.1em] text-ink-faint">OR PICK</span>
+        <span className="text-micro font-bold text-ink-faint">or pick</span>
         <span className="h-px flex-1 bg-white/8" />
       </div>
 
@@ -242,7 +242,7 @@ function QuickPicks({
           type="button"
           aria-pressed={on}
           onClick={go}
-          className={`h-7.5 cursor-pointer rounded-full border px-3 text-micro font-bold ${
+          className={`h-7.5 cursor-pointer rounded-control border px-3 text-micro font-bold ${
             on ? '' : 'border-white/16 hover:border-status-finished'
           }`}
           style={on ? { background: PICKED, borderColor: PICKED, color: ON_PICKED } : undefined}

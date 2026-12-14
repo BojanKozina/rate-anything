@@ -29,9 +29,11 @@ export type ShelfPatch = {
   rating?: number | null;
   favourited?: boolean;
   cover_asset_id?: number | null;
-  /** Only read when `status` is finished. Left out, the date is stamped as now,
-   *  which is what every caller did before the panel existed. */
+  /** Only read when `status` is finished. Left out, the date is stamped as now. */
   finished?: Finish;
+  /** When a rating being put back was first given. Undo uses it: restoring last
+   *  March's ★4 must not make it today's rating. Left out, a rating is stamped now. */
+  ratedAt?: string | null;
 };
 
 /**
@@ -41,12 +43,8 @@ export type ShelfPatch = {
  * ships next year is not a mistake the app should let someone make, and a rating on it
  * is noise in everyone else's average.
  *
- * Only a date still ahead holds something back. A missing date used to count as
- * unreleased too, which reads well for an announced game but blocked about one search
- * result in fifteen across all three providers — and most of those were old films and
- * foreign editions whose provider simply never recorded a day, not anything upcoming.
- * Letting an announced game be shelved early is the smaller mistake, and the only one
- * the owner can undo.
+ * Only a date still ahead holds something back. A missing date does not: it is far
+ * more often an old film or edition with no recorded day than anything upcoming.
  */
 export function releaseState(releaseDate: string | null, now = new Date()) {
   if (releaseDate && new Date(releaseDate) > now) return { released: false, label: 'Upcoming' };
@@ -118,9 +116,12 @@ export function shelfWrite(
   // "Recently rated" means the order the stars went on, which nothing else records:
   // created_at is when it was shelved and finished_at is when it ended.
   const rated = (r: number | null | undefined) =>
-    r === undefined ? {} : { rated_at: r ? now : null };
+    r === undefined ? {} : { rated_at: r ? (ratedAt ?? now) : null };
 
-  const { finished, ...rest } = patch;
+  const { finished, ratedAt, ...raw } = patch;
+  // 0 is how the app says unrated, and a stored 0 is a real score to every query
+  // that asks `rating is not null`. It is written as nothing.
+  const rest = raw.rating === 0 ? { ...raw, rating: null } : raw;
   if (rest.status === undefined) return { ...rest, ...rated(rest.rating) };
 
   const keep = was?.status === STATUS.finished ? was.finishedAt : null;

@@ -8,7 +8,8 @@
  */
 
 export const KINDS = [
-  'continue', 'year', 'friends', 'taste', 'ratings', 'streak', 'favs', 'otd', 'nudge', 'spin'
+  'continue', 'year', 'friends', 'taste', 'ratings', 'streak', 'favs', 'otd', 'nudge', 'spin',
+  'hot', 'because', 'twin', 'qrate'
 ] as const;
 export type Kind = (typeof KINDS)[number];
 
@@ -50,7 +51,11 @@ export const NAMES: Record<Kind, string> = {
   favs: 'Favourites',
   otd: 'On this day',
   nudge: 'Backlog check',
-  spin: 'Can’t pick?'
+  spin: 'Can’t pick?',
+  hot: 'Hot takes',
+  because: 'Because you liked…',
+  twin: 'Taste twin',
+  qrate: 'Quick rate'
 };
 
 export const DESC: Record<Kind, string> = {
@@ -63,7 +68,11 @@ export const DESC: Record<Kind, string> = {
   favs: 'Everything you’ve hearted.',
   otd: 'Something you finished a year ago today.',
   nudge: 'Old shelved things, one at a time. Keep or drop.',
-  spin: 'Picks something random from your backlog.'
+  spin: 'Picks something random from your backlog.',
+  hot: 'Where your rating differs most from everyone else’s.',
+  because: 'Games, movies and books picked from what you rated highest.',
+  twin: 'The friend whose ratings match yours best, and one thing they loved.',
+  qrate: 'Things you finished but never rated. Tap the stars.'
 };
 
 /** [minW, maxW, minH, maxH] in grid cells. */
@@ -77,13 +86,18 @@ export const LIM: Record<Kind, [number, number, number, number]> = {
   favs: [4, 12, 1, 2],
   otd: [3, 6, 1, 2],
   nudge: [3, 8, 1, 1],
-  spin: [3, 6, 1, 2]
+  spin: [3, 6, 1, 2],
+  hot: [4, 8, 1, 2],
+  because: [6, 12, 1, 2],
+  twin: [4, 8, 1, 2],
+  qrate: [3, 6, 1, 2]
 };
 
 /** The size a widget arrives at from the add sheet. */
 export const DEF_SIZE: Record<Kind, [number, number]> = {
   continue: [8, 2], year: [4, 2], friends: [4, 2], taste: [8, 1], ratings: [4, 1],
-  streak: [8, 1], favs: [8, 1], otd: [4, 1], nudge: [4, 1], spin: [4, 1]
+  streak: [8, 1], favs: [8, 1], otd: [4, 1], nudge: [4, 1], spin: [4, 1],
+  hot: [4, 1], because: [8, 1], twin: [4, 1], qrate: [4, 1]
 };
 
 /** Named sizes, shown on the resize label and the add sheet's size buttons. */
@@ -124,6 +138,72 @@ const DEFAULT: [Kind, number, number, number, number][] = [
 
 export const defaultLayout = (): Widget[] =>
   DEFAULT.map(([kind, x, y, w, h]) => ({ kind, x, y, w, h, media: 'all' as Media }));
+
+/** A layout as the preset table writes it, before it becomes widgets. */
+export type Rows = [Kind, number, number, number, number][];
+
+/**
+ * The arrangements edit mode offers to start from.
+ *
+ * Every one is checked against `fits` and for overlaps by the tests, because a typo
+ * here is a layout `resolve` would throw away on the next load — the user would pick
+ * a preset, watch it apply, and find the default home waiting for them after a reload.
+ */
+export const LAYOUTS: [string, string, Rows][] = [
+  ['Balanced', 'Your progress, your stats and your friends, in equal parts.', DEFAULT],
+  ['Catch up', 'Leads with what you’re playing, watching and reading, then your backlog.', [
+    ['continue', 0, 0, 12, 2],
+    ['nudge', 0, 2, 4, 1],
+    ['spin', 4, 2, 4, 1],
+    ['otd', 8, 2, 4, 1],
+    // finished but unrated is the other thing waiting on you, and what to start next
+    ['qrate', 0, 3, 4, 1],
+    ['because', 4, 3, 8, 1],
+    ['favs', 0, 4, 12, 1]
+  ]],
+  ['Stats', 'Your year in numbers: the activity grid, totals and how you rate.', [
+    ['streak', 0, 0, 12, 2],
+    ['year', 0, 2, 4, 2],
+    ['ratings', 4, 2, 4, 1],
+    ['otd', 8, 2, 4, 1],
+    ['taste', 4, 3, 8, 1],
+    // both are about the ratings themselves: where yours sit, and which are missing
+    ['hot', 0, 4, 8, 1],
+    ['qrate', 8, 4, 4, 1]
+  ]],
+  ['Social', 'Leads with what friends just finished, then your taste twin and the hot takes.', [
+    ['friends', 0, 0, 4, 3],
+    ['continue', 4, 0, 8, 2],
+    ['favs', 4, 2, 8, 1],
+    // the two that are about people you have never met
+    ['twin', 0, 3, 4, 1],
+    ['hot', 4, 3, 8, 1],
+    ['otd', 0, 4, 4, 1],
+    ['nudge', 4, 4, 4, 1],
+    ['spin', 8, 4, 4, 1]
+  ]],
+  ['Minimal', 'Just what you’re on and your activity grid, nothing else.', [
+    ['continue', 0, 0, 12, 2],
+    ['streak', 0, 2, 12, 1]
+  ]]
+];
+
+/** A preset as a layout. Presets never carry a filter: every tile starts on All media. */
+export const presetLayout = (rows: Rows): Widget[] =>
+  rows.map(([kind, x, y, w, h]) => ({ kind, x, y, w, h, media: 'all' as Media }));
+
+const places = (l: readonly Widget[]) =>
+  l.map(w => `${w.kind},${w.x},${w.y},${w.w},${w.h}`).sort().join('|');
+
+/**
+ * Whether two layouts put the same widgets in the same places.
+ *
+ * Order-blind and filter-blind, which is what decides if a preset is the active one:
+ * the grid reorders its items as they are dragged, and a preset says nothing about
+ * what each tile counts, so neither can be allowed to make a match look like a miss.
+ */
+export const samePlaces = (a: readonly Widget[], b: readonly Widget[]) =>
+  a.length === b.length && places(a) === places(b);
 
 type Box = { x: number; y: number; w: number; h: number };
 

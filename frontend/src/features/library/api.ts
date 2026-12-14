@@ -70,7 +70,6 @@ export type SearchHit = {
   seriesCount?: number | null;
 };
 
-/** Everything on the signed-in user's shelves, newest first. */
 /** Last fetch, so a remount paints shelves immediately instead of the empty state.
  *  Writes keep it honest, which is why it lives here and not in HomePage. */
 let cache: LibraryItem[] = [];
@@ -96,19 +95,35 @@ export const libraryOwner = () => owner;
 export const clearLibraryCache = () => {
   cache = [];
   owner = '';
+  fetchedAt = 0;
 };
 
-export async function fetchLibrary(userId: string): Promise<LibraryItem[]> {
-  owner = userId;
-  const startedAt = version;
+/**
+ * How long a cached answer is treated as current, here and in the widgets.
+ *
+ * Every write moves the cache itself, so inside the window the cache is as right
+ * as a refetch would be — all a refetch adds is a change made on another device.
+ * Long enough that walking to a details page and back costs nothing, short enough
+ * that the other device turns up without a reload.
+ */
+export const FRESH_MS = 60_000;
+let fetchedAt = 0;
+
+/**
+ * The same rows for anybody, without touching the cache.
+ *
+ * A profile page reads someone else's shelves, and RLS decides whether it gets
+ * them. It must not land in `cache`, which belongs to the signed-in user: the
+ * home renders straight out of it.
+ */
+export async function loadLibrary(userId: string): Promise<LibraryItem[]> {
   const { data: links, error } = await supabase
     .from('user_media')
     .select('media_id, status, rating, favourited, created_at, finished_at, finished_precision, rated_at, cover_asset_id')
     .eq('user_id', userId)
     .order('created_at', { ascending: false });
   if (error) throw error;
-  if (version !== startedAt) return cache; // a card wrote while this was in flight
-  if (!links?.length) return (cache = []);
+  if (!links?.length) return [];
 
   const ids = links.map(l => l.media_id);
   // separate queries rather than a PostgREST embed, which needs the FK declared
@@ -156,8 +171,7 @@ export async function fetchLibrary(userId: string): Promise<LibraryItem[]> {
   const defaultCover = new Map<number, string>();
   for (const c of covers ?? []) if (!defaultCover.has(c.media_id)) defaultCover.set(c.media_id, c.path);
 
-  if (version !== startedAt) return cache;
-  return (cache = links.flatMap(l => {
+  return links.flatMap(l => {
     const m = byId.get(l.media_id);
     if (!m) return [];
     return [{
@@ -177,8 +191,33 @@ export async function fetchLibrary(userId: string): Promise<LibraryItem[]> {
       rating: Number(l.rating ?? 0),
       search: searchKey(m.name, (m as { series_name?: string | null }).series_name, ...(makers.get(m.id) ?? []))
     }];
-  }));
+  });
 }
+
+/** Everything on the signed-in user's shelves, newest first, and cached as theirs. */
+export async function fetchLibrary(userId: string): Promise<LibraryItem[]> {
+  // the same array, not a copy, so every widget memo keyed on it stays put
+  if (owner === userId && cache.length && Date.now() - fetchedAt < FRESH_MS) return cache;
+  // The home page and the dock's badge both ask on first paint (twice each under
+  // StrictMode): one request in flight answers all of them.
+  if (inFlight?.who === userId) return inFlight.rows;
+  owner = userId;
+  const startedAt = version;
+  const rows = loadLibrary(userId).then(r => {
+    // A card wrote while this was in flight: the reply carries the row as it was and
+    // would undo the change. With nothing cached yet there is no change to protect.
+    if (version !== startedAt && cache.length) return cache;
+    fetchedAt = Date.now();
+    return (cache = r);
+  });
+  inFlight = { who: userId, rows };
+  try {
+    return await rows;
+  } finally {
+    if (inFlight?.rows === rows) inFlight = null;
+  }
+}
+let inFlight: { who: string; rows: Promise<LibraryItem[]> } | null = null;
 
 /**
  * Keyed on the query, not the catalog: the same search always yields the same
@@ -238,11 +277,6 @@ export async function enrichHit(type: MediaType, hit: SearchHit): Promise<Search
   return data.result as SearchHit;
 }
 
-/**
- * Adds a catalog item to the user's shelves. The media row is shared between
- * users and deduped on (external_source, external_id), so it is upserted rather
- * than inserted — a second user adding the same game reuses the first row.
- */
 /**
  * Finds the catalog row for a search hit, inserting it only if nobody has added this
  * game before.
@@ -316,8 +350,7 @@ export async function saveCatalogItem(
 ) {
   const mediaId = await catalogRow(type, source, hit);
 
-  // Covers are load-bearing now that media.cover_url is gone, so they are allowed to
-  // throw. Both only need mediaId, so they run together rather than one after the other.
+  // covers are load-bearing, so unlike the rest they are allowed to throw
   const covers = hit.covers ?? (hit.cover ? [hit.cover] : []);
   const [{ error: coverError }] = await Promise.all([
     covers.length
@@ -328,17 +361,14 @@ export async function saveCatalogItem(
           { onConflict: 'media_id,asset_type,path', ignoreDuplicates: true }
         )
       : Promise.resolve({ error: null }),
-    // Awaited: two requests, and the details page this is about to open reads the
-    // strip straight away. Leaving it to the background meant the row was never there
-    // on the first view and only appeared on a reload.
+    // awaited: the details page this is about to open reads the strip straight away
     saveSeries(hit.seriesId ?? null, hit.seriesCount ?? null).catch(e =>
       console.error('[RateAnything] series strip failed for', hit.title, e)
     ),
     saveCatalogDetail(mediaId, type, hit).then(
       () => detailFailed.delete(mediaId),
       e => {
-        // loud on purpose: this failing silently once already hid an un-redeployed
-        // function for a whole session
+        // loud on purpose: a silent failure here looks like an empty details page
         console.error('[RateAnything] catalog detail failed for', hit.title, e);
         detailFailed.set(mediaId, errText(e, 'Some details could not be saved.'));
       }
@@ -489,11 +519,17 @@ export async function shelveMedia(userId: string, mediaId: number, status: Statu
     .from('user_media')
     .upsert({ user_id: userId, media_id: mediaId, status }, { onConflict: 'user_id,media_id' });
   if (error) throw error;
+  refreshAfterNewRow(userId);
+}
+
+/** A row the cache never held: refetch, so the shelves show it without a reload. */
+function refreshAfterNewRow(userId: string) {
+  fetchedAt = 0;
+  if (owner === userId) void fetchLibrary(userId).then(published, () => {});
 }
 
 /** Fans one search hit out across categories, themes, people and media_assets. */
 async function saveCatalogDetail(mediaId: number, type: MediaType, hit: SearchHit) {
-  // an older deployed function returns none of these fields, so default every one
   const assets = [
     ...(hit.screenshots ?? []).map((path, i) => ({ media_id: mediaId, asset_type: 'screenshot', path, position: i })),
     ...(hit.videos ?? []).map((v, i) => ({
@@ -568,7 +604,7 @@ async function saveCatalogDetail(mediaId: number, type: MediaType, hit: SearchHi
         )
       : null,
     // position carries the billing order, which is the only order a cast list has
-    parts.size || cast.length
+    cast.length
       ? supabase.from('media_credits').upsert(
           cast
             .filter((c, i) => personId.has(c.name) && cast.findIndex(o => o.name === c.name) === i)
@@ -718,13 +754,10 @@ export async function fetchGameDetail(mediaId: number, userId: string, reviewLim
         .eq('user_id', userId)
         .maybeSingle()
     ]);
-  // these two used to be dropped on the floor, so an RLS refusal read as "no rating,
-  // no shelf state" instead of an error
+  // an RLS refusal must read as an error, not as "no rating, no shelf state"
   if (error ?? reviewErr ?? mineErr) throw error ?? reviewErr ?? mineErr;
 
-  // Both of these need something from the batch above — the series id off the row,
-  // the author ids off the reviews — so they cannot join it. They can at least go
-  // together: run in sequence they were two round trips on a blank page.
+  // both need something from the batch above, so they cannot join it
   const authors = [...new Set((reviews ?? []).map((r: Row) => r.user_id as string))];
   const [{ data: sib, error: sibErr }, { data: who, error: whoErr }] = await Promise.all([
     (m as Row).series_id
@@ -754,12 +787,10 @@ export async function fetchGameDetail(mediaId: number, userId: string, reviewLim
     .filter(b => isPrimary(b.position));
 
   const names = new Map<string, { username: string; avatar: string | null }>();
-  {
-    // cosmetic, so a failure degrades the card rather than killing the page
-    if (whoErr) console.error('profile_names lookup failed', whoErr);
-    for (const p of (who ?? []) as Row[]) {
-      names.set(p.id, { username: p.username, avatar: p.profile_image_url ?? null });
-    }
+  // cosmetic, so a failure degrades the card rather than killing the page
+  if (whoErr) console.error('profile_names lookup failed', whoErr);
+  for (const p of (who ?? []) as Row[]) {
+    names.set(p.id, { username: p.username, avatar: p.profile_image_url ?? null });
   }
 
   type Row = Record<string, any>;
@@ -777,7 +808,7 @@ export async function fetchGameDetail(mediaId: number, userId: string, reviewLim
     externalRatingCount: (m as Row).external_rating_count,
     externalSource: (m as Row).external_source,
     externalId: (m as Row).external_id ?? null,
-    series: series,
+    series,
     seriesName: (m as Row).series_name ?? null,
     seriesPosition: (m as Row).series_position ?? null,
     seriesCount: (m as Row).series_count ?? null,
@@ -890,6 +921,7 @@ export async function setShelfState(
     }
     throw error;
   }
+  if (!cached) refreshAfterNewRow(userId);
 }
 
 async function shelfRow(userId: string, mediaId: number) {

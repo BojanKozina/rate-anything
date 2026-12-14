@@ -9,10 +9,19 @@
  * ten requests per drag.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Star } from '@/components/icons';
+import { ChevronLeft, ChevronRight, Check, Star } from '@/components/icons';
+import { StarPicker } from '@/components/stars';
+import { FinishRate } from './rating';
+import { errText, libraryOwner } from '@/features/library/api';
+import { UNDO } from '@/components/controls';
 import { STATUS, noon, ymd } from '@/features/library/shelf';
 import type { Status } from '@/features/library/shelf';
 import { statusLabel } from '@/features/library/labels';
+import { DayBloom } from './bloom';
+import type { Origin } from './bloom';
+import type { DayEvent } from './stats';
+import { Because, HotTakes, SINGULAR, TasteTwin } from './community';
+import { cachedRemote, fetchSkipped, skippedKey } from './data';
 import type { FriendEvent } from './data';
 import { AGES, AGE_LABEL } from './layout';
 import type { Age, Kind, Media } from './layout';
@@ -20,21 +29,26 @@ import {
   Blank,
   Cover,
   Count,
+  EmptyState,
+  GHOST,
   Head,
   MEDIA_META,
   MediaFilter,
   Pad,
   Picker,
+  SOLID,
   TYPE_LABEL,
   Title,
   useOpenItem
 } from './shell';
 import {
-  WEEKS,
   ago,
   backlog,
   byMedia,
   finishedYears,
+  activeSince,
+  dayEvents,
+  undatedEvents,
   heatmap,
   inProgress,
   onThisDay,
@@ -44,7 +58,7 @@ import {
   topThemes,
   yearStats
 } from './stats';
-import type { Logged } from './stats';
+import type { Day, Logged } from './stats';
 
 export type WidgetCtx = {
   items: Logged[];
@@ -54,8 +68,16 @@ export type WidgetCtx = {
   friendsError: string;
   /** One clock for the whole page, so twelve widgets cannot disagree about today. */
   now: Date;
-  finish: (item: Logged) => Promise<void>;
-  setStatus: (item: Logged, status: Status) => Promise<void>;
+  /** `stars` omitted leaves the rating alone; `null` clears it. One write, both columns. */
+  finish: (item: Logged, stars?: number | null) => Promise<void>;
+  /** `ratedAt` puts a rating back with the date it was first given. */
+  setStatus: (item: Logged, status: Status, stars?: number | null, ratedAt?: string | null) => Promise<void>;
+  /** Put a title the user has never shelved on the backlog, or take it off again. */
+  shelve: (mediaId: number, on: boolean) => Promise<void>;
+  /** Save a rating straight from a widget. Quick rate's whole job. */
+  rate: (mediaId: number, stars: number) => Promise<void>;
+  /** Hide something from the rate queue without rating it. `false` is the undo. */
+  skip: (mediaId: number, on: boolean) => Promise<void>;
 };
 
 export type WidgetProps = {
@@ -110,10 +132,6 @@ const RATIO: Record<Logged['type'], string> = {
 /** The cover slot: 3:4 whatever is in it, with the artwork centred at its own shape. */
 const SLOT = 'no-drag flex aspect-3/4 shrink-0 cursor-pointer items-center justify-center';
 
-const BTN = 'h-9 shrink-0 cursor-pointer rounded-control px-4 text-meta font-bold whitespace-nowrap transition-colors';
-const SOLID = `${BTN} bg-white text-[#111] hover:bg-[#FFE3E3]`;
-const GHOST = `${BTN} border border-white/20 hover:border-coral`;
-
 const TYPE_COLOUR = { game: MEDIA_META.game, movie: MEDIA_META.movie, book: MEDIA_META.book } as const;
 
 /** The date a row joined the shelf. There is no "started on" column to read instead. */
@@ -125,7 +143,31 @@ const shelvedOn = (iso: string) =>
 function Continue({ ctx, media, onMedia, h }: WidgetProps) {
   const open = useOpenItem();
   const [at, setAt] = useState(0);
-  const [undo, setUndo] = useState<Logged | null>(null);
+  /** The item whose rating step is open. Nothing is written until it closes. */
+  const [rating, setRating] = useState<Logged | null>(null);
+  /** What was just finished, the stars it got, and the rating it had before. */
+  const [undo, setUndo] = useState<{ item: Logged; stars: number | null; was: number; wasAt: string | null } | null>(
+    null
+  );
+  /** A save that did not land. Said in the tile, never as a success toast. */
+  const [failed, setFailed] = useState('');
+
+  /**
+   * Back to in progress. A skipped rating never moved, so it is left out of the
+   * write; a changed one goes back to what it was, dated when it was first given.
+   */
+  const takeBack = async () => {
+    if (!undo) return;
+    const { item: was, stars, was: before, wasAt } = undo;
+    setUndo(null);
+    try {
+      await (stars === null
+        ? ctx.setStatus(was, STATUS.inProgress)
+        : ctx.setStatus(was, STATUS.inProgress, before || null, before ? wasAt : null));
+    } catch (e) {
+      setFailed(errText(e, 'Could not undo that.'));
+    }
+  };
 
   const list = useMemo(() => inProgress(byMedia(ctx.items, media)), [ctx.items, media]);
   // The list shrinks under us when something is marked finished, and a filter change
@@ -133,7 +175,10 @@ function Continue({ ctx, media, onMedia, h }: WidgetProps) {
   const index = list.length ? at % list.length : 0;
   const item = list[index];
 
-  useResetOn(media, () => setAt(0));
+  useResetOn(media, () => {
+    setAt(0);
+    setRating(null); // the step belongs to an item this filter may not even show
+  });
 
   useEffect(() => {
     if (!undo) return;
@@ -158,11 +203,8 @@ function Continue({ ctx, media, onMedia, h }: WidgetProps) {
         {undo && (
           <button
             type="button"
-            onClick={async () => {
-              await ctx.setStatus(undo, STATUS.inProgress);
-              setUndo(null);
-            }}
-            className="no-drag h-8 cursor-pointer self-start rounded-control border border-white/18 px-3 text-[12px] font-bold hover:border-coral hover:text-coral-soft"
+            onClick={() => void takeBack()}
+            className={`no-drag self-start ${GHOST}`}
           >
             Undo last
           </button>
@@ -175,21 +217,6 @@ function Continue({ ctx, media, onMedia, h }: WidgetProps) {
 
   return (
     <>
-      {/* the cover itself, blown up and blurred, is the tile's background */}
-      {item.cover && (
-        <img
-          src={item.cover}
-          alt=""
-          aria-hidden
-          className="pointer-events-none absolute -inset-10 h-[calc(100%+80px)] w-[calc(100%+80px)] object-cover opacity-50 blur-[40px] saturate-125"
-        />
-      )}
-      <div
-        aria-hidden
-        className="absolute inset-0"
-        style={{ background: 'linear-gradient(90deg, rgba(10,8,10,.92) 0%, rgba(10,8,10,.55) 100%)' }}
-      />
-
       <div className="relative flex h-full flex-col gap-[clamp(6px,1.8cqh,14px)] py-[clamp(12px,2.6cqw,22px)] pl-[clamp(52px,6cqw,64px)] pr-[clamp(52px,6cqw,64px)]">
         {/* The header spans the tile, so the title gets the full width and the filter
             sits in the corner its menu opens from. No counter: it squeezed the title
@@ -240,11 +267,9 @@ function Continue({ ctx, media, onMedia, h }: WidgetProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={async () => {
-                    await ctx.finish(item);
-                    setUndo(item);
-                  }}
-                  className={`no-drag ${GHOST} hover:border-[#78C896] hover:text-[#BFF0D2]`}
+                  // opens the rating step; nothing is written until it answers
+                  onClick={() => setRating(item)}
+                  className={`no-drag ${GHOST} hover:border-status-finished hover:text-mint`}
                 >
                   Mark {statusLabel(STATUS.finished, item.type).toLowerCase()}
                 </button>
@@ -264,7 +289,7 @@ function Continue({ ctx, media, onMedia, h }: WidgetProps) {
                 onClick={() => setAt(i)}
                 aria-label={`Show ${d.title}`}
                 aria-current={i === index}
-                className={`no-drag h-1.5 cursor-pointer rounded-full transition-all duration-200 ${
+                className={`no-drag h-1.5 cursor-pointer rounded-full transition-colors duration-200 ${
                   i === index ? 'w-4.5 bg-white' : 'w-1.5 bg-white/30 hover:bg-white/50'
                 }`}
               />
@@ -280,7 +305,7 @@ function Continue({ ctx, media, onMedia, h }: WidgetProps) {
             type="button"
             onClick={() => step(d)}
             aria-label={d < 0 ? 'Previous' : 'Next'}
-            className={`no-drag absolute top-1/2 flex h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/18 bg-[rgba(10,8,10,.6)] transition-colors hover:bg-white/14 ${
+            className={`no-drag absolute top-1/2 flex h-9 w-9 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full border border-white/20 bg-[rgba(10,8,10,.6)] transition-colors hover:border-coral ${
               d < 0 ? 'left-2.5' : 'right-2.5'
             }`}
           >
@@ -288,16 +313,50 @@ function Continue({ ctx, media, onMedia, h }: WidgetProps) {
           </button>
         ))}
 
+      {rating && (
+        <FinishRate
+          item={rating}
+          onBack={() => setRating(null)}
+          onDone={async stars => {
+            setRating(null);
+            setFailed('');
+            try {
+              // skipping leaves any rating it already had alone
+              await ctx.finish(rating, stars === null ? undefined : stars);
+              // only now: a toast saying it was finished must mean it was
+              setUndo({ item: rating, stars, was: rating.rating, wasAt: rating.ratedAt });
+            } catch (e) {
+              setFailed(errText(e, 'Could not save that.'));
+            }
+          }}
+        />
+      )}
+
+      {failed && !undo && (
+        <div
+          role="alert"
+          className="absolute bottom-3 right-3 z-30 flex max-w-[calc(100%-24px)] items-center gap-2.5 rounded-card border border-white/14 bg-raised py-1.5 pl-3 pr-1.5 text-meta font-semibold text-coral-soft"
+        >
+          <span className="truncate">{failed}</span>
+          <button type="button" onClick={() => setFailed('')} aria-label="Dismiss" className={`no-drag ${UNDO}`}>
+            OK
+          </button>
+        </div>
+      )}
+
       {undo && (
-        <div className="absolute bottom-3 left-1/2 z-30 flex -translate-x-1/2 items-center gap-2.5 whitespace-nowrap rounded-card border border-white/14 bg-raised py-1.5 pl-3 pr-1.5 text-[12px] font-semibold">
-          Marked {statusLabel(STATUS.finished, undo.type).toLowerCase()}
+        <div
+          role="status"
+          className="absolute bottom-3 right-3 z-30 flex max-w-[calc(100%-24px)] items-center gap-2.5 rounded-card border border-white/14 bg-raised py-1.5 pl-3 pr-1.5 text-meta font-semibold"
+        >
+          <span className="truncate">
+            {undo.item.title} · {statusLabel(STATUS.finished, undo.item.type).toLowerCase()}
+            {undo.stars !== null && ` · ★ ${undo.stars}`}
+          </span>
           <button
             type="button"
-            onClick={async () => {
-              await ctx.setStatus(undo, STATUS.inProgress);
-              setUndo(null);
-            }}
-            className="no-drag h-6.5 cursor-pointer rounded-control bg-white/8 px-2.5 text-[12px] font-extrabold text-coral-soft hover:bg-coral/16"
+            onClick={() => void takeBack()}
+            className="no-drag h-6.5 cursor-pointer rounded-control bg-white/8 px-2.5 text-meta font-extrabold text-coral-soft hover:bg-coral/16"
           >
             Undo
           </button>
@@ -311,8 +370,12 @@ function Continue({ ctx, media, onMedia, h }: WidgetProps) {
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
-function Year({ ctx, media, onMedia }: WidgetProps) {
+function Year({ ctx, media, onMedia, w }: WidgetProps) {
   const [hover, setHover] = useState<number | null>(null);
+  // a clicked column opens the same panel a heatmap day does; 12 is the "?" column
+  const [bloom, setBloom] = useState<{ month: number; at: Origin; from: HTMLElement } | null>(null);
+  const tile = useRef<HTMLDivElement>(null);
+  useResetOn(media, () => setBloom(null));
   const shown = useMemo(() => byMedia(ctx.items, media), [ctx.items, media]);
   const years = useMemo(() => finishedYears(shown, ctx.now), [shown, ctx.now]);
 
@@ -323,17 +386,60 @@ function Year({ ctx, media, onMedia }: WidgetProps) {
   const on = years.includes(year) ? year : ctx.now.getFullYear();
 
   const stats = useMemo(() => yearStats(shown, ctx.now, on), [shown, ctx.now, on]);
-  const peak = Math.max(1, ...stats.months);
+  useResetOn(on, () => setBloom(null));
+  useResetOn(w > 3, () => setBloom(null)); // shrunk to 3 wide with a month open
+
+  const bloomEvents = useMemo((): DayEvent[] => {
+    if (!bloom) return [];
+    return shown
+      .filter(i => {
+        if (!i.finishedAt) return false;
+        const d = new Date(i.finishedAt);
+        if (d.getFullYear() !== on) return false;
+        return bloom.month === 12 ? i.finishedPrecision === 'year' : i.finishedPrecision !== 'year' && d.getMonth() === bloom.month;
+      })
+      .map(i => ({ item: i, verb: i.type === 'movie' ? 'Watched' : 'Finished', at: i.finishedAt!, rating: null }) as DayEvent)
+      .sort((a, b) => a.at.localeCompare(b.at));
+  }, [bloom, shown, on]);
+
+  /** The column's centre in the tile's own coordinates, scaled like the heatmap's. */
+  const originOf = (col: HTMLElement): Origin => {
+    const el = tile.current!;
+    const box = el.getBoundingClientRect();
+    const ratio = box.width / el.offsetWidth;
+    const k = Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
+    const c = col.getBoundingClientRect();
+    return { x: (c.left + c.width / 2 - box.left) / k, y: (c.top + c.height / 2 - box.top) / k };
+  };
+  // 3 wide is too narrow for a panel worth opening; wider tiles hold 1, 2, then 3 covers
+  const perPage = w >= 6 ? 3 : w - 3;
+  const openCol = (month: number, n: number) =>
+    n && w > 3
+      ? {
+          role: 'button' as const,
+          tabIndex: 0,
+          'aria-label': `${month === 12 ? 'No month' : MONTHS[month]}, ${n} finished`,
+          onClick: (e: React.MouseEvent<HTMLElement>) => setBloom({ month, at: originOf(e.currentTarget), from: e.currentTarget }),
+          onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            setBloom({ month, at: originOf(e.currentTarget), from: e.currentTarget });
+          },
+          style: { cursor: 'pointer' }
+        }
+      : {};
+  const peak = Math.max(1, ...stats.months, stats.undated);
   const tint = MEDIA_META[media].colour;
   const current = on === ctx.now.getFullYear();
 
-  const big = hover === null ? stats.total : stats.months[hover];
+  // hover 12 is the "?" column: finished this year, month never given
+  const big = hover === null ? stats.total : hover === 12 ? stats.undated : stats.months[hover];
   // the breakdown follows the hover too, so the bar you are pointing at is explained
   // rather than annotated — a native title tooltip sat over the chart and said less
-  const perType = hover === null ? stats.perType : stats.monthTypes[hover];
+  const perType = hover === null ? stats.perType : hover === 12 ? stats.undatedTypes : stats.monthTypes[hover];
 
   return (
-    <Pad>
+    <Pad ref={tile}>
       <div className="flex items-center gap-2">
         {hover === null ? (
           <Picker
@@ -348,8 +454,8 @@ function Year({ ctx, media, onMedia }: WidgetProps) {
             }))}
           />
         ) : (
-          <span className="min-w-0 flex-1 truncate text-micro font-bold uppercase tracking-[0.12em] text-white/55">
-            {MONTHS[hover]} {on}
+          <span className="min-w-0 flex-1 truncate text-meta font-bold text-white/70">
+            {hover === 12 ? `No month, ${on}` : `${MONTHS[hover]} ${on}`}
           </span>
         )}
         <MediaFilter value={media} onPick={onMedia} />
@@ -359,7 +465,7 @@ function Year({ ctx, media, onMedia }: WidgetProps) {
         <span className="text-[clamp(34px,13cqw,58px)] font-extrabold leading-[0.9] tracking-[-0.03em] tabular-nums">
           {big}
         </span>
-        <span className="text-[14px] text-white/65">
+        <span className="text-meta text-white/65">
           finished{current && hover === null ? ' so far' : ''}
         </span>
       </div>
@@ -381,26 +487,83 @@ function Year({ ctx, media, onMedia }: WidgetProps) {
 
       <div
         onMouseLeave={() => setHover(null)}
-        className="mt-auto grid h-[min(34cqh,90px)] grid-cols-12 items-end gap-1"
+        className="mt-auto grid h-[min(34cqh,90px)] grid-cols-[repeat(12,1fr)_6px_1fr] items-end gap-1"
       >
         {stats.months.map((n, i) => (
           <div
             key={MONTHS[i]}
             onMouseEnter={() => setHover(i)}
-            className="flex h-full items-end"
+            className="no-drag flex h-full items-end"
+            {...openCol(i, n)}
           >
             <div
-              className="w-full rounded-[2px] transition-[height,background] duration-200"
+              className="flex w-full flex-col-reverse gap-px overflow-hidden rounded-[2px] transition-opacity duration-200"
               style={{
                 // a month with nothing still shows a sliver, so the axis stays readable
                 height: `${n ? Math.max(6, (n / peak) * 100) : 3}%`,
-                background: n ? tint : 'rgba(255,255,255,.12)',
+                background: n ? (media === 'all' ? undefined : tint) : 'rgba(255,255,255,.12)',
                 opacity: hover === null || hover === i ? 1 : 0.45
               }}
-            />
+            >
+              {/* All media stacks the month by type, so the colours add up to the bar */}
+              {media === 'all' &&
+                n > 0 &&
+                stats.monthTypes[i].map(k =>
+                  k.count ? (
+                    <span key={k.type} style={{ flexGrow: k.count, flexBasis: 0, background: MEDIA_META[k.type].colour }} />
+                  ) : null
+                )}
+            </div>
           </div>
         ))}
+        {/* a gap, then the year-only finishes: counted, but never placed in a month */}
+        <span aria-hidden />
+        <div onMouseEnter={() => setHover(12)} className="no-drag relative flex h-full items-end" title={`${stats.undated} with no month`} {...openCol(12, stats.undated)}>
+          <div
+            className="flex w-full flex-col-reverse gap-px overflow-hidden rounded-[2px] transition-opacity duration-200"
+            style={{
+              height: `${stats.undated ? Math.max(6, (stats.undated / peak) * 100) : 3}%`,
+              background: stats.undated ? undefined : 'rgba(255,255,255,.12)',
+              opacity: hover === null || hover === 12 ? 1 : 0.45
+            }}
+          >
+            {/* the same stack as a month, striped: the colours say what, the stripes say "no month" */}
+            {stats.undatedTypes.map(k =>
+              k.count && (media === 'all' || media === k.type) ? (
+                <span
+                  key={k.type}
+                  style={{
+                    flexGrow: k.count,
+                    flexBasis: 0,
+                    background: `repeating-linear-gradient(135deg, ${MEDIA_META[k.type].colour} 0 3px, color-mix(in oklab, ${MEDIA_META[k.type].colour} 35%, transparent) 3px 6px)`
+                  }}
+                />
+              ) : null
+            )}
+          </div>
+          <span className="pointer-events-none absolute -bottom-4 inset-x-0 text-center text-micro text-white/40">?</span>
+        </div>
       </div>
+
+      {bloom && (
+        <DayBloom
+          day={`${on}-${String(Math.min(bloom.month, 11) + 1).padStart(2, '0')}-01`}
+          heading={{
+            over: String(on),
+            title: bloom.month === 12 ? 'No month given' : new Date(on, bloom.month, 1).toLocaleDateString(undefined, { month: 'long' }),
+            // a month entry shows its day; a year-only one has no date worth printing
+            stamp: bloom.month === 12 ? 'none' : 'day'
+          }}
+          events={bloomEvents}
+          rgb={MEDIA_META[media].rgb}
+          origin={bloom.at}
+          per={perPage}
+          onClose={() => {
+            bloom.from.focus();
+            setBloom(null);
+          }}
+        />
+      )}
     </Pad>
   );
 }
@@ -414,7 +577,6 @@ function Friends({ ctx, media, onMedia }: WidgetProps) {
   return (
     <Pad className="gap-2 pl-5.5 pr-3">
       <Head title="Friends" media={media} onMedia={onMedia}>
-        <Count>{feed.length ? `${feed.length} update${feed.length === 1 ? '' : 's'}` : ''}</Count>
       </Head>
 
       {ctx.friendsError ? (
@@ -494,12 +656,12 @@ function Taste({ ctx, media, onMedia }: WidgetProps) {
           // is not is worse than one that plainly is not
           <div
             key={t.name}
-            className="-mx-2 grid grid-cols-[104px_minmax(0,1fr)_30px] items-center gap-2.5 rounded-card px-2 py-0.75 text-[12px] transition-colors hover:bg-white/7"
+            className="-mx-2 grid grid-cols-[104px_minmax(0,1fr)_30px] items-center gap-2.5 rounded-card px-2 py-0.75 text-meta transition-colors hover:bg-white/7"
           >
             <span className="truncate font-semibold">{t.name}</span>
             <span className="h-1.75 overflow-hidden rounded-full bg-white/8">
               <span
-                className="block h-full rounded-full transition-[width] duration-300"
+                className="block h-full rounded-full"
                 style={{ width: `${Math.max(4, t.share * 100)}%`, background: tint }}
               />
             </span>
@@ -539,7 +701,7 @@ function Ratings({ ctx, media, onMedia }: WidgetProps) {
               <span className="font-bold text-gold">{d.star}★</span>
               <span className="h-1.5 overflow-hidden rounded-full bg-white/8">
                 <span
-                  className="block h-full rounded-full bg-gold transition-[width] duration-300"
+                  className="block h-full rounded-full bg-gold"
                   style={{ width: `${(d.count / peak) * 100}%` }}
                 />
               </span>
@@ -554,70 +716,287 @@ function Ratings({ ctx, media, onMedia }: WidgetProps) {
 
 // ========================================================================= activity
 
-function Activity({ ctx, media, onMedia }: WidgetProps) {
-  const [hover, setHover] = useState<number | null>(null);
-  const map = useMemo(() => heatmap(byMedia(ctx.items, media), ctx.now), [ctx.items, ctx.now, media]);
-  const { rgb } = MEDIA_META[media];
+/**
+ * The gap between the heatmap's squares.
+ *
+ * 3px rather than the 2 the design asks for: a hovered square pops to 1.3 and wears a
+ * 1.5px outline 1px clear of itself, so at 2 it sat on its neighbours.
+ */
+const CELL_GAP = 3;
 
-  const cell = hover === null ? null : map.cells[hover];
-  const head = cell
-    ? `${new Date(`${cell.day}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} · ${cell.n} ${cell.n === 1 ? 'entry' : 'entries'}`
-    : map.streak
-      ? `${map.streak}-day streak`
-      : 'No streak yet';
+/** What the current filter calls one day's worth of activity. */
+const NOUN: Record<Media, string> = { all: 'thing', game: 'game', movie: 'movie', book: 'book' };
+
+/** The status line's tint per filter — a lighter wash than the squares' own colour. */
+const STATUS_INK: Record<Media, string> = {
+  all: '#FF9A9A',
+  game: '#9CC3FF',
+  movie: '#FFB27A',
+  book: '#D2AEFF'
+};
+
+/** The two year arrows, which sit either side of the year inside one bordered pill. */
+const STEP_BTN =
+  'flex h-full w-6 cursor-pointer items-center justify-center transition-colors ' +
+  'hover:bg-white/10 disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent';
+
+/** The bloom key for the heatmap's "?" square. */
+const UNDATED = '?';
+
+function Activity({ ctx, media, onMedia, h }: WidgetProps) {
+  const [hover, setHover] = useState<number | null>(null);
+  /** The open day panel: which day, where on the tile it grew from, and what to
+   *  hand the focus back to when it closes. */
+  const [bloom, setBloom] = useState<{ day: string; at: Origin; from: HTMLElement } | null>(null);
+  const tile = useRef<HTMLDivElement>(null);
+  // One row leaves about 90px under the header: a cover alone is taller than that, so
+  // the panel would open onto nothing. The squares stay a read-only chart until 2.
+  const opens = (c: Day) => h > 1 && c.n > 0 && !c.future;
+  const thisYear = ctx.now.getFullYear();
+  const [year, setYear] = useState(thisYear);
+  const since = useMemo(() => activeSince(ctx.items, ctx.now), [ctx.items, ctx.now]);
+  // Clamped on the way out rather than trusted: `since` only drops as the library
+  // loads, so a tile that mounted empty starts on a year it is then allowed to be on.
+  const shown = Math.min(thisYear, Math.max(since, year));
+  const map = useMemo(
+    () => heatmap(byMedia(ctx.items, media), ctx.now, shown),
+    [ctx.items, ctx.now, media, shown]
+  );
+  const { rgb } = MEDIA_META[media];
+  const cols = Math.ceil((map.lead + map.cells.length + 1) / 7);
+
+  const step = (d: number) => {
+    setHover(null); // the cell under the pointer belongs to the year being left
+    setBloom(null); // and so does the open day
+    setYear(Math.min(thisYear, Math.max(since, shown + d)));
+  };
+
+  // a day in Games is not the same day in All media, so the panel cannot survive it
+  useResetOn(media, () => setBloom(null));
+  useResetOn(h > 1, () => setBloom(null)); // shrunk to one row with a day open
+
+  // UNDATED is the "?" square: finishes this year with no real day
+  const shownEvents = useMemo(
+    () =>
+      !bloom
+        ? []
+        : bloom.day === UNDATED
+          ? undatedEvents(byMedia(ctx.items, media), shown)
+          : dayEvents(byMedia(ctx.items, media), bloom.day),
+    [bloom, ctx.items, media, shown]
+  );
+
+  /**
+   * Where the circle grows from, in the tile's own coordinates.
+   *
+   * Divided by the tile's scale: the add sheet draws widgets at half size, and a
+   * centre measured in screen pixels would put the origin off the tile entirely.
+   */
+  const originOf = (cell: HTMLElement): Origin => {
+    const el = tile.current!;
+    const box = el.getBoundingClientRect();
+    // A tile with no laid-out width makes this 0/0. Unguarded that is NaN, which is
+    // not an error anywhere — it is a clip-path the browser drops, so the panel opens
+    // invisible and the tile looks like it swallowed the click.
+    const ratio = box.width / el.offsetWidth;
+    const k = Number.isFinite(ratio) && ratio > 0 ? ratio : 1;
+    const c = cell.getBoundingClientRect();
+    return { x: (c.left + c.width / 2 - box.left) / k, y: (c.top + c.height / 2 - box.top) / k };
+  };
+
+  const cell = hover === null || hover >= map.cells.length ? null : map.cells[hover];
+  const q = hover === map.cells.length;
+  const head = q
+    ? `No exact day · ${map.undated} ${NOUN[media]}${map.undated === 1 ? '' : 's'}`
+    : cell
+    ? `${new Date(`${cell.day}T12:00:00`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })} · ${
+        cell.n ? `${cell.n} ${NOUN[media]}${cell.n === 1 ? '' : 's'}` : 'nothing'
+      }`
+    : shown !== thisYear
+      // a finished year has no run ending today, so it reports its total instead
+      ? `${map.active} active ${map.active === 1 ? 'day' : 'days'}`
+      : map.streak
+        ? `${map.streak}-day streak`
+        : 'No streak yet';
 
   return (
-    <Pad>
+    <Pad ref={tile}>
       <Head title="Activity" media={media} onMedia={onMedia}>
-        <span className="flex-1" />
         <span
           className="min-w-0 shrink truncate text-right text-meta font-extrabold"
-          style={{ color: `rgba(${rgb},.85)` }}
+          // a hovered day is a fact about that day, not about the filter, so it drops
+          // the tint and reads white until the pointer leaves
+          style={{ color: cell ? '#fff' : STATUS_INK[media] }}
         >
           {head}
         </span>
+
+        <div className="no-drag flex h-[26px] shrink-0 items-center overflow-hidden rounded-md border border-white/14 bg-white/4">
+          <button
+            type="button"
+            onClick={() => step(-1)}
+            disabled={shown <= since}
+            aria-label="Previous year"
+            className={STEP_BTN}
+          >
+            <ChevronLeft size={11} />
+          </button>
+          <span
+            aria-live="polite"
+            className="min-w-[38px] text-center text-micro font-extrabold tabular-nums"
+          >
+            {shown}
+          </span>
+          <button
+            type="button"
+            onClick={() => step(1)}
+            disabled={shown >= thisYear}
+            aria-label="Next year"
+            className={STEP_BTN}
+          >
+            <ChevronRight size={11} />
+          </button>
+        </div>
       </Head>
 
       <div
         onMouseLeave={() => setHover(null)}
-        className="flex min-h-0 flex-1 items-center justify-center overflow-hidden"
+        className="flex min-h-0 flex-1 items-center justify-center overflow-hidden [container-type:size]"
       >
         <div
-          className="grid grid-flow-col gap-[3px]"
+          className="grid grid-flow-col"
           style={{
-            // the map has to fit whatever cell count the tile was given, so the square
-            // size is solved from the tile rather than fixed
-            ['--cell' as string]: `min((100cqw - 44px - ${WEEKS - 1} * 3px) / ${WEEKS}, (100cqh - 82px - 6 * 3px) / 7, 26px)`,
+            gap: CELL_GAP,
+            // The map fits whatever cell count the tile was given, so the square size
+            // is solved rather than fixed. It measures the grid area, not the tile —
+            // that is what the wrapper's own size container is for, and it is why the
+            // padding and header do not appear here.
+            // the "?" square is the day after Dec 31, so it may need a column of its own
+            // solved with .3 of a square to spare each way: the padding below is the room a
+            // hovered square grows into (scale 1.3), so the edge ones are not clipped
+            ['--cell' as string]: `min((100cqw - ${(cols - 1) * CELL_GAP}px - 2px) / ${cols + 0.3}, (100cqh - ${6 * CELL_GAP}px - 2px) / 7.3, 22px)`,
+            padding: 'calc(var(--cell) * .15)',
             gridTemplateRows: 'repeat(7, var(--cell))',
             gridAutoColumns: 'var(--cell)'
           }}
         >
+          {/* Jan 1 is rarely a Monday. These hold its column open. */}
+          {Array.from({ length: map.lead }, (_, i) => (
+            <span key={`lead-${i}`} aria-hidden="true" />
+          ))}
           {map.cells.map((c, i) => (
             <span
               key={c.day}
-              onMouseEnter={() => setHover(i)}
-              title={`${c.day}: ${c.n}`}
+              role={opens(c) ? 'button' : undefined}
+              tabIndex={opens(c) ? 0 : undefined}
+              aria-label={opens(c) ? `${c.day}, ${c.n} logged` : undefined}
+              onMouseEnter={c.future ? undefined : () => setHover(i)}
+              // an empty day has nothing to open, so it stays inert rather than
+              // blooming onto a panel with no covers in it
+              onClick={
+                opens(c)
+                  ? e =>
+                      setBloom({
+                        day: c.day,
+                        at: originOf(e.currentTarget),
+                        from: e.currentTarget
+                      })
+                  : undefined
+              }
+              // a span with role="button" gets none of a button's keys for free
+              onKeyDown={
+                opens(c)
+                  ? e => {
+                      if (e.key !== 'Enter' && e.key !== ' ') return;
+                      e.preventDefault(); // Space would scroll the page
+                      setBloom({ day: c.day, at: originOf(e.currentTarget), from: e.currentTarget });
+                    }
+                  : undefined
+              }
+              data-day={c.day}
               style={{
+                cursor: opens(c) ? 'pointer' : 'default',
                 borderRadius: 'calc(var(--cell) / 4)',
-                background: c.n
-                  ? `rgba(${rgb},${level(c.n, map.max)})`
-                  : 'rgba(255,255,255,.06)',
+                // a day that has not happened is not an empty day, and saying so with
+                // the same grey as "nothing logged" reads as a year of doing nothing
+                background: c.future
+                  ? 'rgba(255,255,255,.025)'
+                  : c.n
+                    ? `rgba(${rgb},${level(c.n, map.max)})`
+                    : 'rgba(255,255,255,.06)',
                 outline: hover === i ? '1.5px solid #fff' : 'none',
-                outlineOffset: '1px'
+                outlineOffset: '1px',
+                // the pop is what makes a square feel pickable at 12px
+                transform: hover === i ? 'scale(1.3)' : undefined,
+                transition: 'background .2s, transform .12s',
+                pointerEvents: c.future ? 'none' : undefined
               }}
             />
           ))}
+          {/* finishes given only a month or a year: counted, but on no day */}
+          <span
+            data-undated=""
+            role={h > 1 && map.undated ? 'button' : undefined}
+            tabIndex={h > 1 && map.undated ? 0 : undefined}
+            aria-label={map.undated ? `No exact day, ${map.undated} finished` : undefined}
+            onMouseEnter={() => setHover(map.cells.length)}
+            onClick={h > 1 && map.undated ? e => setBloom({ day: UNDATED, at: originOf(e.currentTarget), from: e.currentTarget }) : undefined}
+            onKeyDown={
+              h > 1 && map.undated
+                ? e => {
+                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    e.preventDefault();
+                    setBloom({ day: UNDATED, at: originOf(e.currentTarget), from: e.currentTarget });
+                  }
+                : undefined
+            }
+            className="flex items-center justify-center font-extrabold text-white/70"
+            style={{
+              fontSize: 'calc(var(--cell) * .6)',
+              cursor: h > 1 && map.undated ? 'pointer' : 'default',
+              borderRadius: 'calc(var(--cell) / 4)',
+              background: map.undated
+                ? `repeating-linear-gradient(135deg, rgba(${rgb},${level(map.undated, Math.max(map.max, map.undated))}) 0 2px, rgba(${rgb},.15) 2px 4px)`
+                : 'rgba(255,255,255,.06)',
+              outline: q ? '1.5px solid #fff' : 'none',
+              outlineOffset: '1px',
+              transform: q ? 'scale(1.3)' : undefined,
+              transition: 'background .2s, transform .12s'
+            }}
+          >
+            ?
+          </span>
         </div>
       </div>
+
+      {bloom && (
+        <DayBloom
+          day={bloom.day === UNDATED ? `${shown}-01-01` : bloom.day}
+          heading={bloom.day === UNDATED ? { over: String(shown), title: 'No exact day', stamp: 'none' } : undefined}
+          events={shownEvents}
+          rgb={rgb}
+          origin={bloom.at}
+          onClose={() => {
+            // the square is a button; closing the panel has to put the keyboard back
+            // where it was rather than at the top of the document
+            bloom.from.focus();
+            setBloom(null);
+          }}
+        />
+      )}
     </Pad>
   );
 }
 
-/** Three filled steps against the busiest day in the current filter. */
+/**
+ * Three filled steps against the busiest day in the current filter, as an alpha.
+ *
+ * Thirds by ceiling, not by threshold: with a busiest day of 3, one entry has to land
+ * in the first step rather than the second.
+ */
 function level(n: number, max: number): number {
   if (max <= 0) return 0;
-  const share = n / max;
-  return share > 0.66 ? 1 : share > 0.33 ? 0.6 : 0.3;
+  return [0, 0.3, 0.6, 1][Math.min(3, Math.ceil((n / max) * 3))];
 }
 
 // ======================================================================= favourites
@@ -632,8 +1011,6 @@ function Favourites({ ctx, media, onMedia }: WidgetProps) {
   return (
     <Pad>
       <Head title="Favourites" media={media} onMedia={onMedia}>
-        <Count>{favs.length || ''}</Count>
-        <span className="flex-1" />
         {favs.length > 1 &&
           ([-1, 1] as const).map(d => (
             <button
@@ -641,7 +1018,7 @@ function Favourites({ ctx, media, onMedia }: WidgetProps) {
               type="button"
               onClick={() => scroll(d)}
               aria-label={d < 0 ? 'Scroll left' : 'Scroll right'}
-              className="no-drag flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/16 transition-colors hover:bg-white/10"
+              className="no-drag flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/20 transition-colors hover:border-coral"
             >
               {d < 0 ? <ChevronLeft size={13} /> : <ChevronRight size={13} />}
             </button>
@@ -721,18 +1098,18 @@ function OnThisDay({ ctx, media, onMedia }: WidgetProps) {
             <Cover src={memory.item.cover} alt={memory.item.title} className="h-full w-full" />
           </button>
           <div className="flex min-w-0 flex-col gap-1">
-            <span className="text-[12px] text-white/60">
+            <span className="text-meta text-white/60">
               {memory.verb} {new Date(memory.when).getFullYear()}
             </span>
             <button
               type="button"
               onClick={() => open(memory.item.type, memory.item.mediaId)}
-              className="no-drag line-clamp-2 cursor-pointer text-left text-[16px] font-extrabold leading-tight transition-colors hover:text-[#FFD0D0]"
+              className="no-drag line-clamp-2 cursor-pointer text-left text-body font-extrabold leading-tight transition-colors hover:text-[#FFD0D0]"
             >
               {memory.item.title}
             </button>
             {memory.item.rating > 0 && (
-              <span className="flex items-center gap-1 text-[12px] font-bold text-gold">
+              <span className="flex items-center gap-1 text-meta font-bold text-gold">
                 <Star size={11} on /> {memory.item.rating}
               </span>
             )}
@@ -782,8 +1159,8 @@ function Nudge({ ctx, media, onMedia, age, onAge }: WidgetProps) {
         <Blank>Nothing has been sitting there {AGE_LABEL[age].toLowerCase()}. Yet.</Blank>
       ) : !item ? (
         <div className="flex flex-1 flex-col justify-center gap-1.5">
-          <span className="text-[16px] font-extrabold">Backlog sorted.</span>
-          <span className="text-[12px] text-white/60">
+          <span className="text-body font-extrabold">Backlog sorted.</span>
+          <span className="text-meta text-white/60">
             {done.kept} kept, {done.dropped} dropped.
           </span>
           <button
@@ -811,7 +1188,7 @@ function Nudge({ ctx, media, onMedia, age, onAge }: WidgetProps) {
             <button
               type="button"
               onClick={() => open(item.type, item.mediaId)}
-              className="no-drag min-w-0 flex-1 cursor-pointer truncate text-left text-[14px] font-extrabold hover:text-[#FFD0D0]"
+              className="no-drag min-w-0 flex-1 cursor-pointer truncate text-left text-meta font-extrabold hover:text-[#FFD0D0]"
             >
               {item.title}
             </button>
@@ -822,7 +1199,7 @@ function Nudge({ ctx, media, onMedia, age, onAge }: WidgetProps) {
                 setSeen(s => [...s, item.mediaId]);
                 setDone(d => ({ ...d, dropped: d.dropped + 1 }));
               }}
-              className="no-drag h-8 shrink-0 cursor-pointer rounded-control border border-white/18 px-3 text-[12px] font-bold hover:border-coral hover:text-coral-soft"
+              className="no-drag h-8 shrink-0 cursor-pointer rounded-control border border-white/18 px-3 text-meta font-bold hover:border-coral hover:text-coral-soft"
             >
               Drop
             </button>
@@ -832,7 +1209,7 @@ function Nudge({ ctx, media, onMedia, age, onAge }: WidgetProps) {
                 setSeen(s => [...s, item.mediaId]);
                 setDone(d => ({ ...d, kept: d.kept + 1 }));
               }}
-              className="no-drag h-8 shrink-0 cursor-pointer rounded-control bg-white px-3 text-[12px] font-extrabold text-[#111] hover:bg-[#FFE3E3]"
+              className="no-drag h-8 shrink-0 cursor-pointer rounded-control bg-white px-3 text-meta font-extrabold text-ink-inverse hover:bg-[#FFE3E3]"
             >
               Keep
             </button>
@@ -863,7 +1240,6 @@ function Spin({ ctx, media, onMedia }: WidgetProps) {
   return (
     <Pad className="gap-2.5 px-5 py-4.5">
       <Head title="Can’t pick?" media={media} onMedia={onMedia}>
-        <Count>{pool.length ? `${pool.length} waiting` : ''}</Count>
       </Head>
 
       {!item ? (
@@ -888,7 +1264,7 @@ function Spin({ ctx, media, onMedia }: WidgetProps) {
 
           <div className="flex min-w-0 flex-1 flex-col gap-0.75">
             <span
-              className="text-micro font-bold uppercase tracking-wider"
+              className="text-micro font-bold"
               style={{ color: MEDIA_META[item.type].colour }}
             >
               {TYPE_LABEL[item.type]}
@@ -900,7 +1276,7 @@ function Spin({ ctx, media, onMedia }: WidgetProps) {
             >
               {item.title}
             </button>
-            <span className="truncate text-[12px] text-[#BFF0D2]">
+            <span className="truncate text-meta text-mint">
               {started ? `${statusLabel(STATUS.inProgress, item.type)} now. Good pick.` : 'Waiting on your shelf.'}
             </span>
 
@@ -911,7 +1287,7 @@ function Spin({ ctx, media, onMedia }: WidgetProps) {
                   setTurn(t => t + 1);
                   setStarted(false);
                 }}
-                className="no-drag h-7.5 shrink-0 cursor-pointer rounded-control border border-white/18 px-3 text-[12px] font-bold hover:border-coral"
+                className="no-drag h-7.5 shrink-0 cursor-pointer rounded-control border border-white/18 px-3 text-meta font-bold hover:border-coral"
               >
                 Spin again
               </button>
@@ -922,7 +1298,7 @@ function Spin({ ctx, media, onMedia }: WidgetProps) {
                   await ctx.setStatus(item, STATUS.inProgress);
                   setStarted(true);
                 }}
-                className="no-drag h-7.5 shrink-0 cursor-pointer rounded-control bg-white px-3 text-[12px] font-extrabold text-[#111] hover:bg-[#FFE3E3]"
+                className="no-drag h-7.5 shrink-0 cursor-pointer rounded-control bg-white px-3 text-meta font-extrabold text-ink-inverse hover:bg-[#FFE3E3]"
               >
                 {started ? 'Open' : 'Start it'}
               </button>
@@ -936,6 +1312,158 @@ function Spin({ ctx, media, onMedia }: WidgetProps) {
 
 // ============================================================================= index
 
+// ======================================================================= quick rate
+
+/** What finishing is called, per kind. You watch a film; you do not finish it. */
+const FINISH_VERB = { game: 'Finished', movie: 'Watched', book: 'Finished' } as const;
+
+function QuickRate({ ctx, media, onMedia, h }: WidgetProps) {
+  /** The last thing done, and how to take it back. Only ever the most recent one. */
+  const [last, setLast] = useState<{ item: Logged; stars: number | null } | null>(null);
+  /** Handled in this session. The shelf cache catches up a moment later. */
+  const [done, setDone] = useState<ReadonlySet<number>>(new Set());
+  /**
+   * Skipped on an earlier visit. Its own fetch, so a database without the column yet
+   * costs this tile its memory and nothing else.
+   */
+  const [skipped, setSkipped] = useState<ReadonlySet<number>>(
+    () => cachedRemote<ReadonlySet<number>>(skippedKey(libraryOwner())) ?? new Set()
+  );
+
+  useEffect(() => {
+    let alive = true;
+    fetchSkipped(libraryOwner())
+      .then(s => alive && setSkipped(s))
+      .catch(() => {}); // no memory of skips is a worse tile, not a broken one
+    return () => {
+      alive = false;
+    };
+  }, []);
+
+  const queue = useMemo(
+    () =>
+      byMedia(ctx.items, media)
+        .filter(
+          i =>
+            i.status === STATUS.finished &&
+            !i.rating &&
+            !skipped.has(i.mediaId) &&
+            !done.has(i.mediaId)
+        )
+        // newest finish first: the thing you just put down is the one you have an
+        // opinion about
+        .sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? '')),
+    [ctx.items, media, done, skipped]
+  );
+
+  useResetOn(media, () => setLast(null));
+
+  const item = queue[0];
+  const mark = (id: number, on: boolean) =>
+    setDone(s => {
+      const next = new Set(s);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+
+  const give = async (it: Logged, stars: number) => {
+    mark(it.mediaId, true);
+    setLast({ item: it, stars });
+    await ctx.rate(it.mediaId, stars).catch(() => mark(it.mediaId, false));
+  };
+
+  const skip = async (it: Logged) => {
+    mark(it.mediaId, true);
+    setLast({ item: it, stars: null });
+    await ctx.skip(it.mediaId, true).catch(() => mark(it.mediaId, false));
+  };
+
+  const undo = async () => {
+    if (!last) return;
+    const { item: it, stars } = last;
+    setLast(null);
+    mark(it.mediaId, false); // back to the front of the queue, newest finish first
+    // 0 is unrated, and the shelf write stores it as nothing, so this clears
+    // rather than scoring it zero
+    await (stars === null ? ctx.skip(it.mediaId, false) : ctx.rate(it.mediaId, 0)).catch(() =>
+      mark(it.mediaId, true)
+    );
+  };
+
+  const kind = media as 'game' | 'movie' | 'book';
+  const empty = (
+    <EmptyState
+      icon={<Check size={15} />}
+      tint="rgba(245,196,81,.16)"
+      ink="#F5C451"
+      title="Nothing to rate"
+    >
+      {media === 'all'
+        ? 'Everything you’ve finished has a rating. Finish something and it shows up here.'
+        : `Every ${SINGULAR[kind]} you’ve finished has a rating.`}
+    </EmptyState>
+  );
+
+  return (
+    <Pad>
+      <Head title="Quick rate" media={media} onMedia={onMedia}>
+      </Head>
+
+      {!item ? (
+        empty
+      ) : (
+        <div className="flex min-h-0 flex-1 items-center gap-3.5 overflow-hidden">
+          <Cover
+            src={item.cover}
+            alt={item.title}
+            className="h-full shrink-0 rounded-card aspect-3/4"
+          />
+          <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5">
+            <span className="truncate text-meta text-white/60">
+              {FINISH_VERB[item.type]} {item.finishedAt ? ago(item.finishedAt, ctx.now) : 'a while ago'}
+            </span>
+            <span className="truncate text-body font-extrabold">{item.title}</span>
+
+            {/* the app rates in halves everywhere else, so this does too */}
+            <span className="no-drag py-0.5">
+              {/* keyed, or the hover from the last title carries onto the next and a
+                  double click rates both */}
+              <StarPicker key={item.mediaId} value={0} size={26} onPick={n => void give(item, n)} />
+            </span>
+
+            <button
+              type="button"
+              onClick={() => void skip(item)}
+              className="no-drag w-fit cursor-pointer text-meta font-semibold text-white/55 transition-colors hover:text-white"
+            >
+              Skip
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* A skip is cheap to repeat and a rating is not, so on a one-row tile — which
+          has about 100px for the whole body — only the rating keeps its undo. It was
+          the line that pushed the stars and Skip into the tile's bottom edge. */}
+      {last && !(last.stars === null && h === 1) && (
+        <span className="mt-auto shrink-0 truncate pt-1 text-micro text-white/55">
+          {last.stars === null ? 'Skipped' : 'Rated'} {last.item.title}
+          {last.stars !== null && <span className="text-amber"> ★ {last.stars}</span>}
+          {' · '}
+          <button
+            type="button"
+            onClick={() => void undo()}
+            className="no-drag cursor-pointer font-extrabold text-white underline"
+          >
+            Undo
+          </button>
+        </span>
+      )}
+    </Pad>
+  );
+}
+
 const BODIES: Record<Kind, (p: WidgetProps) => React.ReactElement> = {
   continue: Continue,
   year: Year,
@@ -946,7 +1474,11 @@ const BODIES: Record<Kind, (p: WidgetProps) => React.ReactElement> = {
   favs: Favourites,
   otd: OnThisDay,
   nudge: Nudge,
-  spin: Spin
+  spin: Spin,
+  hot: HotTakes,
+  because: Because,
+  twin: TasteTwin,
+  qrate: QuickRate
 };
 
 export function WidgetBody({ kind, ...props }: WidgetProps & { kind: Kind }) {

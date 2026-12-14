@@ -9,15 +9,16 @@
  * leaves stays a gap, and dropping on another tile pushes it down rather than
  * swapping or refusing.
  */
+import { GHOST, TOAST, UNDO } from '@/components/controls';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GridLayout, { calcGridItemPosition, useContainerWidth, verticalCompactor } from 'react-grid-layout';
 import type { Layout, LayoutItem, ResizeHandleAxis } from 'react-grid-layout';
 import { useReducedMotion } from '@/components/motion';
 import { Close } from '@/components/icons';
-import { STATUS, errText, libraryOwner, setShelfState } from '@/features/library/api';
+import { STATUS, cachedLibrary, errText, libraryOwner, removeFromLibrary, setShelfState } from '@/features/library/api';
 import type { LibraryItem } from '@/features/library/api';
 import type { Status } from '@/features/library/shelf';
-import { cachedFriends, cachedLayout, cachedThemes, fetchFriendFeed, fetchThemes, loadLayout, saveLayout } from './data';
+import { cachedFriends, cachedLayout, cachedThemes, fetchFriendFeed, fetchThemes, forgetCommunity, loadLayout, saveLayout, skipRating } from './data';
 import type { FriendEvent } from './data';
 import {
   AGE_DEFAULT,
@@ -40,6 +41,7 @@ import type { Age, Kind, Media, Widget } from './layout';
 import { today } from './widgets';
 import { Body, IGNORE } from './body';
 import { BIN_H, scroller, useDragIn } from './dragIn';
+import { Presets } from './presets';
 import { AddButton, AddSheet } from './sheet';
 import type { Logged } from './stats';
 
@@ -226,9 +228,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
     (next: Widget[]) => {
       if (timer.current) clearTimeout(timer.current);
       timer.current = null;
-      // This arrangement is being sent now, so it is no longer waiting to be sent.
-      // Leaving it here meant Done, then navigating inside the round trip, sent it
-      // twice: unmount flushes whatever is still pending.
+      // being sent now, so unmount must not send it again
       pending.current = null;
       const attempt = shape(next);
       if (attempt === saved.current) return;
@@ -249,6 +249,15 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
 
   /** The arrangement a debounce is still holding, if any. */
   const pending = useRef<Widget[] | null>(null);
+
+  /**
+   * The preset just applied, and the home it replaced.
+   *
+   * A preset throws away an arrangement the user may have spent a while on, and the
+   * only way back without it is to rebuild by hand, so the old one is kept until the
+   * toast goes.
+   */
+  const [applied, setApplied] = useState<{ name: string; was: Widget[] } | null>(null);
 
   /** Optimistic: the grid moves now and the write catches up. */
   const commit = useCallback(
@@ -282,9 +291,8 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
     wasEditing.current = editing;
   }, [editing, layout, flush]);
 
-  // Leaving the page inside the debounce window used to drop the change on the floor:
-  // the cleanup cancelled the timer and nothing took its place. Drag a tile, click
-  // the dock, and the move was gone. Send it instead.
+  // Leaving the page inside the debounce window sends the pending change rather
+  // than cancelling it with the timer.
   const latestFlush = useRef(flush);
   useEffect(() => {
     latestFlush.current = flush;
@@ -309,19 +317,63 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
     return () => document.removeEventListener('visibilitychange', hidden);
   }, []);
 
+  useEffect(() => {
+    if (!applied) return;
+    const t = setTimeout(() => setApplied(null), 4500);
+    return () => clearTimeout(t);
+  }, [applied]);
+
   // ------------------------------------------------------------------ actions
 
-  const finish = useCallback(async (item: Logged) => {
-    await setShelfState(libraryOwner(), item.mediaId, { status: STATUS.finished, finished: today(new Date()) });
+  // `stars` left out means leave the rating alone; null clears it. Both go in the
+  // one write, so a finish can never land without the rating the user gave it.
+  const finish = useCallback(async (item: Logged, stars?: number | null) => {
+    forgetCommunity();
+    await setShelfState(libraryOwner(), item.mediaId, {
+      status: STATUS.finished,
+      finished: today(new Date()),
+      ...(stars === undefined ? {} : { rating: stars })
+    });
   }, []);
 
-  const setStatus = useCallback(async (item: Logged, status: Status) => {
-    await setShelfState(libraryOwner(), item.mediaId, { status });
+  const setStatus = useCallback(
+    async (item: Logged, status: Status, stars?: number | null, ratedAt?: string | null) => {
+      forgetCommunity();
+      await setShelfState(libraryOwner(), item.mediaId, {
+        status,
+        ...(stars === undefined ? {} : { rating: stars, ...(ratedAt === undefined ? {} : { ratedAt }) })
+      });
+    },
+    []
+  );
+
+  const shelve = useCallback(async (mediaId: number, on: boolean) => {
+    // not_started is the only status this adds, and the only one it will take away:
+    // a title the user has since started or rated is not a widget button's to drop.
+    // A suggestion can be a minute stale, so the shelf is asked rather than trusted.
+    const held = cachedLibrary().find(i => i.mediaId === mediaId);
+    if (held && (held.status !== STATUS.notStarted || held.rating)) return;
+    forgetCommunity();
+    if (on) await setShelfState(libraryOwner(), mediaId, { status: STATUS.notStarted });
+    else await removeFromLibrary(libraryOwner(), mediaId);
+  }, []);
+
+  const rate = useCallback(async (mediaId: number, stars: number) => {
+    forgetCommunity();
+    await setShelfState(libraryOwner(), mediaId, { rating: stars });
+  }, []);
+
+  const skip = useCallback(async (mediaId: number, on: boolean) => {
+    await skipRating(libraryOwner(), mediaId, on ? new Date().toISOString() : null);
   }, []);
 
   const ctx = useMemo(
-    () => ({ items: items as Logged[], themes, friends, friendsError, now, finish, setStatus }),
-    [items, themes, friends, friendsError, now, finish, setStatus]
+    () => ({
+      items: items as Logged[],
+      themes, friends, friendsError, now,
+      finish, setStatus, shelve, rate, skip
+    }),
+    [items, themes, friends, friendsError, now, finish, setStatus, shelve, rate, skip]
   );
 
   // Read through a ref so these two can be the same functions for the life of the
@@ -570,17 +622,21 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
   // there to aim the first widget at.
   // bottom(layout), not bottom(shown): a row count that holds still through a drag is
   // what lets the underlay sit it out, instead of rebuilding every cell on every move.
-  const rows = bottom(list) || (editing ? EMPTY_ROWS : 0);
+  // One spare row while editing, so there is always an empty row to drop into below
+  // the last tile. Six of them was a screenful of nothing to scroll through; none at
+  // all left a full home with nowhere to put anything, which is what a preset gives
+  // you. An empty home has no tiles to take height from, so it gets the block.
+  const rows = bottom(list) ? bottom(list) + (editing ? 1 : 0) : editing ? EMPTY_ROWS : 0;
 
   return (
     <section aria-label="Home widgets">
-      <div className="mb-4 flex min-h-10 items-center gap-3">
+      <div className="mb-5 flex min-h-10 items-center gap-3">
         {editing ? (
           <>
-            <span className="flex h-10 items-center gap-2.5 whitespace-nowrap rounded-control border border-white/12 bg-[rgba(22,17,19,.9)] px-4 text-meta text-white/78">
-              <span className="h-2 w-2 rounded-full bg-coral" />
-              Editing home · drop anywhere on the grid · pull any corner to resize
-            </span>
+            <div className="flex min-w-0 flex-col">
+              <h2 className="text-title font-extrabold">Editing home</h2>
+              <p className="text-meta text-white/66">Drag a tile to move it, pull a corner to resize it, or start from a preset.</p>
+            </div>
             <span className="flex-1" />
             <button
               type="button"
@@ -600,11 +656,12 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
         ) : (
           <>
             <span className="flex-1" />
-            <span className="pb-px text-meta text-white/50">or press and hold any tile</span>
+            {/* the long press is a shortcut, so it is said where shortcuts are said */}
             <button
               type="button"
               onClick={() => onEditing(true)}
-              className="flex h-10 cursor-pointer items-center gap-2 whitespace-nowrap rounded-control border border-white/18 bg-[rgba(10,8,10,.45)] px-4.5 text-body font-bold transition-colors hover:bg-white/10"
+              title="Or press and hold any tile"
+              className={`${GHOST} flex items-center gap-2 bg-ground/60`}
             >
               <GridIcon />
               Edit home
@@ -613,6 +670,16 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
         )}
       </div>
 
+      {layout && editing && (
+        <Presets
+          layout={layout}
+          onPick={(name, next) => {
+            setApplied({ name, was: layout });
+            commit(next);
+          }}
+        />
+      )}
+
       {loadError && <Note>{loadError}</Note>}
       {saveError && <Note>{saveError}</Note>}
 
@@ -620,7 +687,12 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
         ref={containerRef}
         // Only an empty home needs this: the tiles give the container its height, and
         // without them it is a nought-pixel box that no drop can be over.
-        style={rows > bottom(list) ? { paddingBottom: rows * (ROW_H + GAP) } : undefined}
+        // only the rows the tiles do not already account for
+        style={
+          rows > bottom(list)
+            ? { paddingBottom: (rows - bottom(list)) * (ROW_H + GAP) }
+            : undefined
+        }
         className={`relative ${editing ? 'ra-editing' : ''}`}
       >
         {/* The grid under the grid: somewhere to aim. It ends where the tiles end —
@@ -705,6 +777,9 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
                   aria-label={editing ? `${NAMES[w.kind]}. Arrows move, shift and arrows resize` : undefined}
                   onKeyDown={onTileKey(w.kind)}
                   onPointerDown={startHold}
+                  // A wheel leaves the pointer exactly where it was, so moveHold never
+                  // sees it and a press held through a scroll opens edit mode.
+                  onWheel={cancelHold}
                   onPointerMove={moveHold}
                   onPointerUp={cancelHold}
                   onPointerCancel={cancelHold}
@@ -777,7 +852,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
                       aria-hidden
                       className="pointer-events-none absolute -inset-1 flex items-end justify-end rounded-[18px] border-2 border-coral p-3"
                     >
-                      <span className="flex h-7 items-center whitespace-nowrap rounded-control bg-coral px-3 text-[12px] font-extrabold text-ink-inverse">
+                      <span className="flex h-7 items-center whitespace-nowrap rounded-control bg-coral px-3 text-meta font-extrabold text-ink-inverse">
                         {sizing.w} × {sizing.h} · {sizeName(sizing.w, sizing.h)}
                       </span>
                     </div>
@@ -790,6 +865,25 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
       </div>
 
       <p aria-live="polite" className="sr-only">{live}</p>
+
+      {applied && (
+        <div
+          role="status"
+          className={TOAST}
+        >
+          {applied.name} layout applied
+          <button
+            type="button"
+            onClick={() => {
+              commit(applied.was);
+              setApplied(null);
+            }}
+            className={UNDO}
+          >
+            Undo
+          </button>
+        </div>
+      )}
 
       {editing && !drag && !moving && (
         <AddButton
@@ -813,7 +907,6 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
           onLift={startDrag}
           dragging={drag?.kind ?? null}
           onClose={() => setSheet(false)}
-          ctx={ctx}
         />
       )}
 
@@ -866,7 +959,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
             binned ? 'border-coral/40 bg-coral/12 text-coral' : 'border-white/8 bg-raised/72 text-white/78'
           }`}
         >
-          <svg
+          <svg aria-hidden="true"
             width="20"
             height="20"
             viewBox="0 0 24 24"
@@ -878,7 +971,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
           >
             <path d="M12 5v14M18 11l-6 6-6-6" />
           </svg>
-          <span className="whitespace-nowrap text-meta font-bold uppercase tracking-[0.32em]">
+          <span className="whitespace-nowrap text-meta font-bold ">
             {/* a new widget goes back where it came from; one already on the home goes away */}
             {moving
               ? binned

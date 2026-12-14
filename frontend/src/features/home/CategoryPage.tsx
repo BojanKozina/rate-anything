@@ -4,8 +4,8 @@ import Scanner from '@/components/Scanner';
 import { CATEGORIES, typeOf } from './homeData';
 import type { CategoryKey } from './homeData';
 import { EmptyShelf, ShelfCard } from './cards';
-import { ChevronLeft, ChevronRight, Close } from '@/components/icons';
-import { DASHED, PILL, Picker, Spinner, activeEdge } from '@/components/controls';
+import { ChevronLeft, ChevronRight, Close, Heart } from '@/components/icons';
+import { DASHED, PILL, Picker, Spinner } from '@/components/controls';
 import type { Option } from '@/components/controls';
 import { STATUS, matches, statusLabel } from '@/features/library/api';
 import type { LibraryItem, MediaType, Status } from '@/features/library/api';
@@ -24,7 +24,12 @@ const STATUS_FILTERS: Status[] = [
   STATUS.finished,
   STATUS.gaveUp
 ];
-const SORTS = ['Recently added', 'Highest rated', 'Lowest rated'] as const;
+const SORTS = [
+  'Recently added',
+  'Recently finished',
+  'Highest rated',
+  'Lowest rated'
+] as const;
 type Sort = (typeof SORTS)[number];
 
 const newest = (a: LibraryItem, b: LibraryItem) => b.addedAt.localeCompare(a.addedAt);
@@ -35,7 +40,7 @@ const Arrow = ({ dir, onClick, off, className = '' }: { dir: -1 | 1; onClick: ()
     onClick={onClick}
     disabled={off}
     aria-label={dir < 0 ? 'Previous' : 'Next'}
-    className={`${className} flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/18 bg-raised/60 text-title leading-none ${
+    className={`${className} flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/20 bg-raised/60 text-title leading-none ${
       off ? 'cursor-default opacity-30' : 'cursor-pointer hover:bg-white/12'
     }`}
   >
@@ -100,20 +105,21 @@ function Background({ category, live }: { category: CategoryKey; live: boolean }
 function PagedRow({
   title,
   items,
-  count,
   lead,
+  compact,
   empty
 }: {
   title: string;
+  /** small posters, five to a row (six squeezes the stars off the card) — favourites are for recognising, not reading */
+  compact?: boolean;
   items: LibraryItem[];
-  count?: boolean;
   /** the row that answers "what now" — fewer, bigger cards and a heavier heading */
   lead?: boolean;
   empty: string;
 }) {
   const [first, setFirst] = useState(0);
   const [all, setAll] = useState(false);
-  const per = lead ? 3 : PAGE;
+  const per = lead ? 3 : compact ? 5 : PAGE;
   const pageable = items.length > per;
   const last = Math.max(0, items.length - per);
   const start = Math.min(first, last);
@@ -121,12 +127,15 @@ function PagedRow({
   const cardWidth = `calc((100% - ${(per - 1) * 20}px) / ${per})`;
 
   return (
+    // no panel: a hairline under the heading and the spacing between rows do the
+    // separating, so covers are the only objects on the page
     <section>
-      <div className="mb-4 flex items-baseline justify-between gap-4">
-        <h2 className={`whitespace-nowrap font-bold ${lead ? 'text-section' : 'text-title'}`}>
-          {title}
-          {count && items.length > 0 && <span className="ml-2 text-body font-normal text-white/55">{items.length}</span>}
-        </h2>
+      <div className="mb-5 flex items-end justify-between gap-4 border-b border-white/10 pb-3">
+        <div className="min-w-0">
+          <h2 className={`whitespace-nowrap font-bold ${lead ? 'text-section' : 'text-title'}`}>
+            {title}
+          </h2>
+        </div>
         {pageable && (
           <button type="button" onClick={() => setAll(a => !a)} className={PILL}>
             {all ? 'Show less' : 'See all'}
@@ -144,9 +153,9 @@ function PagedRow({
             <Arrow dir={-1} off={start === 0} onClick={() => setFirst(Math.max(0, start - per))}
                    className="absolute -left-15 top-1/2 -translate-y-1/2" />
           )}
-          {/* flex + justify-center centres a short row; the width keeps each card
-              exactly as wide as it would be in a full row of four */}
-          <div className="flex min-w-0 flex-1 flex-wrap justify-center gap-5">
+          {/* a short row starts under its heading, as a band reads left to right; the
+              width keeps each card exactly as wide as it would be in a full row */}
+          <div className="flex min-w-0 flex-1 flex-wrap gap-5">
             {(all ? items : items.slice(start, start + per)).map(i => (
               <div key={i.mediaId} style={{ width: cardWidth }}>
                 <ShelfCard item={i} fill lead={lead} />
@@ -222,6 +231,10 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
   const filtered = useMemo(() => {
     const list = byStars(byStatus(pool));
     if (sort === 'Recently added') return [...list].sort(newest);
+    if (sort === 'Recently finished')
+      // unfinished sinks to the bottom
+      return [...list].sort((a, b) =>
+        !a.finishedAt !== !b.finishedAt ? (a.finishedAt ? -1 : 1) : (b.finishedAt ?? '').localeCompare(a.finishedAt ?? '') || newest(a, b));
     // unrated always sinks to the bottom, whichever direction is chosen
     const dir = sort === 'Highest rated' ? -1 : 1;
     return [...list].sort((a, b) => {
@@ -288,61 +301,95 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
       <div className="mb-4 flex items-baseline justify-between gap-4">
         <h2 className="whitespace-nowrap text-title font-bold">
           Everything in here
-          <span className="ml-2 text-body font-normal text-white/55">
-            {narrowed ? `${filtered.length} of ${items.length}` : filtered.length} {noun}
-          </span>
+          {/* only when the filters hide something: then the number is news */}
+          {narrowed && (
+            <span className="ml-2 text-body font-normal text-white/55">
+              {filtered.length} of {items.length} {noun}
+            </span>
+          )}
         </h2>
       </div>
 
-      <div className="sticky top-0 z-40 -mx-4 mb-5 flex flex-wrap items-center gap-2.5 bg-ground px-4 py-2.5">
-        <Picker name="Status" value={status} options={statusOptions} active={status !== 'all'}
-                openId={openId} setOpenId={setOpenId} onPick={setStatus} />
-        <Picker name="Rating" value={stars} options={starOptions} active={stars !== 'any'}
-                openId={openId} setOpenId={setOpenId} onPick={setStars} />
-        <Picker name="Sort" value={sort} options={SORTS.map(s => ({ value: s, label: s }))}
-                active={sort !== SORTS[0]}
-                openId={openId} setOpenId={setOpenId} onPick={v => setSort(v as Sort)} />
-        <label
-          className="flex h-10 cursor-pointer items-center gap-2.5 rounded-control border bg-panel/85 px-3.5 text-meta font-semibold transition-colors hover:bg-raised"
-          style={activeEdge(favOnly)}
-        >
-          <input
-            type="checkbox"
-            checked={favOnly}
-            onChange={e => setFavOnly(e.target.checked)}
-            className="h-4 w-4 cursor-pointer accent-coral"
-          />
-          Favourites only
-          <span className="font-normal text-ink-faint">{searched.filter(i => i.favourited).length}</span>
-        </label>
-        <div className="relative ml-auto">
-          <input
-            ref={search}
-            value={q}
-            onChange={e => setQ(e.target.value)}
-            placeholder={`Search your ${noun}  /`}
-            aria-label={`Search your ${noun}`}
-            className="h-10 w-62 rounded-control border border-white/16 bg-panel/85 pl-3.5 pr-16 text-meta text-white outline-none transition-colors placeholder:text-ink-faint focus:border-coral focus:shadow-ring"
-          />
-          <div className="absolute inset-y-0 right-2.5 flex items-center gap-2">
-            {filtering && <Spinner label="Filtering" />}
-            {q && (
-              <button
-                type="button"
-                onClick={() => setQ('')}
-                aria-label="Clear search"
-                className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-body text-white/45 hover:bg-white/10 hover:text-white"
-              >
-                <Close size={14} />
-              </button>
-            )}
+      {/* search and the order on top; status as one-click chips below, because
+          "show me what I'm playing" should be one click, not open-pick-close */}
+      <div className="sticky top-0 z-40 -mx-4 mb-6 flex flex-col gap-3 border-b border-white/8 bg-ground/92 px-4 pb-3 pt-2.5 backdrop-blur-[10px]">
+        <div className="flex items-center gap-2.5">
+          <div className="relative min-w-0 flex-1">
+            <input
+              ref={search}
+              value={q}
+              onChange={e => setQ(e.target.value)}
+              placeholder={`Search your ${noun}`}
+              aria-label={`Search your ${noun}`}
+              className="h-10 w-full rounded-control border border-white/14 bg-panel/85 pl-3.5 pr-16 text-meta text-white outline-none transition-colors placeholder:text-ink-faint focus:border-coral focus:shadow-ring"
+            />
+            <div className="absolute inset-y-0 right-3 flex items-center gap-2">
+              {filtering && <Spinner label="Filtering" />}
+              {q ? (
+                <button
+                  type="button"
+                  onClick={() => setQ('')}
+                  aria-label="Clear search"
+                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-body text-white/45 hover:bg-white/10 hover:text-white"
+                >
+                  <Close size={14} />
+                </button>
+              ) : (
+                <kbd className="rounded-[3px] border border-white/16 px-1.5 text-micro text-white/45">/</kbd>
+              )}
+            </div>
           </div>
+          <Picker wide name="Rating" value={stars} options={starOptions} active={stars !== 'any'}
+                  openId={openId} setOpenId={setOpenId} onPick={setStars} />
+          <Picker wide name="Sort" value={sort} options={SORTS.map(s => ({ value: s, label: s }))}
+                  active={sort !== SORTS[0]}
+                  openId={openId} setOpenId={setOpenId} onPick={v => setSort(v as Sort)} />
         </div>
-        {narrowed && (
-          <button type="button" onClick={clear} className={PILL}>
-            Clear filters
+
+        <div role="radiogroup" aria-label="Status" className="flex flex-wrap items-center gap-x-5 gap-y-1">
+          {statusOptions.map(o => {
+            const on = status === o.value;
+            return (
+              <button
+                key={o.value}
+                type="button"
+                role="radio"
+                aria-checked={on}
+                disabled={!on && o.count === 0}
+                onClick={() => setStatus(o.value)}
+                // plain text with an underline for the one you are on: no pills
+                className={`flex h-8 cursor-pointer items-center gap-1.5 border-b-2 text-meta font-semibold transition-colors disabled:cursor-default disabled:opacity-35 ${
+                  on ? 'border-coral text-white' : 'border-transparent text-white/60 hover:text-white'
+                }`}
+              >
+                {o.label}
+                <span className="tabular-nums text-white/40">{o.count}</span>
+              </button>
+            );
+          })}
+          <span className="h-4 w-px bg-white/12" aria-hidden />
+          <button
+            type="button"
+            aria-pressed={favOnly}
+            onClick={() => setFavOnly(f => !f)}
+            className={`flex h-8 cursor-pointer items-center gap-1.5 border-b-2 text-meta font-semibold transition-colors ${
+              favOnly ? 'border-coral text-coral-soft' : 'border-transparent text-white/60 hover:text-white'
+            }`}
+          >
+            <Heart size={13} on={favOnly} />
+            Favourites
+            <span className="tabular-nums text-white/40">{searched.filter(i => i.favourited).length}</span>
           </button>
-        )}
+          {narrowed && (
+            <button
+              type="button"
+              onClick={clear}
+              className="ml-auto cursor-pointer px-2 text-meta font-semibold text-white/60 transition-colors hover:text-white"
+            >
+              Clear filters
+            </button>
+          )}
+        </div>
       </div>
 
       <p aria-live="polite" className="sr-only">
@@ -398,12 +445,14 @@ type Props = {
   category: CategoryKey;
   live: boolean;
   items: LibraryItem[];
+  /** The shelves have answered; until then no items is "not known", not empty. */
+  ready?: boolean;
   loadError?: string;
   onRetry?: () => void | Promise<void>;
   onAdd: () => void;
 };
 
-export default function CategoryPage({ category, live, items, loadError, onRetry, onAdd }: Props) {
+export default function CategoryPage({ category, live, items, ready = true, loadError, onRetry, onAdd }: Props) {
   const [retrying, setRetrying] = useState(false);
   const cat = CATEGORIES[category];
   const type = typeOf(category);
@@ -426,13 +475,13 @@ export default function CategoryPage({ category, live, items, loadError, onRetry
       <div
         aria-hidden
         className="absolute inset-0"
-        style={{ background: 'linear-gradient(180deg, rgba(11,9,9,.55) 0%, rgba(11,9,9,.72) 45%, rgba(11,9,9,.94) 80%)' }}
+        style={{ background: 'linear-gradient(180deg, rgba(11,9,9,.7) 0%, rgba(11,9,9,.84) 40%, rgba(11,9,9,.96) 75%)' }}
       />
 
       <div ref={scroller} className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin">
         <div className="mx-auto flex max-w-[1480px] flex-col gap-14 px-30 pb-40 pt-10">
 
-          <h1 className="-mb-6 text-display font-bold">{cat.name}</h1>
+          <h1 className="text-display font-bold">{cat.name}</h1>
 
           {loadError ? (
             <div className="flex flex-col items-start gap-3 rounded-panel border border-coral-soft/35 bg-coral-soft/8 p-5">
@@ -457,20 +506,19 @@ export default function CategoryPage({ category, live, items, loadError, onRetry
                 </button>
               )}
             </div>
-          ) : mine.length === 0 ? (
+          ) : !ready && items.length === 0 ? null : mine.length === 0 ? (
             <EmptyShelf category={category} onAdd={onAdd} />
           ) : (
             <>
-              {favourites.length > 0 && (
-                <PagedRow title="Your favourites" items={favourites} count empty="" />
-              )}
               <PagedRow
                 title="Pick up where you left off"
                 items={playing}
-                count
                 lead
                 empty={`Nothing in progress yet.`}
               />
+              {favourites.length > 0 && (
+                <PagedRow title="Your favourites" items={favourites} compact empty="" />
+              )}
               <PagedRow
                 title={`Recently ${statusLabel(STATUS.finished, type).toLowerCase()}`}
                 items={finished}

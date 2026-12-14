@@ -169,10 +169,9 @@ export function useDragIn({ layout, width, containerRef, onBinned, onDrop }: Opt
       place(ev.clientX, ev.clientY);
     };
 
-    // The wheel is the only way the page moves during a drag. Dragging towards an edge
-    // used to scroll by itself, which made the bottom of the page retreat from the
-    // pointer; the spare rows are open the whole time instead, so there is nothing to
-    // reach for that a wheel cannot get to.
+    // The wheel is the only way the page moves during a drag: edge autoscroll made
+    // the bottom of the page retreat from the pointer. The spare rows are open the
+    // whole time instead.
     const wheel = (ev: WheelEvent) => {
       const a = arm.current;
       if (!a?.lifted) return;

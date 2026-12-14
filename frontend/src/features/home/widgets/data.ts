@@ -6,6 +6,7 @@
  * Each returns plain data and leaves failure to the caller — a widget that cannot load
  * says so in its own tile rather than taking the page down with it.
  */
+import { FRESH_MS } from '@/features/library/api';
 import { supabase } from '@/lib/supabaseClient';
 import { validate } from './layout';
 import type { Widget } from './layout';
@@ -14,43 +15,64 @@ import type { Logged } from './stats';
 // ------------------------------------------------------------------- what we kept
 
 /**
- * The last answer each of these gave.
- *
- * Coming home from a details page remounts the whole grid, and a grid that has to ask
- * the database before it can draw anything is a blank page every time you press back.
- * It paints from here and the fetch underneath only moves what actually moved. Module
- * scope and stamped with whose it is, the same shape the shelf cache in api.ts uses;
- * signing out drops it.
+ * The last answer each of these gave, so a remounted grid paints at once and the
+ * fetch underneath only moves what moved. Signing out drops it.
  */
-let keptLayout: { who: string; value: Widget[] } | null = null;
-let keptThemes: { of: string; value: Map<number, string[]> } | null = null;
-let keptFriends: { who: string; value: FriendEvent[] } | null = null;
+const recent = new Map<string, { at: number; value: unknown }>();
 
-export const cachedLayout = (userId: string) => (keptLayout?.who === userId ? keptLayout.value : null);
-export const cachedFriends = (userId: string) => (keptFriends?.who === userId ? keptFriends.value : null);
+/** The answer if it is still current. A miss means the caller has to go and ask. */
+const fresh = <T>(key: string): T | null => {
+  const hit = recent.get(key);
+  return hit && Date.now() - hit.at < FRESH_MS ? (hit.value as T) : null;
+};
+/** Whatever was last learned, at any age — enough to paint while a fetch runs. */
+const remembered = <T>(key: string): T | null => (recent.get(key)?.value as T | undefined) ?? null;
+const remember = <T>(key: string, value: T): T => {
+  recent.set(key, { at: Date.now(), value });
+  return value;
+};
+
+const layoutKey = (userId: string) => `layout:${userId}`;
+const friendsKey = (userId: string) => `friends:${userId}`;
 /** Keyed by the exact shelf it was asked about: a different shelf is a different answer. */
-export const cachedThemes = (mediaIds: readonly number[]) =>
-  keptThemes?.of === String(mediaIds) ? keptThemes.value : null;
+const themesKey = (mediaIds: readonly number[]) => `themes:${mediaIds}`;
+export const takesKey = (media: string) => `takes:${media}`;
+export const twinsKey = (media: string) => `twins:${media}`;
+export const picksKey = (seedId: number, media: string) => `picks:${seedId}:${media}`;
+export const skippedKey = (userId: string) => `skipped:${userId}`;
 
-export const clearWidgetCache = () => {
-  keptLayout = null;
-  keptThemes = null;
-  keptFriends = null;
+export const cachedLayout = (userId: string) => remembered<Widget[]>(layoutKey(userId));
+export const cachedFriends = (userId: string) => remembered<FriendEvent[]>(friendsKey(userId));
+export const cachedThemes = (mediaIds: readonly number[]) =>
+  remembered<Map<number, string[]>>(themesKey(mediaIds));
+/** For the tiles that fetch through useRemote, which seeds itself by key. */
+export const cachedRemote = remembered;
+
+export const clearWidgetCache = () => recent.clear();
+
+/**
+ * Drops the answers that depend on the user's own ratings and shelf: Hot takes,
+ * the picks and Taste twin. Called after every write from the home, or a title
+ * rated or shelved a moment ago comes back from the cache as if nothing happened.
+ */
+export const forgetCommunity = () => {
+  for (const key of [...recent.keys()]) {
+    if (/^(takes|twins|picks):/.test(key)) recent.delete(key);
+  }
 };
 
 // ------------------------------------------------------------------ the layout
 
 /** The saved arrangement, or the default when there is none or it no longer fits. */
 export async function loadLayout(userId: string): Promise<Widget[]> {
-  const { data, error } = await supabase
-    .from('profiles')
-    .select('home_layout')
-    .eq('id', userId)
-    .maybeSingle();
+  return fresh<Widget[]>(layoutKey(userId)) ?? (await askLayout(userId));
+}
+
+async function askLayout(userId: string): Promise<Widget[]> {
+  // home_layout is not readable from the table: my_settings() returns only the caller's
+  const { data, error } = await supabase.rpc('my_settings').maybeSingle<{ home_layout: unknown }>();
   if (error) throw error;
-  const layout = validate(data?.home_layout);
-  keptLayout = { who: userId, value: layout };
-  return layout;
+  return remember(layoutKey(userId), validate(data?.home_layout));
 }
 
 /** Overwrites the whole arrangement. The layout is one value; there is no merging it. */
@@ -66,18 +88,17 @@ export async function saveLayout(userId: string, layout: Widget[]) {
     .single();
   if (error) throw error;
   // or the next visit would paint the arrangement this one just replaced
-  keptLayout = { who: userId, value: layout };
+  remember(layoutKey(userId), layout);
 }
 
 // ------------------------------------------------------------------- the themes
 
 /** Theme names per media id, for the shelf ids handed in. */
 export async function fetchThemes(mediaIds: readonly number[]): Promise<Map<number, string[]>> {
+  const held = fresh<Map<number, string[]>>(themesKey(mediaIds));
+  if (held) return held;
   const out = new Map<number, string[]>();
-  const keep = () => {
-    keptThemes = { of: String(mediaIds), value: out };
-    return out;
-  };
+  const keep = () => remember(themesKey(mediaIds), out);
   if (!mediaIds.length) return keep();
 
   const { data, error } = await supabase
@@ -120,37 +141,35 @@ export type FriendEvent = {
 const FEED_MAX = 60;
 
 /**
- * What the people you follow have logged lately, newest first.
+ * What your friends have logged lately, newest first.
  *
- * RLS already decides what is visible — a followed user's rows are readable, a
- * stranger's are not — so this asks for everything and lets the database refuse. An
- * empty result is the honest answer for someone who follows nobody.
+ * RLS already decides what is visible — a friend's rows are readable, a stranger's
+ * are not — so this asks for everything and lets the database refuse. An empty
+ * result is the honest answer for someone with no friends yet.
  */
 export async function fetchFriendFeed(userId: string): Promise<FriendEvent[]> {
+  const held = fresh<FriendEvent[]>(friendsKey(userId));
+  if (held) return held;
   const { data: follows, error: followError } = await supabase
     .from('follows')
-    .select('followee_id')
-    .eq('follower_id', userId)
+    .select('follower_id, followee_id')
     // accepted only: a request still waiting is not a friend, and the read policies
     // would refuse their rows anyway — this just stops asking about them
-    .eq('accepted', true);
+    .eq('accepted', true)
+    // either side: one accepted row is a friendship, whoever asked
+    .or(`follower_id.eq.${userId},followee_id.eq.${userId}`);
   if (followError) throw followError;
 
-  const ids = (follows ?? []).map(f => f.followee_id as string);
-  const keep = (events: FriendEvent[]) => {
-    keptFriends = { who: userId, value: events };
-    return events;
-  };
+  const ids = (follows ?? []).map(f => (f.follower_id === userId ? f.followee_id : f.follower_id) as string);
+  const keep = (events: FriendEvent[]) => remember(friendsKey(userId), events);
   if (!ids.length) return keep([]);
 
   const { data: rows, error } = await supabase
     .from('user_media')
     .select('user_id, media_id, status, rating, finished_at, rated_at, created_at, cover_asset_id')
     .in('user_id', ids)
-    // last_event_at, not created_at: the feed shows the newest thing that happened to
-    // a row, so cutting on when the row was first shelved threw away exactly the
-    // activity it claims to show — a book shelved last year and finished this morning
-    // never reached the page. The column is generated; see user_media.sql.
+    // last_event_at, not created_at: a book shelved last year and finished this
+    // morning is news today. The column is generated; see user_media.sql.
     .order('last_event_at', { ascending: false })
     .limit(FEED_MAX);
   if (error) throw error;
@@ -226,4 +245,159 @@ function latest(...options: Stamped[]): [string, FriendEvent['verb']] {
     if (at && (!best || at > best[0])) best = [at, verb];
   }
   return best ?? [new Date(0).toISOString(), 'shelved'];
+}
+
+// ------------------------------------------------------- what other people think
+
+/**
+ * The three widgets that are about everyone else.
+ *
+ * All three go through a database function rather than a query. `user_media` is read
+ * behind `can_see_profile`, so a signed-in client only ever sees its own rows plus
+ * public and followed profiles — and a community average, a friend's shelf and a title
+ * the user has never met are all on the far side of that. The functions run as their
+ * owner, take the caller from `auth.uid()`, and return only the shaped answer.
+ *
+ * Cached for FRESH_MS like the rest; forgetCommunity drops them after any write from
+ * the home, so a title just rated or shelved is not offered back.
+ */
+
+export type HotTake = {
+  mediaId: number;
+  title: string;
+  type: Logged['type'];
+  cover: string | null;
+  yours: number;
+  theirs: number;
+  raters: number;
+  /** True when the user scored it below the average: the line reads "Harsher than…". */
+  harsher: boolean;
+  /** The share of other raters on the other side of you, 0-100. */
+  beat: number;
+};
+
+export async function fetchHotTakes(media: string): Promise<HotTake[]> {
+  const held = fresh<HotTake[]>(takesKey(media));
+  if (held) return held;
+  const { data, error } = await supabase.rpc('hot_takes', { media });
+  if (error) throw error;
+  return remember(takesKey(media), (data ?? []).map((r: Record<string, unknown>) => ({
+    mediaId: Number(r.media_id),
+    title: String(r.title),
+    type: r.kind as Logged['type'],
+    cover: (r.cover as string) ?? null,
+    yours: Number(r.yours),
+    theirs: Number(r.theirs),
+    raters: Number(r.raters),
+    harsher: Boolean(r.harsher),
+    beat: Number(r.beat ?? 0)
+  })));
+}
+
+export type Pick = {
+  mediaId: number;
+  title: string;
+  type: Logged['type'];
+  cover: string | null;
+  /** 0-100. Scaled against the best match in the same answer, not an absolute score. */
+  match: number;
+  reason: string;
+};
+
+export async function fetchPicks(seedId: number, media: string): Promise<Pick[]> {
+  const held = fresh<Pick[]>(picksKey(seedId, media));
+  if (held) return held;
+  const { data, error } = await supabase.rpc('recommendations_for', {
+    seed_id: seedId,
+    media
+  });
+  if (error) throw error;
+  return remember(picksKey(seedId, media), (data ?? []).map((r: Record<string, unknown>) => ({
+    mediaId: Number(r.media_id),
+    title: String(r.title),
+    type: r.kind as Logged['type'],
+    cover: (r.cover as string) ?? null,
+    match: Number(r.match ?? 0),
+    reason: String(r.reason ?? '')
+  })));
+}
+
+export type Twin = {
+  id: string;
+  username: string;
+  avatar: string | null;
+  shared: number;
+  agree: number;
+  /** 0-100: the share of shared titles the two of them scored within a star of. */
+  match: number;
+  /** The thing they loved that the user has not shelved. Null when there is none. */
+  pick: { mediaId: number; title: string; type: Logged['type']; cover: string | null; rating: number } | null;
+};
+
+export async function fetchTwins(media: string): Promise<Twin[]> {
+  const held = fresh<Twin[]>(twinsKey(media));
+  if (held) return held;
+  const { data, error } = await supabase.rpc('taste_twins', { media });
+  if (error) throw error;
+  return remember(twinsKey(media), (data ?? []).map((r: Record<string, unknown>) => ({
+    id: String(r.friend_id),
+    username: String(r.username),
+    avatar: (r.profile_image_url as string) ?? null,
+    shared: Number(r.shared),
+    agree: Number(r.agree),
+    match: Number(r.match ?? 0),
+    // the lateral join leaves these null when the friend has nothing new to offer
+    pick: r.pick_media_id
+      ? {
+          mediaId: Number(r.pick_media_id),
+          title: String(r.pick_title),
+          type: r.pick_kind as Logged['type'],
+          cover: (r.pick_cover as string) ?? null,
+          rating: Number(r.pick_rating)
+        }
+      : null
+  })));
+}
+
+// --------------------------------------------------------------- quick rate
+
+/**
+ * Take a title out of the rate queue without rating it.
+ *
+ * Stamped on the row rather than held in the session: a skip means "stop offering me
+ * this", which has to survive a reload. `null` is the undo.
+ */
+export async function skipRating(userId: string, mediaId: number, at: string | null) {
+  const { error } = await supabase
+    .from('user_media')
+    .update({ rating_skipped_at: at })
+    .eq('user_id', userId)
+    .eq('media_id', mediaId);
+  if (error) throw error;
+  // or a skip made a moment ago is forgotten the next time the home mounts
+  const held = remembered<ReadonlySet<number>>(skippedKey(userId));
+  if (held) {
+    const next = new Set(held);
+    if (at) next.add(mediaId);
+    else next.delete(mediaId);
+    remember<ReadonlySet<number>>(skippedKey(userId), next);
+  }
+}
+
+/**
+ * The titles the user has waved past Quick rate.
+ *
+ * A query of its own rather than a column on the library read, so a failure here
+ * costs one tile its memory instead of taking every shelf down with it.
+ */
+export async function fetchSkipped(userId: string): Promise<ReadonlySet<number>> {
+  const held = fresh<ReadonlySet<number>>(skippedKey(userId));
+  if (held) return held;
+  const { data, error } = await supabase
+    .from('user_media')
+    .select('media_id')
+    .eq('user_id', userId)
+    .not('rating_skipped_at', 'is', null);
+  if (error) throw error;
+  return remember<ReadonlySet<number>>(skippedKey(userId), new Set((data ?? []).map(r => Number(r.media_id))));
 }

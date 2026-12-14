@@ -15,6 +15,7 @@ import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { MemoryRouter } from 'react-router';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { Mock } from 'vitest';
 import { COLS, GAP, KINDS, NAMES, defaultLayout } from './layout';
 import type { Widget } from './layout';
 
@@ -42,11 +43,24 @@ vi.mock('./data', () => ({
   cachedLayout: vi.fn(() => null),
   cachedThemes: () => null,
   cachedFriends: () => null,
+  // nothing remembered either: a test's fetch mock is the only answer there is
+  cachedRemote: () => null,
+  takesKey: (media: string) => `takes:${media}`,
+  twinsKey: (media: string) => `twins:${media}`,
+  picksKey: (id: number, media: string) => `picks:${id}:${media}`,
+  skippedKey: (userId: string) => `skipped:${userId}`,
   clearWidgetCache: () => {},
+  forgetCommunity: () => {},
   loadLayout: vi.fn(async () => defaultLayout()),
   saveLayout: vi.fn(async (...args: unknown[]) => void saved(...args)),
   fetchThemes: vi.fn(async () => new Map([[1, ['Stealth', 'Sci-fi']]])),
-  fetchFriendFeed: vi.fn(async () => [])
+  fetchFriendFeed: vi.fn(async () => []),
+  // the three that ask the server about other people: empty unless a test says so
+  fetchHotTakes: vi.fn(async () => []),
+  fetchPicks: vi.fn(async () => []),
+  fetchTwins: vi.fn(async () => []),
+  fetchSkipped: vi.fn(async () => new Set<number>()),
+  skipRating: vi.fn(async () => {})
 }));
 
 // api.ts boots a Supabase client at import time, which needs a browser it does not
@@ -58,6 +72,9 @@ vi.mock('@/features/library/api', () => ({
   },
   errText: (_e: unknown, fallback: string) => fallback,
   libraryOwner: () => 'me',
+  // what the shelf holds right now: the backlog buttons ask it before writing
+  cachedLibrary: vi.fn(() => []),
+  removeFromLibrary: vi.fn(async () => {}),
   setShelfState: vi.fn(async () => {})
 }));
 
@@ -302,6 +319,13 @@ const click = async (el: Element | null) => {
   await act(async () => void (el as HTMLElement).click());
 };
 
+/** The day panel shrinks before it unmounts, so closing it is not done on the click. */
+const shutOut = async () => {
+  await act(async () => {
+    await new Promise(r => setTimeout(r, 500));
+  });
+};
+
 const press = async (el: Element, key: string, shiftKey = false) => {
   await act(async () => {
     el.dispatchEvent(new window.KeyboardEvent('keydown', { key, shiftKey, bubbles: true }));
@@ -340,8 +364,7 @@ describe('widgets against real data', () => {
     }));
     expect(host.textContent).toContain('Dishonored 2');
     expect(host.textContent).toContain('Playing'); // a game is played, not watched
-    // one dot per item, the first one current — the counter that used to say this
-    // squeezed the title down to "Pick up where yo…"
+    // one dot per item, the first one current, so the title keeps its room
     expect(host.querySelectorAll('[aria-label^="Show "]')).toHaveLength(2);
     expect(host.querySelector('[aria-current="true"]')!.getAttribute('aria-label')).toBe('Show Dishonored 2');
     expect(host.textContent).not.toContain('1 of 2');
@@ -359,16 +382,152 @@ describe('widgets against real data', () => {
     expect(host.textContent).toContain('Second');
   });
 
-  it('Continue marks a thing finished through the shelf, not behind its back', async () => {
+  const markFinished = async (label = 'Mark finished') =>
+    await click([...host.querySelectorAll('button')].find(b => b.textContent === label)!);
+  const step = () => host.querySelector('[role="dialog"][aria-label^="Rate"]');
+  const star = (n: number) =>
+    step()!.querySelector(`[aria-label="Rate ${n} of 5"]`) as HTMLButtonElement;
+
+  it('asks how it was before it writes anything', async () => {
     const { setShelfState } = await import('@/features/library/api');
     await only('continue');
     await mount(grid({ items: [shelf({ mediaId: 7, title: 'Darkwood' })] }));
 
-    await click([...host.querySelectorAll('button')].find(b => b.textContent === 'Mark finished')!);
+    await markFinished();
+    expect(step()).not.toBeNull();
+    expect(step()!.textContent).toContain('How was Darkwood?');
+    expect(setShelfState).not.toHaveBeenCalled(); // nothing saved yet
+  });
+
+  it('starts the keyboard on a whole star, not a half of one', async () => {
+    await only('continue');
+    await mount(grid({ items: [shelf({ mediaId: 7, title: 'Darkwood', rating: 0 })] }));
+    await markFinished();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Rate 1 of 5');
+    // and nothing is previewed until the pointer says so
+    expect(step()!.querySelector('[aria-live="polite"]')!.textContent).toBe('Tap to rate');
+  });
+
+  it('opens on the rating it already has', async () => {
+    await only('continue');
+    await mount(grid({ items: [shelf({ mediaId: 7, title: 'Darkwood', rating: 4 })] }));
+    await markFinished();
+    expect(document.activeElement?.getAttribute('aria-label')).toBe('Rate 4 of 5');
+    expect(step()!.querySelector('[aria-live="polite"]')!.textContent).toBe('Really liked it');
+  });
+
+  it('Continue finishes and rates in one write, not two', async () => {
+    // two writes is a window where a crash leaves a finished thing with no rating
+    const { setShelfState } = await import('@/features/library/api');
+    await only('continue');
+    await mount(grid({ items: [shelf({ mediaId: 7, title: 'Darkwood' })] }));
+
+    await markFinished();
+    await click(star(4));
+    expect(setShelfState).toHaveBeenCalledTimes(1);
     expect(setShelfState).toHaveBeenCalledWith(
-      'me', 7, expect.objectContaining({ status: 'finished' })
+      'me', 7, expect.objectContaining({ status: 'finished', rating: 4 })
     );
-    expect(host.textContent).toContain('Undo');
+    expect(step()).toBeNull();
+    expect(host.textContent).toContain('Darkwood · finished · ★ 4');
+  });
+
+  it('skips the rating without touching one that was already there', async () => {
+    const { setShelfState } = await import('@/features/library/api');
+    await only('continue');
+    await mount(grid({ items: [shelf({ mediaId: 7, title: 'Darkwood', rating: 3 })] }));
+
+    await markFinished();
+    await click([...step()!.querySelectorAll('button')].find(b => b.textContent === 'Skip rating')!);
+    const patch = (setShelfState as Mock).mock.calls[0][2];
+    expect(patch.status).toBe('finished');
+    expect('rating' in patch).toBe(false); // left alone, not cleared
+    expect(host.textContent).toContain('Darkwood · finished');
+    expect(host.textContent).not.toContain('★');
+  });
+
+  it('backs out of the rating step without writing', async () => {
+    const { setShelfState } = await import('@/features/library/api');
+    await only('continue');
+    await mount(grid({ items: [shelf({ mediaId: 7, title: 'Darkwood' })] }));
+
+    await markFinished();
+    await click([...step()!.querySelectorAll('button')].find(b => b.textContent === 'Back')!);
+    expect(step()).toBeNull();
+    expect(setShelfState).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('Darkwood'); // still on the same slide
+
+    // and Escape is the same way out
+    await markFinished();
+    await press(host.querySelector('[data-tile="continue"]')!, 'Escape');
+    expect(step()).toBeNull();
+    expect(setShelfState).not.toHaveBeenCalled();
+  });
+
+  it('puts the old rating back when a finish is undone', async () => {
+    const { setShelfState } = await import('@/features/library/api');
+    await only('continue');
+    await mount(grid({ items: [shelf({ mediaId: 7, title: 'Darkwood', rating: 3 })] }));
+
+    await markFinished();
+    await click(star(5));
+    await click([...host.querySelectorAll('button')].find(b => b.textContent === 'Undo')!);
+    expect(setShelfState).toHaveBeenLastCalledWith(
+      'me', 7, expect.objectContaining({ status: 'in_progress', rating: 3 })
+    );
+  });
+
+  it('clears the rating on undo when there was none before', async () => {
+    const { setShelfState } = await import('@/features/library/api');
+    await only('continue');
+    await mount(grid({ items: [shelf({ mediaId: 7, title: 'Darkwood', rating: 0 })] }));
+
+    await markFinished();
+    await click(star(5));
+    await click([...host.querySelectorAll('button')].find(b => b.textContent === 'Undo')!);
+    expect(setShelfState).toHaveBeenLastCalledWith(
+      'me', 7, expect.objectContaining({ status: 'in_progress', rating: null })
+    );
+  });
+
+  it('puts the old rating back with its old date, not today', async () => {
+    const { setShelfState } = await import('@/features/library/api');
+    await only('continue');
+    const march = '2026-03-04T12:00:00.000Z';
+    await mount(grid({ items: [shelf({ mediaId: 7, title: 'Darkwood', rating: 3, ratedAt: march })] }));
+
+    await markFinished();
+    await click(star(5));
+    await click([...host.querySelectorAll('button')].find(b => b.textContent === 'Undo')!);
+    expect(setShelfState).toHaveBeenLastCalledWith(
+      'me', 7, expect.objectContaining({ status: 'in_progress', rating: 3, ratedAt: march })
+    );
+  });
+
+  it('leaves the rating out of the undo when the rating was skipped', async () => {
+    // it never moved, so writing it back would only re-date it
+    const { setShelfState } = await import('@/features/library/api');
+    await only('continue');
+    await mount(grid({ items: [shelf({ mediaId: 7, title: 'Darkwood', rating: 3 })] }));
+
+    await markFinished();
+    await click([...step()!.querySelectorAll('button')].find(b => b.textContent === 'Skip rating')!);
+    await click([...host.querySelectorAll('button')].find(b => b.textContent === 'Undo')!);
+    const patch = (setShelfState as Mock).mock.lastCall![2];
+    expect(patch.status).toBe('in_progress');
+    expect('rating' in patch).toBe(false);
+  });
+
+  it('says a failed finish failed, instead of offering to undo it', async () => {
+    const { setShelfState } = await import('@/features/library/api');
+    (setShelfState as Mock).mockRejectedValueOnce(new Error('offline'));
+    await only('continue');
+    await mount(grid({ items: [shelf({ mediaId: 7, title: 'Darkwood' })] }));
+
+    await markFinished();
+    await click(star(5));
+    expect(host.textContent).toContain('Could not save that.');
+    expect([...host.querySelectorAll('button')].find(b => b.textContent === 'Undo')).toBeUndefined();
   });
 
   it('keeps the undo reachable when the last in-progress item is finished', async () => {
@@ -376,7 +535,8 @@ describe('widgets against real data', () => {
     await only('continue');
     await mount(grid({ items: [shelf({ mediaId: 7, title: 'Darkwood' })] }));
 
-    await click([...host.querySelectorAll('button')].find(b => b.textContent === 'Mark finished')!);
+    await markFinished();
+    await click(star(4));
     // what really follows: the shelf cache updates and the item leaves the carousel.
     // Same tree, new props, so the widget keeps the undo it is holding.
     await mount(grid({ items: [] }));
@@ -669,12 +829,13 @@ describe('the dashed underlay', () => {
     expect(host.querySelectorAll('.border-dashed.absolute')).toHaveLength(0);
   });
 
-  it('draws twelve columns and stops where the tiles stop', async () => {
+  it('draws twelve columns and one spare row under the tiles', async () => {
     await only('otd', 4, 1);
     await mount(grid({ editing: true }));
-    // one row of layout and nothing under it: edit mode used to add six spare rows,
-    // which is a screenful of empty page to scroll through holding a widget
-    expect(host.querySelectorAll('.border-dashed.absolute')).toHaveLength(12 * 1);
+    // one row of layout plus one to drop into. Six spare rows was a screenful of
+    // empty page to scroll through holding a widget; none at all left a full home
+    // with nowhere to put anything.
+    expect(host.querySelectorAll('.border-dashed.absolute')).toHaveLength(12 * 2);
   });
 
   it('still gives an empty home somewhere to aim', async () => {
@@ -926,7 +1087,7 @@ describe('Continue\u2019s layout', () => {
     const cover = host.querySelector('[aria-label="Open Metal Gear Solid V"]')!;
     const title = [...host.querySelectorAll('span')].find(n => n.textContent === 'Pick up where you left off')!;
 
-    // the header used to live in the text column, which started after the cover
+    // the header spans the tile, not just the text column beside the cover
     expect(cover.parentElement!.contains(title)).toBe(false);
     expect(title.compareDocumentPosition(cover) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
@@ -986,6 +1147,46 @@ const grab = async (card: Element, x = 400, y = 900) => {
 };
 
 const ghostEl = () => host.querySelector('[data-ghost]') as HTMLElement | null;
+
+describe('press and hold to edit', () => {
+  const holdTile = async (onEditing: () => void) => {
+    await mount(grid({ onEditing, items: [shelf()] }));
+    const tile = host.querySelector('[data-tile="continue"]')!;
+    await act(async () => {
+      tile.dispatchEvent(
+        new window.MouseEvent('pointerdown', { bubbles: true, clientX: 400, clientY: 400, button: 0 })
+      );
+    });
+    return tile;
+  };
+
+  /** Longer than HOLD_MS, so a hold that was never cancelled has fired by now. */
+  const outlast = async () => {
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 600));
+    });
+  };
+
+  it('opens edit mode on a long press', async () => {
+    const onEditing = vi.fn();
+    await holdTile(onEditing);
+    await outlast();
+    expect(onEditing).toHaveBeenCalledWith(true);
+  });
+
+  it('lets a scroll through a held button be a scroll', async () => {
+    // A wheel moves the page, not the mouse, so clientX/clientY never change and the
+    // move handler sees nothing: without the wheel cancelling it, scrolling with the
+    // button down drops the whole home into edit mode.
+    const onEditing = vi.fn();
+    const tile = await holdTile(onEditing);
+    await act(async () => {
+      tile.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, deltaY: 120 }));
+    });
+    await outlast();
+    expect(onEditing).not.toHaveBeenCalled();
+  });
+});
 
 describe('dragging a widget out of the sheet', () => {
   const openWith = async (kind: 'streak' = 'streak') => {
@@ -1189,8 +1390,8 @@ describe('the cancel rail', () => {
 
 describe('the drag ghost', () => {
   it('is under the pointer on its very first paint', async () => {
-    // it used to paint once at the window's top-left: the ghost only exists after
-    // React commits, a frame after the move that lifted it
+    // the ghost only exists after React commits, a frame after the move that lifted
+    // it, so it must not paint once at the window's top-left
     await mount(grid({ editing: true }));
     stubGrid();
     await openSheet();
@@ -1308,12 +1509,11 @@ describe('moving the page while holding a widget', () => {
 describe('room to place into', () => {
   const pad = () => (host.querySelector('[class*="relative"]') as HTMLElement).style.paddingBottom;
 
-  it('adds no empty page under a home that has tiles on it', async () => {
-    // a widget in hand used to mean six spare rows below the grid — over a thousand
-    // pixels of nothing, which the page could scroll down into
+  it('opens exactly one row under a home that has tiles on it', async () => {
+    // a widget in hand must not open over a thousand pixels of empty rows below
     await mount(grid({ editing: true }));
     stubGrid();
-    expect(pad()).toBe('');
+    expect(pad()).toBe(`${180 + 18}px`);
 
     const before = host.querySelectorAll('.border-dashed.absolute').length;
     await openSheet();
@@ -1323,10 +1523,26 @@ describe('room to place into', () => {
 
     // and the underlay still sits the drag out rather than rebuilding every cell
     expect(host.querySelectorAll('.border-dashed.absolute').length).toBe(before);
-    expect(pad()).toBe('');
+    expect(pad()).toBe(`${180 + 18}px`);
 
     await pointer('pointerup', 400, 300);
-    expect(pad()).toBe('');
+    expect(pad()).toBe(`${180 + 18}px`);
+  });
+
+  it('opens one row, not one per tile', async () => {
+    // the bug this guards: padding the container by the whole grid's height rather
+    // than by the spare part of it, so a three-row home grew four rows of empty page
+    const { loadLayout } = await import('./data');
+    vi.mocked(loadLayout).mockResolvedValueOnce([
+      { kind: 'otd', x: 0, y: 0, w: 4, h: 1, media: 'all' },
+      { kind: 'spin', x: 0, y: 1, w: 4, h: 1, media: 'all' },
+      { kind: 'nudge', x: 0, y: 2, w: 4, h: 1, media: 'all' }
+    ] as never);
+    await mount(grid({ editing: true }));
+
+    expect(host.querySelectorAll('[data-tile]')).toHaveLength(3);
+    // three rows of tiles, and still only one spare row under them
+    expect(pad()).toBe(`${180 + 18}px`);
   });
 
   it('is gone once editing is done', async () => {
@@ -1341,7 +1557,7 @@ describe('room to place into', () => {
     await openSheet();
     await grab(cardFor('streak'), 400, 900);
     await pointer('pointermove', 430, 880);
-    // parked deep in what used to be the autoscroll band, for plenty of frames
+    // parked near the bottom edge for plenty of frames: the page must not scroll
     await pointer('pointermove', 430, window.innerHeight - 100);
     await act(async () => void (await new Promise(r => setTimeout(r, 200))));
     expect(host.scrollTop).toBe(0);
@@ -1620,5 +1836,837 @@ describe('getting the save out safely', () => {
 
     await wheel(300);
     expect(host.scrollTop).toBe(300);
+  });
+});
+
+describe('the activity heatmap year', () => {
+  const act_ = () => host.querySelector('[data-tile="streak"]')!;
+  const spans = () => [...act_().querySelectorAll('.grid > span:not([data-undated])')];
+  // the Monday padding is the only thing in the grid that is hidden from the reader
+  const pads = () => spans().filter(s => s.hasAttribute('aria-hidden'));
+  const cells = () => spans().filter(s => !s.hasAttribute('aria-hidden'));
+  /** A day with no title and no pointer is one that has not happened yet. */
+  const future = () => cells().filter(s => (s as HTMLElement).style.pointerEvents === 'none');
+  const stepper = () => act_().querySelector('[aria-live="polite"]')!.textContent;
+  const head = () =>
+    [...act_().querySelectorAll('span')].map(s => s.textContent ?? '')
+      .find(t => /streak|active day/.test(t)) ?? '';
+
+  const year = new Date().getFullYear();
+  /** Where Jan 1 falls in a Monday-first week, which is how many blanks precede it. */
+  const lead = (y: number) => (new Date(y, 0, 1).getDay() + 6) % 7;
+
+  it('draws the shown year end to end, padded to start on a Monday', async () => {
+    await only('streak', 12, 2);
+    await mount(grid({ items: [shelf({ addedAt: `${year}-03-04T12:00:00Z` })] }));
+
+    expect(cells()[0].getAttribute('data-day')).toBe(`${year}-01-01`);
+    // a non-leap year, counted rather than read off the last cell: the tail of the
+    // year is still ahead, and a day that has not happened carries no date to hover
+    expect(cells()).toHaveLength(365);
+    // the blanks come first, so Jan 1 lands in the right row
+    expect(pads()).toHaveLength(lead(year));
+    expect(spans().slice(0, lead(year)).every(s => s.hasAttribute('aria-hidden'))).toBe(true);
+  });
+
+  it('asks for exactly the columns its cells fill', async () => {
+    await only('streak', 12, 2);
+    await mount(grid({ items: [] }));
+    // seven rows, so the column count is the cell count over seven, rounded up
+    expect(getComputedStyle(act_().querySelector('.grid')!).gridTemplateRows).toContain('repeat(7,');
+    expect(spans()).toHaveLength(lead(year) + 365);
+    expect(Math.ceil(spans().length / 7)).toBe(53);
+  });
+
+  it('will not let a day that has not happened be hovered', async () => {
+    await only('streak', 12, 2);
+    await mount(grid({ items: [] }));
+    // this year is not over, so some of it is still ahead
+    expect(future().length).toBeGreaterThan(0);
+    // no date to read out and no hover: it is not an empty day, it is not a day yet
+    expect(future().every(s => !s.hasAttribute('title'))).toBe(true);
+    // and fainter than an empty day, which is the whole point: a year you have not
+    // reached yet must not read as a year you did nothing in
+    const faded = (s: Element) => (s as HTMLElement).style.background;
+    expect(faded(future()[0])).toMatch(/^rgba\(255, 255, 255, 0\.02/);
+    expect(faded(cells()[0])).toBe('rgba(255, 255, 255, 0.06)');
+  });
+
+  it('starts on this year, with nowhere further forward to go', async () => {
+    await only('streak', 12, 2);
+    await mount(grid({ items: [shelf({ addedAt: `${year}-03-04T12:00:00Z` })] }));
+
+    expect(stepper()).toBe(String(year));
+    expect((act_().querySelector('[aria-label="Next year"]') as HTMLButtonElement).disabled).toBe(true);
+    // nothing older than this year is logged, so back is closed too
+    expect((act_().querySelector('[aria-label="Previous year"]') as HTMLButtonElement).disabled).toBe(
+      true
+    );
+  });
+
+  it('steps back as far as the first thing ever logged, and no further', async () => {
+    await only('streak', 12, 2);
+    await mount(grid({ items: [shelf({ addedAt: `${year - 1}-05-05T12:00:00Z` })] }));
+
+    const back = () => act_().querySelector('[aria-label="Previous year"]') as HTMLButtonElement;
+    expect(back().disabled).toBe(false);
+
+    await click(back());
+    expect(stepper()).toBe(String(year - 1));
+    // a year that is over has no run ending today, so it counts its days instead
+    expect(head()).toBe('1 active day');
+    expect(back().disabled).toBe(true);
+    expect(cells()[0].getAttribute('data-day')).toBe(`${year - 1}-01-01`);
+    // a year that is over is all past, so every one of its days can be hovered
+    expect(future()).toHaveLength(0);
+  });
+
+  const bloomOf = () => host.querySelector('[role="dialog"]');
+  const activeCell = () =>
+    [...host.querySelectorAll('[data-tile="streak"] .grid > span')].find(
+      c => c.getAttribute('role') === 'button'
+    )!;
+
+  it('opens a day panel from the square that was clicked', async () => {
+    await only('streak', 12, 2);
+    await mount(grid({
+      items: [shelf({ mediaId: 1, title: 'Tunic', addedAt: `${year}-03-04T09:00:00Z` })]
+    }));
+
+    expect(bloomOf()).toBeNull();
+    await click(activeCell());
+    expect(bloomOf()).not.toBeNull();
+    expect(bloomOf()!.textContent).toContain('Tunic');
+    // the panel names the day it came from, and what happened on it
+    expect(bloomOf()!.getAttribute('aria-label')).toContain('1 game');
+  });
+
+  it('opens from a real point even when the tile has no measurable width', async () => {
+    // jsdom lays nothing out, so the scale correction divides zero by zero. A NaN
+    // clip-path is not an error the browser reports — it just drops the rule, and
+    // the panel opens invisible.
+    await only('streak', 12, 2);
+    await mount(grid({
+      items: [shelf({ mediaId: 1, title: 'Tunic', addedAt: `${year}-03-04T09:00:00Z` })]
+    }));
+
+    await click(activeCell());
+    const clip = (bloomOf() as HTMLElement).style.clipPath;
+    expect(clip).not.toContain('NaN');
+    expect(clip).toMatch(/circle\(\d/);
+  });
+
+  it('leaves an empty day alone', async () => {
+    await only('streak', 12, 2);
+    await mount(grid({ items: [] }));
+    // nothing logged all year, so no square is a button and none can be clicked
+    expect(host.querySelectorAll('[data-tile="streak"] [role="button"]')).toHaveLength(0);
+  });
+
+  it('closes the day panel on its button and on Escape', async () => {
+    await only('streak', 12, 2);
+    await mount(grid({
+      items: [shelf({ mediaId: 1, title: 'Tunic', addedAt: `${year}-03-04T09:00:00Z` })]
+    }));
+
+    await click(activeCell());
+    await click(bloomOf()!.querySelector('[aria-label="Close"]'));
+    // still there, running the circle back down to where it grew from
+    expect((bloomOf() as HTMLElement).style.clipPath).toMatch(/circle\(0px/);
+    await shutOut();
+    expect(bloomOf()).toBeNull();
+
+    await click(activeCell());
+    await press(host.querySelector('[data-tile="streak"]')!, 'Escape');
+    await shutOut();
+    expect(bloomOf()).toBeNull();
+  });
+
+  it('ignores a second close while the panel is still shrinking', async () => {
+    await only('streak', 12, 2);
+    await mount(grid({
+      items: [shelf({ mediaId: 1, title: 'Tunic', addedAt: `${year}-03-04T09:00:00Z` })]
+    }));
+
+    await click(activeCell());
+    await click(bloomOf()!.querySelector('[aria-label="Close"]'));
+    await press(host.querySelector('[data-tile="streak"]')!, 'Escape');
+    await shutOut();
+    expect(bloomOf()).toBeNull();
+
+    // the second close must not have left a timer that shuts the next panel instantly
+    await click(activeCell());
+    expect(bloomOf()).not.toBeNull();
+    await shutOut();
+    expect(bloomOf()).not.toBeNull();
+  });
+
+  /** jsdom lays nothing out, so the row and its cards have to be given widths. */
+  const sizeCovers = (rowWidth: number, cardWidth: number) => {
+    const row = host.querySelector('[data-covers]') as HTMLElement;
+    Object.defineProperty(row, 'clientWidth', { value: rowWidth, configurable: true });
+    for (const c of row.children)
+      Object.defineProperty(c, 'offsetWidth', { value: cardWidth, configurable: true });
+    row.scrollTo = vi.fn();
+    return row;
+  };
+
+  const busyDay = (n: number) =>
+    grid({
+      items: Array.from({ length: n }, (_, i) =>
+        shelf({ mediaId: i + 1, title: `Thing ${i}`, addedAt: `${year}-03-04T0${i % 10}:00:00Z` })
+      )
+    });
+
+  const repage = async () => {
+    await act(async () => void window.dispatchEvent(new window.Event('resize')));
+  };
+
+  it('pages the covers rather than scrolling them', async () => {
+    await only('streak', 12, 2);
+    await mount(busyDay(8));
+    await click(activeCell());
+
+    // 400 wide, less the 44px rails, plus the gap the last card does not owe:
+    // 328 / (132 + 16) = 2 per page, so 8 covers make 4 pages
+    const row = sizeCovers(400, 132);
+    await repage();
+
+    const dots = () => [...bloomOf()!.querySelectorAll('[aria-label^="Covers page"]')];
+    expect(dots()).toHaveLength(4);
+    expect(dots()[0].getAttribute('aria-current')).toBe('true');
+
+    await click(bloomOf()!.querySelector('[aria-label="Next covers"]'));
+    expect((row.scrollTo as Mock).mock.calls[0][0].left).toBe(1 * 2 * 148);
+    expect(dots()[1].getAttribute('aria-current')).toBe('true');
+
+    // the arrows wrap, the way the Continue widget's do
+    await click(bloomOf()!.querySelector('[aria-label="Previous covers"]'));
+    expect(dots()[0].getAttribute('aria-current')).toBe('true');
+    await click(bloomOf()!.querySelector('[aria-label="Previous covers"]'));
+    expect(dots()[3].getAttribute('aria-current')).toBe('true');
+
+    // a dot goes straight there
+    await click(dots()[1]);
+    expect(dots()[1].getAttribute('aria-current')).toBe('true');
+  });
+
+  it('shows no arrows or dots when every cover already fits', async () => {
+    await only('streak', 12, 2);
+    await mount(busyDay(2));
+    await click(activeCell());
+
+    sizeCovers(900, 132); // 900 - 88 + 16 = 828, room for five
+    await repage();
+
+    const panel = bloomOf()!;
+    expect(panel.querySelector('[aria-label="Next covers"]')).toBeNull();
+    expect(panel.querySelector('[aria-label^="Covers page"]')).toBeNull();
+    // and without dots underneath, the panel keeps its ordinary bottom padding
+    expect((panel as HTMLElement).style.paddingBottom).toBe('clamp(12px, 4cqh, 20px)');
+  });
+
+  it('makes room under the cards for the dots', async () => {
+    await only('streak', 12, 2);
+    await mount(busyDay(8));
+    await click(activeCell());
+    sizeCovers(400, 132);
+    await repage();
+    expect((bloomOf() as HTMLElement).style.paddingBottom).toBe('clamp(22px, 7cqh, 32px)');
+  });
+
+  it('leaves the wheel to the page', async () => {
+    // the panel sits over the grid; swallowing the wheel froze the page behind it
+    await only('streak', 12, 2);
+    await mount(busyDay(8));
+    await click(activeCell());
+    sizeCovers(400, 132);
+    await repage();
+
+    const row = host.querySelector('[data-covers]') as HTMLElement;
+    const wheel = new window.WheelEvent('wheel', { bubbles: true, cancelable: true, deltaY: 120 });
+    await act(async () => void row.dispatchEvent(wheel));
+    expect(wheel.defaultPrevented).toBe(false);
+  });
+
+  it('hands the keyboard back to the square it grew from', async () => {
+    await only('streak', 12, 2);
+    await mount(busyDay(2));
+
+    const cell = activeCell() as HTMLElement;
+    await click(cell);
+    await click(bloomOf()!.querySelector('[aria-label="Close"]'));
+    await shutOut(); // the focus goes back once the circle has finished shrinking
+    expect(document.activeElement).toBe(cell);
+  });
+
+  it('opens a day from the keyboard as well as the mouse', async () => {
+    // a focusable square that only answered clicks was a dead end for a keyboard
+    await only('streak', 12, 2);
+    await mount(grid({
+      items: [shelf({ mediaId: 1, title: 'Tunic', addedAt: `${year}-03-04T09:00:00Z` })]
+    }));
+    const cell = activeCell();
+    await act(async () => {
+      cell.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+    });
+    expect(bloomOf()).not.toBeNull();
+  });
+
+  it('leaves the squares alone on a one-row tile', async () => {
+    // a cover is taller than the room one row leaves, so there is no panel to open into
+    await only('streak', 12, 1);
+    await mount(grid({
+      items: [shelf({ mediaId: 1, title: 'Tunic', addedAt: `${year}-03-04T09:00:00Z` })]
+    }));
+
+    // activeCell looks for role=button, which is exactly what must be missing here
+    const cell = [...host.querySelectorAll('[data-tile="streak"] .grid > span')].find(
+      c => c.getAttribute('data-day') === `${year}-03-04`
+    ) as HTMLElement;
+    expect(cell).toBeDefined();
+    expect(cell.getAttribute('role')).toBeNull();
+    expect(cell.style.cursor).toBe('default');
+    await click(cell);
+    expect(bloomOf()).toBeNull();
+  });
+
+  it('closes the day panel when the year moves out from under it', async () => {
+    // the day belongs to the year it was clicked in, so it cannot outlive it
+    await only('streak', 12, 2);
+    await mount(grid({
+      items: [shelf({ mediaId: 1, title: 'Tunic', addedAt: `${year - 1}-03-04T09:00:00Z` })]
+    }));
+
+    await click(act_().querySelector('[aria-label="Previous year"]'));
+    await click(activeCell());
+    expect(bloomOf()).not.toBeNull();
+
+    await click(act_().querySelector('[aria-label="Next year"]'));
+    expect(bloomOf()).toBeNull();
+  });
+
+  const hover = async (cell: Element) => {
+    await act(async () => void cell.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })));
+    await act(async () => void cell.dispatchEvent(new window.MouseEvent('mouseenter', { bubbles: true })));
+  };
+
+  it('names the day and what is on it while a square is hovered', async () => {
+    await only('streak', 12, 2);
+    await mount(grid({
+      items: [
+        shelf({ mediaId: 1, addedAt: `${year}-03-04T09:00:00Z` }),
+        shelf({ mediaId: 2, addedAt: `${year}-03-04T10:00:00Z` }),
+        shelf({ mediaId: 3, addedAt: `${year}-05-05T10:00:00Z` })
+      ]
+    }));
+
+    const dayOf = (key: string) =>
+      [...host.querySelectorAll('[data-tile="streak"] .grid > span')].find(
+        c => c.getAttribute('data-day') === key
+      )!;
+
+    const status = () => act_().querySelector('.text-meta.text-right') as HTMLElement;
+    const says = () => status().textContent;
+    const tint = status().style.color;
+    expect(tint).toBe('rgb(255, 154, 154)'); // #FF9A9A, the All-media wash
+
+    await hover(dayOf(`${year}-03-04`));
+    expect(says()).toBe('4 Mar · 2 things'); // the filter is All, so they are things
+    expect(status().style.color).toBe('rgb(255, 255, 255)'); // white, not the tint
+
+    await hover(dayOf(`${year}-05-05`));
+    expect(says()).toBe('5 May · 1 thing'); // singular at one
+
+    await hover(dayOf(`${year}-03-05`));
+    expect(says()).toBe('5 Mar · nothing');
+
+    // leaving the grid puts the streak back
+    const area = status().closest('[data-tile]')!.querySelector('.grid')!.parentElement!;
+    await act(async () => void area.dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true })));
+    await act(async () => void area.dispatchEvent(new window.MouseEvent('mouseleave', { bubbles: true })));
+    expect(says()).not.toContain('·');
+    expect(says()).toMatch(/streak|active day/);
+    expect(status().style.color).toBe(tint);
+  });
+
+  it('fills the squares in thirds of the busiest day', async () => {
+    // one day with three, one with two, one with one: ceil(n/3 * 3) puts them on
+    // separate steps, and the single one must land on the lightest rather than .6
+    await only('streak', 12, 2);
+    await mount(grid({
+      items: [
+        ...Array.from({ length: 3 }, (_, i) =>
+          shelf({ mediaId: i + 1, addedAt: `${year}-03-04T0${i}:00:00Z` })
+        ),
+        ...Array.from({ length: 2 }, (_, i) =>
+          shelf({ mediaId: 10 + i, addedAt: `${year}-03-05T0${i}:00:00Z` })
+        ),
+        shelf({ mediaId: 20, addedAt: `${year}-03-06T01:00:00Z` })
+      ]
+    }));
+
+    const bg = (key: string) =>
+      ([...host.querySelectorAll('[data-tile="streak"] .grid > span')].find(
+        c => c.getAttribute('data-day') === key
+      ) as HTMLElement).style.background;
+
+    expect(bg(`${year}-03-04`)).toBe('rgb(255, 113, 113)'); // jsdom drops a 1 alpha
+    expect(bg(`${year}-03-05`)).toBe('rgba(255, 113, 113, 0.6)');
+    expect(bg(`${year}-03-06`)).toBe('rgba(255, 113, 113, 0.3)');
+    expect(bg(`${year}-03-07`)).toBe('rgba(255, 255, 255, 0.06)');
+  });
+
+  it('pops the hovered square so it reads as pickable', async () => {
+    await only('streak', 12, 2);
+    await mount(grid({ items: [shelf({ addedAt: `${year}-03-04T09:00:00Z` })] }));
+
+    const cell = cells()[0] as HTMLElement;
+    expect(cell.style.transform).toBe('');
+    await hover(cell);
+    expect(cell.style.transform).toBe('scale(1.3)');
+    expect(cell.style.transition).toContain('transform 0.12s');
+  });
+
+  it('forgets the hovered cell when the year changes', async () => {
+    // the bug this guards: the index is into the old year's cells, so the readout
+    // kept naming a day that is no longer on screen
+    await only('streak', 12, 2);
+    await mount(grid({ items: [shelf({ addedAt: `${year - 1}-05-05T12:00:00Z` })] }));
+
+    const cell = cells()[0];
+    await act(async () => void cell.dispatchEvent(new window.MouseEvent('mouseover', { bubbles: true })));
+    await act(async () => void cell.dispatchEvent(new window.MouseEvent('mouseenter', { bubbles: true })));
+    await click(act_().querySelector('[aria-label="Previous year"]'));
+    expect(head()).toBe('1 active day');
+  });
+});
+
+describe('layout presets in edit mode', () => {
+  const row = () => host.querySelector('[role="group"][aria-label="Layout presets"]');
+  const cards = () => [...(row()?.querySelectorAll('button') ?? [])] as HTMLButtonElement[];
+  const card = (name: string) => cards().find(b => (b.textContent ?? '').startsWith(name))!;
+  const kinds = () =>
+    [...host.querySelectorAll('[data-tile]')].map(t => (t as HTMLElement).dataset.tile!).sort();
+  const toast = () => host.querySelector('[role="status"]');
+
+  it('is not on the page until edit mode is on', async () => {
+    await mount(grid());
+    expect(row()).toBeNull();
+  });
+
+  it('offers one card per preset once editing', async () => {
+    await mount(grid({ editing: true }));
+    expect(cards()).toHaveLength(5);
+    // every card states whether it is the current one, not only the one that is
+    expect(cards().every(b => b.hasAttribute('aria-pressed'))).toBe(true);
+  });
+
+  it('marks the preset the home is already on', async () => {
+    // a fresh home is the default layout, which is what Balanced is
+    await mount(grid({ editing: true }));
+    expect(card('Balanced').getAttribute('aria-pressed')).toBe('true');
+    expect(card('Minimal').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('replaces the whole home with the preset, and saves it', async () => {
+    saved.mockClear();
+    await mount(grid({ editing: true }));
+    expect(kinds()).not.toEqual(['continue', 'streak']);
+
+    await click(card('Minimal'));
+    expect(kinds()).toEqual(['continue', 'streak']);
+    // the tick moves with it, so the row says what the home is now rather than was
+    expect(card('Minimal').getAttribute('aria-pressed')).toBe('true');
+    expect(card('Balanced').getAttribute('aria-pressed')).toBe('false');
+
+    await act(async () => void (await new Promise(r => setTimeout(r, 900))));
+    const sent = saved.mock.calls.at(-1)![1] as { kind: string; media: string }[];
+    expect(sent.map(w => w.kind).sort()).toEqual(['continue', 'streak']);
+    // a preset says nothing about what a tile counts, so each starts on All media
+    expect(sent.every(w => w.media === 'all')).toBe(true);
+  });
+
+  it('puts the old home back when the undo is taken', async () => {
+    await mount(grid({ editing: true }));
+    const before = kinds();
+
+    await click(card('Minimal'));
+    expect(kinds()).not.toEqual(before);
+    expect(toast()!.textContent).toContain('Minimal layout applied');
+
+    await click([...toast()!.querySelectorAll('button')].find(b => b.textContent === 'Undo')!);
+    // a preset throws away an arrangement that took a while to build; this is the
+    // only way back that is not doing it again by hand
+    expect(kinds()).toEqual(before);
+    expect(toast()).toBeNull();
+  });
+
+  it('undoes one preset at a time when they are picked one after another', async () => {
+    // each toast belongs to the preset that raised it, so undoing Social goes back to
+    // Minimal rather than all the way to the home the user started the run on
+    await mount(grid({ editing: true }));
+    await click(card('Minimal'));
+    await click(card('Social'));
+
+    expect(toast()!.textContent).toContain('Social layout applied');
+    await click([...toast()!.querySelectorAll('button')].find(b => b.textContent === 'Undo')!);
+    expect(kinds()).toEqual(['continue', 'streak']); // Minimal, the one just before
+  });
+
+  it('lets the undo go after a few seconds rather than sitting there for ever', async () => {
+    await mount(grid({ editing: true }));
+    await click(card('Minimal'));
+    expect(toast()).not.toBeNull();
+
+    await act(async () => void (await new Promise(r => setTimeout(r, 4700))));
+    expect(toast()).toBeNull();
+    // and the layout stays applied: the toast expiring is not a cancel
+    expect(kinds()).toEqual(['continue', 'streak']);
+  });
+});
+
+describe('the four newest widgets', () => {
+  // These four are the only widgets with a fetch of their own, so each test has to
+  // start from nothing: a queued answer the previous test never reached would
+  // otherwise turn up in this one.
+  beforeEach(async () => {
+    const d = await import('./data');
+    for (const fn of [d.fetchHotTakes, d.fetchPicks, d.fetchTwins]) {
+      vi.mocked(fn).mockReset().mockResolvedValue([] as never);
+    }
+    vi.mocked(d.skipRating).mockReset().mockResolvedValue(undefined as never);
+    vi.mocked(d.fetchSkipped).mockReset().mockResolvedValue(new Set() as never);
+  });
+
+  const tile = (kind: string) => host.querySelector(`[data-tile="${kind}"]`)!;
+  const text = (kind: string) => tile(kind).textContent ?? '';
+  const btn = (kind: string, label: string) =>
+    [...tile(kind).querySelectorAll('button')].find(b => (b.textContent ?? '').includes(label))!;
+
+  const take = (over = {}) => ({
+    mediaId: 7, title: 'Pentiment', type: 'game' as const, cover: null,
+    yours: 2, theirs: 4.3, raters: 48, harsher: true, beat: 94, ...over
+  });
+  const pick = (over = {}) => ({
+    mediaId: 11, title: 'Outer Wilds', type: 'game' as const, cover: null,
+    match: 94, reason: 'Slow mystery about time', ...over
+  });
+  const twin = (over = {}) => ({
+    id: 'u2', username: 'noor', avatar: null, shared: 39, agree: 34, match: 87,
+    pick: { mediaId: 21, title: 'Aftersun', type: 'movie' as const, cover: null, rating: 5 },
+    ...over
+  });
+
+  // ------------------------------------------------------------- hot takes
+
+  it('Hot takes puts your score against the crowd, and names the gap', async () => {
+    const { fetchHotTakes } = await import('./data');
+    vi.mocked(fetchHotTakes).mockResolvedValue([take(), take({ mediaId: 8, title: 'Tunic' })] as never);
+    await only('hot', 8, 2);
+    await mount(grid({ items: [] }));
+
+    expect(text('hot')).toContain('Pentiment');
+    expect(text('hot')).toContain('1 of 2');
+    // both sides of the disagreement, and which way round it is
+    expect(text('hot')).toContain('★ 2');
+    expect(text('hot')).toContain('★ 4.3');
+    expect(text('hot')).toContain('Harsher than 94% of players');
+  });
+
+  it('Hot takes calls the crowd by what they did with it', async () => {
+    const { fetchHotTakes } = await import('./data');
+    vi.mocked(fetchHotTakes).mockResolvedValue([
+      take({ type: 'book', harsher: false, beat: 91 })
+    ] as never);
+    await only('hot', 8, 2);
+    await mount(grid({ items: [] }));
+    // you read a book, so the people who disagree are readers, not players
+    expect(text('hot')).toContain('Kinder than 91% of readers');
+  });
+
+  it('Hot takes wraps around the arrows', async () => {
+    const { fetchHotTakes } = await import('./data');
+    vi.mocked(fetchHotTakes).mockResolvedValue([
+      take(), take({ mediaId: 8, title: 'Tunic' })
+    ] as never);
+    await only('hot', 8, 2);
+    await mount(grid({ items: [] }));
+
+    await click([...tile('hot').querySelectorAll('[aria-label="Previous"]')][0]);
+    // one back from the first is the last
+    expect(text('hot')).toContain('Tunic');
+    expect(text('hot')).toContain('2 of 2');
+  });
+
+  it('Hot takes says you agree with everyone when a filter empties it', async () => {
+    const { fetchHotTakes } = await import('./data');
+    vi.mocked(fetchHotTakes).mockResolvedValue([] as never);
+    const { loadLayout } = await import('./data');
+    // the tile starts on Movies, which is the state the second empty state is for
+    vi.mocked(loadLayout).mockResolvedValueOnce(
+      [{ kind: 'hot', x: 0, y: 0, w: 8, h: 2, media: 'movie' }] as never
+    );
+    await mount(grid({ items: [] }));
+    expect(text('hot')).toContain('You agree with everyone');
+    expect(text('hot')).toContain('No movies where you’re a star or more off the average.');
+  });
+
+  // --------------------------------------------------- because you liked
+
+  it('Because seeds from a ★5 and offers what it found', async () => {
+    const { fetchPicks } = await import('./data');
+    vi.mocked(fetchPicks).mockResolvedValue([pick()] as never);
+    await only('because', 12, 2);
+    await mount(grid({
+      items: [shelf({ mediaId: 3, title: 'Disco Elysium', rating: 5, ratedAt: '2026-11-02T12:00:00Z' })]
+    }));
+
+    expect(text('because')).toContain('Disco Elysium'); // the seed
+    expect(text('because')).toContain('Outer Wilds'); // the pick
+    expect(text('because')).toContain('94% match');
+    expect(text('because')).toContain('Slow mystery about time');
+  });
+
+  it('Because asks a different seed when Another is pressed', async () => {
+    const { fetchPicks } = await import('./data');
+    vi.mocked(fetchPicks).mockResolvedValue([pick()] as never);
+    await only('because', 12, 2);
+    await mount(grid({
+      items: [
+        shelf({ mediaId: 3, title: 'Disco Elysium', rating: 5, ratedAt: '2026-11-02T12:00:00Z' }),
+        shelf({ mediaId: 4, title: 'Return of the Obra Dinn', rating: 5, ratedAt: '2026-10-01T12:00:00Z' })
+      ]
+    }));
+    // newest ★5 first
+    expect(text('because')).toContain('Disco Elysium');
+
+    await click(btn('because', 'Another'));
+    expect(text('because')).toContain('Obra Dinn');
+    expect(vi.mocked(fetchPicks).mock.calls.at(-1)![0]).toBe(4);
+  });
+
+  it('Because puts a pick on the backlog and says so', async () => {
+    const { fetchPicks } = await import('./data');
+    const { setShelfState } = await import('@/features/library/api');
+    vi.mocked(fetchPicks).mockResolvedValue([pick()] as never);
+    await only('because', 12, 2);
+    await mount(grid({
+      items: [shelf({ mediaId: 3, rating: 5, ratedAt: '2026-11-02T12:00:00Z' })]
+    }));
+
+    const add = btn('because', 'Backlog');
+    expect(add.getAttribute('aria-pressed')).toBe('false');
+    await click(add);
+    expect(btn('because', 'In backlog').getAttribute('aria-pressed')).toBe('true');
+    expect(setShelfState).toHaveBeenCalledWith('me', 11, { status: 'not_started' });
+  });
+
+  it('will not knock a title you have since finished back to the backlog', async () => {
+    // the suggestion can be a minute stale; the shelf is what counts
+    const { fetchPicks } = await import('./data');
+    const { setShelfState, cachedLibrary, removeFromLibrary } = await import('@/features/library/api');
+    vi.mocked(fetchPicks).mockResolvedValue([pick()] as never);
+    vi.mocked(cachedLibrary).mockReturnValue([{ mediaId: 11, status: 'finished', rating: 5 }] as never);
+    await only('because', 12, 2);
+    await mount(grid({ items: [shelf({ mediaId: 3, rating: 5, ratedAt: '2026-11-02T12:00:00Z' })] }));
+
+    await click(btn('because', 'Backlog'));
+    expect(setShelfState).not.toHaveBeenCalled();
+    expect(removeFromLibrary).not.toHaveBeenCalled();
+    vi.mocked(cachedLibrary).mockReturnValue([]);
+  });
+
+  it('Because tells you how to fill it when nothing is rated ★5', async () => {
+    await only('because', 12, 2);
+    await mount(grid({ items: [shelf({ rating: 3 })] }));
+    expect(text('because')).toContain('No picks yet');
+    expect(text('because')).toContain('Rate something ★5');
+  });
+
+  // --------------------------------------------------------- taste twin
+
+  it('Taste twin shows the match, the agreement and what they loved', async () => {
+    const { fetchTwins } = await import('./data');
+    vi.mocked(fetchTwins).mockResolvedValue([twin()] as never);
+    await only('twin', 8, 2);
+    await mount(grid({ items: [] }));
+
+    expect(text('twin')).toContain('noor');
+    expect(text('twin')).toContain('87%');
+    expect(text('twin')).toContain('You agree on 34 of 39 shared titles');
+    expect(text('twin')).toContain('Aftersun');
+    // the ring is the match, said out loud for anyone who cannot see it
+    expect(tile('twin').querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('87% match');
+  });
+
+  it('Taste twin steps to the next friend, and the backlog button goes with it', async () => {
+    const { fetchTwins } = await import('./data');
+    vi.mocked(fetchTwins).mockResolvedValue([
+      twin(),
+      twin({ id: 'u3', username: 'sam', match: 71 })
+    ] as never);
+    await only('twin', 8, 2);
+    await mount(grid({ items: [] }));
+
+    await click(btn('twin', 'Backlog'));
+    expect(btn('twin', 'In backlog')).toBeTruthy();
+
+    await click(btn('twin', 'Next twin'));
+    expect(text('twin')).toContain('sam');
+    // the pick changed, so the button must not still claim the last one was added
+    expect(btn('twin', 'Backlog').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('Taste twin points at the friends page when there is no twin', async () => {
+    await only('twin', 8, 2);
+    await mount(grid({ items: [] }));
+    expect(text('twin')).toContain('No taste twin yet');
+    expect(btn('twin', 'Find friends')).toBeTruthy();
+  });
+
+  // --------------------------------------------------------- quick rate
+
+  const finished = (over = {}) =>
+    shelf({ status: 'finished', rating: 0, finishedAt: '2026-12-09T12:00:00Z', ...over });
+
+  it('Quick rate queues what you finished but never rated, newest first', async () => {
+    await only('qrate', 6, 2);
+    await mount(grid({
+      items: [
+        finished({ mediaId: 1, title: 'Pentiment', finishedAt: '2026-12-01T12:00:00Z' }),
+        finished({ mediaId: 2, title: 'Tunic', finishedAt: '2026-12-09T12:00:00Z' }),
+        finished({ mediaId: 3, title: 'Rated already', rating: 4 })
+      ]
+    }));
+    expect(text('qrate')).toContain('Tunic');
+    expect(text('qrate')).not.toContain('Rated already'); // the rated one is not in the queue
+  });
+
+  it('Quick rate says watched for a film and finished for a book', async () => {
+    await only('qrate', 6, 2);
+    await mount(grid({ items: [finished({ type: 'movie', title: 'Aftersun' })] }));
+    expect(text('qrate')).toContain('Watched');
+    expect(text('qrate')).not.toContain('Finished');
+  });
+
+  it('Quick rate saves on one tap and moves to the next', async () => {
+    const { setShelfState } = await import('@/features/library/api');
+    vi.mocked(setShelfState).mockClear();
+    await only('qrate', 6, 2);
+    await mount(grid({
+      items: [
+        finished({ mediaId: 2, title: 'Tunic', finishedAt: '2026-12-09T12:00:00Z' }),
+        finished({ mediaId: 1, title: 'Pentiment', finishedAt: '2026-12-01T12:00:00Z' })
+      ]
+    }));
+
+    await click(tile('qrate').querySelector('[aria-label="Rate 4 of 5"]'));
+    expect(setShelfState).toHaveBeenCalledWith('me', 2, { rating: 4 });
+    // the next one takes its place without another tap
+    expect(text('qrate')).toContain('Pentiment');
+    expect(text('qrate')).toContain('Rated Tunic');
+  });
+
+  it('Quick rate rates in halves, like the rest of the app', async () => {
+    const { setShelfState } = await import('@/features/library/api');
+    vi.mocked(setShelfState).mockClear();
+    await only('qrate', 6, 2);
+    await mount(grid({ items: [finished({ mediaId: 2 })] }));
+
+    await click(tile('qrate').querySelector('[aria-label="Rate 3.5 of 5"]'));
+    expect(setShelfState).toHaveBeenCalledWith('me', 2, { rating: 3.5 });
+  });
+
+  it('Quick rate takes a rating back and puts the title in front again', async () => {
+    const { setShelfState } = await import('@/features/library/api');
+    await only('qrate', 6, 2);
+    await mount(grid({ items: [finished({ mediaId: 2, title: 'Tunic' })] }));
+
+    await click(tile('qrate').querySelector('[aria-label="Rate 4 of 5"]'));
+    expect(text('qrate')).toContain('Nothing to rate');
+
+    vi.mocked(setShelfState).mockClear();
+    await click(btn('qrate', 'Undo'));
+    expect(setShelfState).toHaveBeenCalledWith('me', 2, { rating: 0 });
+    expect(text('qrate')).toContain('Tunic');
+  });
+
+  it('Quick rate skips without rating, and the skip is written down', async () => {
+    const { skipRating } = await import('./data');
+    vi.mocked(skipRating).mockClear();
+    await only('qrate', 6, 2);
+    await mount(grid({ items: [finished({ mediaId: 2, title: 'Tunic' })] }));
+
+    await click(btn('qrate', 'Skip'));
+    // stamped on the row, not held in the page: a skip has to survive a reload
+    expect(vi.mocked(skipRating).mock.calls[0][1]).toBe(2);
+    expect(vi.mocked(skipRating).mock.calls[0][2]).toBeTypeOf('string');
+    expect(text('qrate')).toContain('Skipped Tunic');
+
+    await click(btn('qrate', 'Undo'));
+    expect(vi.mocked(skipRating).mock.calls.at(-1)![2]).toBeNull();
+  });
+
+  it('Quick rate leaves out what was skipped on an earlier visit', async () => {
+    const { fetchSkipped } = await import('./data');
+    vi.mocked(fetchSkipped).mockResolvedValue(new Set([2]) as never);
+    await only('qrate', 6, 2);
+    await mount(grid({
+      items: [
+        finished({ mediaId: 2, title: 'Tunic' }),
+        finished({ mediaId: 1, title: 'Pentiment' })
+      ]
+    }));
+    expect(text('qrate')).toContain('Pentiment');
+    expect(text('qrate')).not.toContain('Tunic');
+  });
+
+  it('Quick rate loses only its own memory when the skip column is missing', async () => {
+    // the bug this guards: the skip list used to ride along on the library read, so
+    // a database without the column yet showed empty shelves across the whole site
+    const { fetchSkipped } = await import('./data');
+    vi.mocked(fetchSkipped).mockRejectedValue(new Error('column does not exist') as never);
+    await only('qrate', 6, 2);
+    await mount(grid({ items: [finished({ mediaId: 2, title: 'Tunic' })] }));
+
+    expect(text('qrate')).toContain('Tunic');
+    expect(text('qrate')).not.toContain('column does not exist');
+  });
+
+  it('Quick rate keeps the skip quiet on a one-row tile', async () => {
+    // a one-row tile has about 100px for the whole body, and the undo line was
+    // pushing the stars and Skip into the bottom edge. A skip is cheap to repeat.
+    await only('qrate', 6, 1);
+    await mount(grid({ items: [finished({ mediaId: 2, title: 'Tunic' })] }));
+
+    await click(btn('qrate', 'Skip'));
+    expect(text('qrate')).not.toContain('Skipped Tunic');
+    expect(text('qrate')).not.toContain('Undo');
+  });
+
+  it('Quick rate still offers to undo a rating on a one-row tile', async () => {
+    // a rating is a real write, so it keeps its undo at every size
+    await only('qrate', 6, 1);
+    await mount(grid({ items: [finished({ mediaId: 2, title: 'Tunic' })] }));
+
+    await click(tile('qrate').querySelector('[aria-label="Rate 4 of 5"]'));
+    expect(text('qrate')).toContain('Rated Tunic');
+    expect(btn('qrate', 'Undo')).toBeTruthy();
+  });
+
+  it('Quick rate offers the skip undo once the tile is tall enough', async () => {
+    await only('qrate', 6, 2);
+    await mount(grid({ items: [finished({ mediaId: 2, title: 'Tunic' })] }));
+
+    await click(btn('qrate', 'Skip'));
+    expect(text('qrate')).toContain('Skipped Tunic');
+    expect(btn('qrate', 'Undo')).toBeTruthy();
+  });
+
+  it('Quick rate is done when everything finished has a score', async () => {
+    await only('qrate', 6, 2);
+    await mount(grid({ items: [finished({ rating: 5 })] }));
+    expect(text('qrate')).toContain('Nothing to rate');
   });
 });

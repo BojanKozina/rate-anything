@@ -292,8 +292,19 @@ describe('shelfWrite: the corners', () => {
   });
 
   it('treats a zero rating as unrated, not as a score', () => {
-    // 0 is how the UI says "no stars", and it must not look recently rated
-    expect(shelfWrite({ rating: 0 }, null, NOW)).toEqual({ rating: 0, rated_at: null });
+    // 0 is how the UI says "no stars". Stored as 0 it was a real score to every
+    // query asking `rating is not null`: Hot takes and Taste twin counted it.
+    expect(shelfWrite({ rating: 0 }, null, NOW)).toEqual({ rating: null, rated_at: null });
+  });
+
+  it('puts a rating back with the date it was first given', () => {
+    // Undo restoring last March's ★4 must not make it today's rating
+    const march = '2026-03-04T12:00:00.000Z';
+    expect(shelfWrite({ rating: 4, ratedAt: march }, null, NOW)).toEqual({ rating: 4, rated_at: march });
+  });
+
+  it('never sends the restore date to the database as a column', () => {
+    expect(shelfWrite({ rating: 4, ratedAt: NOW }, null, NOW)).not.toHaveProperty('ratedAt');
   });
 
   it('clears the finish date leaving finished for any other status', () => {

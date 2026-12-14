@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 import { STATUS } from '@/features/library/shelf';
 import type { Status } from '@/features/library/shelf';
 import {
-  WEEKS,
+  activeSince,
   ago,
+  dayEvents,
+  dayTally,
   backlog,
   byMedia,
   finishedYears,
@@ -55,7 +57,37 @@ describe('byMedia', () => {
   });
 });
 
+describe('heatmap undated', () => {
+  it('keeps a month- or year-only finish off the day squares and counts it apart', () => {
+    const map = heatmap(
+      [
+        item({ addedAt: at('2025-06-01'), finishedAt: at('2026-01-01'), finishedPrecision: 'year' }),
+        item({ addedAt: at('2025-06-01'), finishedAt: at('2026-03-01'), finishedPrecision: 'month' })
+      ],
+      NOW,
+      2026
+    );
+    expect(map.undated).toBe(2);
+    expect(map.cells.find(c => c.day === '2026-01-01')!.n).toBe(0);
+    expect(map.cells.find(c => c.day === '2026-03-01')!.n).toBe(0);
+  });
+});
+
 describe('yearStats', () => {
+  it('keeps a year-only finish in the total but out of every month', () => {
+    const stats = yearStats(
+      [
+        item({ finishedAt: at('2026-01-01'), finishedPrecision: 'year' }),
+        item({ finishedAt: at('2026-03-04') })
+      ],
+      NOW
+    );
+    expect(stats.total).toBe(2);
+    expect(stats.undated).toBe(1);
+    expect(stats.months[0]).toBe(0); // January is not where it was finished
+    expect(stats.months[2]).toBe(1);
+  });
+
   it('counts only what was finished in the current year', () => {
     const stats = yearStats(
       [
@@ -175,10 +207,45 @@ describe('ratingStats', () => {
 });
 
 describe('heatmap', () => {
-  it('lays out a whole number of weeks, ending today', () => {
+  // 2026 is not a leap year and starts on a Thursday, so the map is 365 days behind
+  // three blank Monday-first cells: 368 squares over 53 columns.
+  it('covers one whole calendar year, Jan 1 to Dec 31', () => {
     const map = heatmap([], NOW);
-    expect(map.cells).toHaveLength(WEEKS * 7);
-    expect(map.cells[map.cells.length - 1].day).toBe('2026-12-08');
+    expect(map.cells).toHaveLength(365);
+    expect(map.cells[0].day).toBe('2026-01-01');
+    expect(map.cells[364].day).toBe('2026-12-31');
+  });
+
+  it('pads the first column so the weeks start on a Monday', () => {
+    // Thursday 1 January leaves Monday, Tuesday and Wednesday empty
+    expect(heatmap([], NOW).lead).toBe(3);
+    // 2027 starts on a Friday, so it needs one more
+    expect(heatmap([], NOW, 2027).lead).toBe(4);
+  });
+
+  it('asks for the columns the padded year actually needs', () => {
+    expect(heatmap([], NOW).cols).toBe(53);
+    // the 54-column worst case needs both: a leap year (366 days) that starts on a
+    // Sunday (6 blank cells), which is 372 squares. 2012 was the last one.
+    expect(heatmap([], new Date('2012-06-01T12:00:00'), 2012).cols).toBe(54);
+  });
+
+  it('keeps a leap day', () => {
+    const map = heatmap([], new Date('2028-06-01T12:00:00'), 2028);
+    expect(map.cells).toHaveLength(366);
+    expect(map.cells.some(c => c.day === '2028-02-29')).toBe(true);
+  });
+
+  it('marks the days that have not happened yet', () => {
+    const map = heatmap([], NOW);
+    // today is not future; the 23 days after it are
+    expect(map.cells.find(c => c.day === '2026-12-08')!.future).toBe(false);
+    expect(map.cells.find(c => c.day === '2026-12-09')!.future).toBe(true);
+    expect(map.cells.filter(c => c.future)).toHaveLength(23);
+  });
+
+  it('has no future days in a year that is over', () => {
+    expect(heatmap([], NOW, 2025).cells.some(c => c.future)).toBe(false);
   });
 
   it('counts every way of logging a thing, on the day each happened', () => {
@@ -209,9 +276,27 @@ describe('heatmap', () => {
     expect(map.streak).toBe(0);
   });
 
-  it('drops anything older than the window', () => {
-    const map = heatmap([item({ addedAt: at('2020-01-01') })], NOW);
+  it('leaves out anything logged in another year', () => {
+    const map = heatmap([item({ addedAt: at('2025-12-31') })], NOW);
     expect(map.cells.every(c => c.n === 0)).toBe(true);
+  });
+
+  it('shows a past year its own activity, and no streak', () => {
+    const items = [item({ addedAt: at('2025-03-04') }), item({ addedAt: at('2025-03-05') })];
+    const map = heatmap(items, NOW, 2025);
+    expect(map.active).toBe(2);
+    // a run "ending today" means nothing in a year that is over
+    expect(map.streak).toBe(0);
+  });
+
+  it('counts a day once in `active`, however much happened on it', () => {
+    const map = heatmap(
+      [item({ addedAt: at('2025-03-04'), ratedAt: at('2025-03-04') })],
+      NOW,
+      2025
+    );
+    expect(map.active).toBe(1);
+    expect(map.max).toBe(2);
   });
 
   it('counts a run of days ending today', () => {
@@ -241,7 +326,26 @@ describe('heatmap', () => {
     const { cells } = heatmap([], NOW);
     const first = new Date(`${cells[0].day}T12:00:00`);
     const last = new Date(`${cells[cells.length - 1].day}T12:00:00`);
-    expect(Math.round((last.getTime() - first.getTime()) / 86_400_000)).toBe(WEEKS * 7 - 1);
+    expect(Math.round((last.getTime() - first.getTime()) / 86_400_000)).toBe(364);
+  });
+});
+
+describe('activeSince', () => {
+  it('is this year when there is nothing logged', () => {
+    expect(activeSince([], NOW)).toBe(2026);
+  });
+
+  it('reaches back to the earliest of the three stamps', () => {
+    const items = [
+      item({ addedAt: at('2024-05-01') }),
+      item({ addedAt: at('2026-01-01'), finishedAt: at('2022-07-09') })
+    ];
+    // the oldest stamp wins even when it is not the oldest row
+    expect(activeSince(items, NOW)).toBe(2022);
+  });
+
+  it('never starts after this year, so the stepper always has one year', () => {
+    expect(activeSince([item({ addedAt: at('2030-01-01') })], NOW)).toBe(2026);
   });
 });
 
@@ -508,5 +612,78 @@ describe('tasteLine', () => {
 
   it('says something useful with none, rather than a blank headline', () => {
     expect(tasteLine([])).toMatch(/taste/i);
+  });
+});
+
+describe('dayEvents', () => {
+  it('splits one row into every thing that happened on the day', () => {
+    // the same title twice: it was finished and then rated, which is two events
+    const got = dayEvents(
+      [item({ title: 'Tunic', addedAt: at('2026-11-01'), finishedAt: at('2026-12-03'), ratedAt: at('2026-12-03') })],
+      '2026-12-03'
+    );
+    expect(got.map(e => e.verb)).toEqual(['Finished', 'Rated']);
+  });
+
+  it('calls watching a film watching', () => {
+    const got = dayEvents([item({ type: 'movie', finishedAt: at('2026-12-03') })], '2026-12-03');
+    expect(got[0].verb).toBe('Watched');
+  });
+
+  it('carries the score on the rating, and nothing else', () => {
+    const got = dayEvents(
+      [item({ rating: 4.5, addedAt: at('2026-12-03'), ratedAt: at('2026-12-03') })],
+      '2026-12-03'
+    );
+    expect(got.find(e => e.verb === 'Rated')!.rating).toBe(4.5);
+    expect(got.find(e => e.verb === 'Added')!.rating).toBeNull();
+  });
+
+  it('leaves out every other day', () => {
+    expect(dayEvents([item({ addedAt: at('2026-12-02') })], '2026-12-03')).toEqual([]);
+  });
+
+  it('runs earliest first, so the covers read left to right as the day went', () => {
+    const got = dayEvents(
+      [
+        item({ mediaId: 1, title: 'Late', addedAt: '2026-12-03T21:04:00.000Z' }),
+        item({ mediaId: 2, title: 'Early', addedAt: '2026-12-03T08:10:00.000Z' })
+      ],
+      '2026-12-03'
+    );
+    expect(got.map(e => e.item.title)).toEqual(['Early', 'Late']);
+  });
+
+  it('counts the same days the heatmap does', () => {
+    // the panel and the square it grew from must never disagree about a day
+    const items = [
+      item({ mediaId: 1, addedAt: at('2026-12-03'), ratedAt: at('2026-12-03') }),
+      item({ mediaId: 2, finishedAt: at('2026-12-03') })
+    ];
+    const square = heatmap(items, NOW).cells.find(c => c.day === '2026-12-03')!;
+    expect(dayEvents(items, '2026-12-03')).toHaveLength(square.n);
+  });
+});
+
+describe('dayTally', () => {
+  const ev = (type: 'game' | 'movie' | 'book') =>
+    dayEvents([item({ type, addedAt: at('2026-12-03') })], '2026-12-03')[0];
+
+  it('counts per type, games then movies then books', () => {
+    expect(dayTally([ev('book'), ev('game'), ev('movie'), ev('game')])).toBe(
+      '2 games · 1 movie · 1 book'
+    );
+  });
+
+  it('uses the singular for one', () => {
+    expect(dayTally([ev('game')])).toBe('1 game');
+  });
+
+  it('leaves out the types that did not happen', () => {
+    expect(dayTally([ev('book')])).toBe('1 book');
+  });
+
+  it('says nothing rather than an empty string', () => {
+    expect(dayTally([])).toBe('nothing');
   });
 });

@@ -11,7 +11,7 @@
  * the user's wall, and UTC answers them wrong for half the day.
  */
 import { STATUS, ymd } from '@/features/library/shelf';
-import type { Status } from '@/features/library/shelf';
+import type { Precision, Status } from '@/features/library/shelf';
 import { AGE_DEFAULT } from './layout';
 import type { Age, Media } from './layout';
 
@@ -26,6 +26,8 @@ export type Logged = {
   favourited: boolean;
   addedAt: string;
   finishedAt: string | null;
+  /** 'year' means the month in finishedAt is a placeholder, not something you said */
+  finishedPrecision?: Precision | null;
   ratedAt: string | null;
 };
 
@@ -33,6 +35,34 @@ export const byMedia = <T extends { type: string }>(items: readonly T[], media: 
   media === 'all' ? [...items] : items.filter(i => i.type === media);
 
 const day = (iso: string) => ymd(new Date(iso));
+
+/** How much was logged on each local day: added, rated and finished all count. */
+export function logDays(items: readonly Logged[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  const bump = (iso: string | null) => {
+    if (!iso) return;
+    const k = day(iso);
+    counts.set(k, (counts.get(k) ?? 0) + 1);
+  };
+  for (const i of items) {
+    bump(i.addedAt);
+    bump(i.ratedAt);
+    if (!noDay(i)) bump(i.finishedAt);
+  }
+  return counts;
+}
+
+/** A finish given only a month or a year: its stored day is a placeholder, not a day. */
+export const noDay = (i: Logged) =>
+  !!i.finishedAt && (i.finishedPrecision === 'year' || i.finishedPrecision === 'month');
+
+/** Finishes in `year` with no real day: the heatmap's "?" square. */
+export function undatedEvents(items: readonly Logged[], year: number): DayEvent[] {
+  return items
+    .filter(i => noDay(i) && new Date(i.finishedAt!).getFullYear() === year)
+    .map(i => ({ item: i, verb: i.type === 'movie' ? 'Watched' : 'Finished', at: i.finishedAt!, rating: null }) as DayEvent)
+    .sort((a, b) => a.at.localeCompare(b.at));
+}
 
 // ---------------------------------------------------------------- year so far
 
@@ -45,6 +75,9 @@ export type YearStats = {
   months: number[];
   /** `perType` for one month, so hovering a bar can break that month down. */
   monthTypes: TypeCount[][];
+  /** Finished this year with no month given: in the total, never in a month's bar. */
+  undated: number;
+  undatedTypes: TypeCount[];
 };
 
 const KINDS = ['game', 'movie', 'book'] as const;
@@ -53,13 +86,15 @@ export function yearStats(items: readonly Logged[], now = new Date(), forYear?: 
   const year = forYear ?? now.getFullYear();
   // one row per month, counted by type: every other number here is a sum of it
   const table = Array.from({ length: 12 }, () => ({ game: 0, movie: 0, book: 0 }));
+  const loose = { game: 0, movie: 0, book: 0 };
   let total = 0;
 
   for (const i of items) {
     if (!i.finishedAt) continue;
     const d = new Date(i.finishedAt);
     if (d.getFullYear() !== year) continue;
-    table[d.getMonth()][i.type]++;
+    if (i.finishedPrecision === 'year') loose[i.type]++;
+    else table[d.getMonth()][i.type]++;
     total++;
   }
 
@@ -69,10 +104,12 @@ export function yearStats(items: readonly Logged[], now = new Date(), forYear?: 
   return {
     total,
     perType: counts(
-      table.reduce((a, m) => ({ game: a.game + m.game, movie: a.movie + m.movie, book: a.book + m.book }))
+      [...table, loose].reduce((a, m) => ({ game: a.game + m.game, movie: a.movie + m.movie, book: a.book + m.book }))
     ),
     months: table.map(m => m.game + m.movie + m.book),
-    monthTypes: table.map(counts)
+    monthTypes: table.map(counts),
+    undated: loose.game + loose.movie + loose.book,
+    undatedTypes: counts(loose)
   };
 }
 
@@ -120,48 +157,134 @@ export function ratingStats(items: readonly Logged[]): RatingStats {
 
 // -------------------------------------------------------------------- activity
 
-export type Day = { day: string; n: number };
-export type Heatmap = { cells: Day[]; max: number; streak: number };
+/** One square. `future` days are in the shown year but have not happened yet. */
+export type Day = { day: string; n: number; future: boolean };
 
-export const WEEKS = 30;
+export type Heatmap = {
+  /** Jan 1 to Dec 31 of the shown year, in order. */
+  cells: Day[];
+  /** Blank squares before Jan 1, so the first column starts on a Monday. */
+  lead: number;
+  /** Columns the grid needs: 53 or 54, depending on where Jan 1 falls. */
+  cols: number;
+  max: number;
+  /** Days with anything on them. What a past year shows instead of a streak. */
+  active: number;
+  /** Counted up to today, so only the current year has one. */
+  streak: number;
+  /** Finishes this year given only a month or a year, kept off the day squares. */
+  undated: number;
+};
 
 /**
- * One cell per day for the last `WEEKS` weeks, counting everything logged that day:
- * added to a shelf, rated, or finished. One item can score three times, on three
- * different days, which is the point — the map is about activity, not about items.
+ * One cell per day of `year`, counting everything logged that day: added to a shelf,
+ * rated, or finished. One item can score three times, on three different days, which
+ * is the point — the map is about activity, not about items.
  *
- * Cells run column by column, oldest first, so a 7-row grid with `grid-auto-flow:
- * column` lays them out as weeks. The last column ends on today.
+ * A whole calendar year rather than a rolling window, because the year is the thing
+ * people compare: a rolling 30 weeks straddles two of them and belongs to neither.
+ *
+ * Cells run column by column, so a 7-row grid with `grid-auto-flow: column` lays them
+ * out as weeks. `lead` blank squares come first: Jan 1 is rarely a Monday, and without
+ * the padding every column would be a week offset from the calendar.
  */
-export function heatmap(items: readonly Logged[], now = new Date()): Heatmap {
-  const counts = new Map<string, number>();
-  const bump = (iso: string | null) => {
-    if (!iso) return;
-    const k = day(iso);
-    counts.set(k, (counts.get(k) ?? 0) + 1);
-  };
+export function heatmap(
+  items: readonly Logged[],
+  now = new Date(),
+  year = now.getFullYear()
+): Heatmap {
+  const counts = logDays(items);
 
-  for (const i of items) {
-    bump(i.addedAt);
-    bump(i.ratedAt);
-    bump(i.finishedAt);
-  }
+  // noon, so a DST shift cannot step the date twice
+  const cursor = new Date(year, 0, 1, 12);
+  // JS calls Sunday 0; a week that starts on Monday needs Sunday to be the sixth day.
+  const lead = (cursor.getDay() + 6) % 7;
+  const today = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate(), 12));
 
   const cells: Day[] = [];
-  const cursor = new Date(now);
-  cursor.setHours(12, 0, 0, 0); // noon, so a DST shift cannot step the date twice
-  cursor.setDate(cursor.getDate() - (WEEKS * 7 - 1));
-
   let max = 0;
-  for (let n = 0; n < WEEKS * 7; n++) {
+  let active = 0;
+  while (cursor.getFullYear() === year) {
     const key = ymd(cursor);
-    const hits = counts.get(key) ?? 0;
-    if (hits > max) max = hits;
-    cells.push({ day: key, n: hits });
+    const n = counts.get(key) ?? 0;
+    if (n > max) max = n;
+    if (n) active++;
+    // ISO dates compare correctly as strings, so this needs no second Date
+    cells.push({ day: key, n, future: key > today });
     cursor.setDate(cursor.getDate() + 1);
   }
 
-  return { cells, max, streak: streakFrom(counts, now) };
+  return {
+    cells,
+    lead,
+    cols: Math.ceil((lead + cells.length) / 7),
+    max,
+    active,
+    // a past year has no run "ending today" to count, and a future one has no days
+    streak: year === now.getFullYear() ? streakFrom(counts, now) : 0,
+    undated: undatedEvents(items, year).length
+  };
+}
+
+/** One thing that happened on a day: the bloom shows events, not titles. */
+export type DayEvent = {
+  item: Logged;
+  verb: 'Added' | 'Finished' | 'Watched' | 'Rated';
+  at: string;
+  /** Only on a Rated event, so a re-rate shows the score it was given. */
+  rating: number | null;
+};
+
+/**
+ * Everything logged on one day, earliest first.
+ *
+ * The same expansion `heatmap` counts, kept as events rather than a number: one title
+ * can appear twice on a day because it was finished and then rated, and the panel is
+ * about what happened, not about which titles were involved.
+ *
+ * Built from the shelf already in memory rather than fetched. Every timestamp a day
+ * could hold is on the row the page loaded with, so a round trip would be asking the
+ * server to read back what the client is holding.
+ */
+export function dayEvents(items: readonly Logged[], dayKey: string): DayEvent[] {
+  const out: DayEvent[] = [];
+  for (const i of items) {
+    const add = (at: string | null, verb: DayEvent['verb'], rating: number | null) => {
+      if (at && day(at) === dayKey) out.push({ item: i, verb, at, rating });
+    };
+    add(i.addedAt, 'Added', null);
+    // a film is watched, not finished
+    if (!noDay(i)) add(i.finishedAt, i.type === 'movie' ? 'Watched' : 'Finished', null);
+    add(i.ratedAt, 'Rated', i.rating || null);
+  }
+  return out.sort((a, b) => a.at.localeCompare(b.at));
+}
+
+/** "2 games · 1 movie", in the order games, movies, books, with zeros left out. */
+export function dayTally(events: readonly DayEvent[]): string {
+  const order = ['game', 'movie', 'book'] as const;
+  const seen = new Map<string, number>();
+  for (const e of events) seen.set(e.item.type, (seen.get(e.item.type) ?? 0) + 1);
+  const parts = order
+    .filter(t => seen.get(t))
+    .map(t => `${seen.get(t)} ${seen.get(t) === 1 ? t : `${t}s`}`);
+  return parts.join(' · ') || 'nothing';
+}
+
+/**
+ * The earliest year the user logged anything, which is as far back as the map goes.
+ *
+ * A range, not a list of years that have data: stepping has to cross a year the user
+ * took off, or the years after it are unreachable.
+ */
+export function activeSince(items: readonly Logged[], now = new Date()): number {
+  let first = now.getFullYear();
+  for (const i of items) {
+    for (const iso of [i.addedAt, i.ratedAt, i.finishedAt]) {
+      if (iso) first = Math.min(first, new Date(iso).getFullYear());
+    }
+  }
+  return first;
 }
 
 /**

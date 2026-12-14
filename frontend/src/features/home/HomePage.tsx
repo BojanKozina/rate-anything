@@ -1,3 +1,4 @@
+import { useBadge } from '@/features/notifications/api';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { supabase } from '@/lib/supabaseClient';
@@ -7,13 +8,12 @@ import { ChevronLeft, ChevronRight, Lock } from '@/components/icons';
 import { useReducedMotion } from '@/components/motion';
 import { useScrollMemory } from '@/components/scrollMemory';
 import AddSheet from '@/features/library/AddSheet';
-import { cachedLibrary, clearLibraryCache, errText, fetchLibrary, libraryOwner, onLibraryChange } from '@/features/library/api';
+import { cachedLibrary, errText, fetchLibrary, libraryOwner, onLibraryChange } from '@/features/library/api';
 import type { LibraryItem, MediaType } from '@/features/library/api';
 import CategoryPage from './CategoryPage';
 import AppLoader from './AppLoader';
 import { CATS, DISCOVER_AT, greeting, typeOf } from './homeData';
 import { QuickAdd, SectionHeading } from './cards';
-import { clearWidgetCache } from './widgets/data';
 import WidgetGrid from './widgets/WidgetGrid';
 
 const PAGES = ['Home', 'Games', 'Movies', 'Books'] as const;
@@ -23,20 +23,26 @@ const PILL =
   'z-10 cursor-pointer rounded-control border border-white/14 bg-raised/55 font-semibold backdrop-blur-[14px] transition-colors hover:bg-raised/80';
 
 // sessionStorage, not module scope: navigating back far enough can reload the
-// document, and the loader replaying mid-session was the bug. A fresh launch gets
-// a fresh session and plays it; signing out clears the flag by hand.
+// document, and the loader must not replay mid-session. Signing out clears it.
 const PLAYED = 'loaderPlayed';
-let played = sessionStorage.getItem(PLAYED) === '1';
+const played = () => sessionStorage.getItem(PLAYED) === '1';
 export default function HomePage() {
   const navigate = useNavigate();
+  const badge = useBadge();
   const reduced = useReducedMotion();
   // a details page sends you back to the tab you came from
   const landing = (useLocation().state as { page?: number } | null)?.page ?? 0;
-  const [loading, setLoading] = useState(!played);
-  const [revealed, setRevealed] = useState(played);
+  const [loading, setLoading] = useState(!played());
+  const [revealed, setRevealed] = useState(played());
   const [shelvesReady, setShelvesReady] = useState(false);
   const [page, setPage] = useState(landing);
   const [prev, setPrev] = useState(landing);
+  /**
+   * Which of the four pages have been mounted. Each owns a WebGL background, so a
+   * page mounts when it is first shown and stays mounted after, rather than all
+   * four compiling shaders on every arrival.
+   */
+  const [seen, setSeen] = useState<ReadonlySet<number>>(() => new Set([landing]));
   const [dir, setDir] = useState(1);
   const [phase, setPhase] = useState<'idle' | 'start' | 'run'>('idle');
   const [username, setUsername] = useState('');
@@ -84,19 +90,11 @@ export default function HomePage() {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  async function signOut() {
-    played = false;
-    sessionStorage.removeItem(PLAYED);
-    clearLibraryCache();
-    clearWidgetCache();
-    await supabase.auth.signOut();
-    navigate('/');
-  }
-
   const busy = useRef(false);
   function goTo(next: number, direction: number) {
     if (busy.current || next === page) return;
     busy.current = true;
+    setSeen(s => (s.has(next) ? s : new Set(s).add(next)));
     setPrev(page);
     setDir(direction);
     setPage(next);
@@ -180,31 +178,39 @@ export default function HomePage() {
 
   const arrow = (d: -1 | 1) => {
     const target = PAGES[(page + d + PAGES.length) % PAGES.length];
+    // the destination's own tint, so the button already looks like where it goes
+    const tint = target === 'Home' ? 'var(--color-coral-soft)' : `var(--color-${target.toLowerCase()}-tint)`;
     return (
       <button
         type="button"
         onClick={() => step(d)}
         aria-label={`Go to ${target}`}
-        className={`${PILL} absolute top-1/2 flex h-13 -translate-y-1/2 items-center gap-2 px-5 text-body ${d < 0 ? 'left-7' : 'right-7'}`}
+        style={{ '--tint': tint } as React.CSSProperties}
+        className={`${PILL} group absolute top-1/2 flex h-13 -translate-y-1/2 items-center gap-2.5 overflow-hidden px-5 text-body hover:border-[color-mix(in_oklab,var(--tint)_45%,transparent)] hover:bg-[color-mix(in_oklab,var(--tint)_12%,var(--color-raised))] focus-visible:border-[var(--tint)] ${d < 0 ? 'left-7 flex-row' : 'right-7 flex-row-reverse'}`}
       >
-        {d < 0 && <ChevronLeft size={20} />}
-        {!narrow && target}
-        {d > 0 && <ChevronRight size={20} />}
+        <span
+          className={`transition-transform duration-200 ease-out motion-reduce:transition-none ${d < 0 ? 'group-hover:-translate-x-1' : 'group-hover:translate-x-1'}`}
+          style={{ color: 'var(--tint)' }}
+        >
+          {d < 0 ? <ChevronLeft size={20} /> : <ChevronRight size={20} />}
+        </span>
+        {!narrow && <span>{target}</span>}
+        <span aria-hidden className="pointer-events-none absolute inset-y-2.5 w-[3px] rounded-full" style={{ background: 'var(--tint)', [d < 0 ? 'right' : 'left']: 0 }} />
       </button>
     );
   };
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-ground font-['Segoe_UI',system-ui,sans-serif] text-white">
+    <div className="relative h-full w-full overflow-hidden bg-ground text-white">
       {loading && (
         <AppLoader
           ready={shelvesReady}
           onReveal={() => setRevealed(true)}
-          onDone={() => { played = true; sessionStorage.setItem(PLAYED, '1'); setLoading(false); }}
+          onDone={() => { sessionStorage.setItem(PLAYED, '1'); setLoading(false); }}
         />
       )}
       <div className="absolute inset-0 isolate z-0">
-        {revealed && PAGES.map((_, i) => (
+        {revealed && PAGES.map((_, i) => seen.has(i) && (
           <div key={i} className="absolute inset-0" style={pageStyle(i)}>
             {i === 0 ? (
               <HomeContent
@@ -212,6 +218,7 @@ export default function HomePage() {
                 username={username}
                 userId={uid}
                 items={items}
+                ready={shelvesReady}
                 loadError={loadError}
                 editing={editing}
                 onEditing={setEditing}
@@ -222,6 +229,7 @@ export default function HomePage() {
                 category={CATS[i - 1]}
                 live={i === page && phase === 'idle'}
                 items={items}
+                ready={shelvesReady}
                 loadError={loadError}
                 onRetry={async () => { if (session.current) await reload(session.current); }}
                 onAdd={() => openSheet(typeOf(CATS[i - 1]))}
@@ -234,10 +242,6 @@ export default function HomePage() {
       {/* Paging away mid-rearrange would strand the edit; the dock goes with them. */}
       {!editing && arrow(-1)}
       {!editing && arrow(1)}
-
-      <button type="button" onClick={signOut} className={`${PILL} absolute right-7 top-7 h-10 px-4 text-meta`}>
-        Log out
-      </button>
 
       <AddSheet
         open={sheet.open}
@@ -265,8 +269,9 @@ export default function HomePage() {
             setSheet({ open: false, preset: null });
             goTo(0, -1);
           }}
-          onAdd={() => (sheet.open ? setSheet({ open: false, preset: null }) : openSheet())}
-          addOpen={sheet.open}
+          onProfile={() => navigate('/profile')}
+          notifications={badge}
+          here="home"
         />
       </div>
     </div>
@@ -277,6 +282,8 @@ type HomeProps = {
   username: string;
   userId: string;
   items: LibraryItem[];
+  /** The shelves have answered. Before that, no items means "not known yet", not empty. */
+  ready: boolean;
   loadError: string;
   editing: boolean;
   onEditing: (editing: boolean) => void;
@@ -284,9 +291,11 @@ type HomeProps = {
 };
 
 function HomeContent({
-  live, username, userId, items, loadError, editing, onEditing, onAdd
+  live, username, userId, items, ready, loadError, editing, onEditing, onAdd
 }: HomeProps & { live: boolean }) {
-  const empty = items.length === 0;
+  // a warm start already holds the shelves; a cold one must not flash the welcome
+  const known = ready || items.length > 0;
+  const empty = known && items.length === 0;
   const unlocked = items.length >= DISCOVER_AT;
   // the home scrolls in here, not in the app shell, so this is the box to put back
   const scroller = useScrollMemory<HTMLDivElement>('home');
@@ -307,17 +316,17 @@ function HomeContent({
         ref={scroller}
         className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin"
       >
-        <div className="mx-auto flex max-w-[1480px] flex-col gap-14 px-30 pb-40 pt-33">
+        <div className="mx-auto flex max-w-[1480px] flex-col gap-10 px-30 pb-40 pt-20">
 
           {/* The greeting steps aside while editing: the toolbar needs the width,
               and a "Good evening" over a grid being rearranged is just noise. */}
           {!editing && (
-            <header className="pt-9 text-center">
+            <header className="text-center">
               <h1 className="text-display font-bold">
                 {greeting()}{username && `, ${username}`}
               </h1>
-              <p className="mt-3 text-lead text-white/70">
-                {empty ? 'Let’s build your shelves.' : unlocked ? 'What are we rating today?' : 'Nice start. Keep going.'}
+              <p className="mt-2 text-lead text-white/70">
+                {!known ? ' ' : empty ? 'Let’s build your shelves.' : unlocked ? 'What are we rating today?' : 'Nice start. Keep going.'}
               </p>
             </header>
           )}
@@ -329,7 +338,7 @@ function HomeContent({
           )}
 
           {/* Discover leads the page now, above the widgets. */}
-          {!editing && (unlocked ? <DiscoverRow /> : <DiscoverLocked count={items.length} />)}
+          {!editing && known && (unlocked ? <DiscoverRow /> : <DiscoverLocked count={items.length} />)}
 
           {/* Nothing on any shelf yet: ten empty widgets would be a dead end, so the
               three add tiles stay until there is something to count. */}
@@ -354,21 +363,17 @@ function HomeContent({
 function DiscoverRow() {
   return (
     <div
-      className="flex min-h-42 items-center justify-between gap-8 rounded-panel border border-white/12 px-8.5 py-7.5 text-left shadow-panel"
-      style={{
-        background:
-          'radial-gradient(45% 120% at 12% 30%, rgba(91,155,255,.30), transparent 70%), radial-gradient(40% 120% at 50% 110%, rgba(255,138,61,.26), transparent 70%), radial-gradient(45% 120% at 88% 20%, rgba(181,123,255,.32), transparent 70%), var(--color-panel)'
-      }}
+      className="flex items-center justify-between gap-8 rounded-panel border border-white/12 bg-panel px-8 py-5 text-left"
     >
       <span className="min-w-0">
-        <span className="mt-1 block text-display font-extrabold">Discover</span>
+        <span className="block text-title font-extrabold">Discover</span>
         <span className="mt-1 block max-w-150 text-body leading-relaxed text-white/78">
           Suggestions grown from what you’ve rated. Follow the threads to your next game, film or book.
         </span>
       </span>
-      <span className="flex h-11.5 shrink-0 items-center rounded-control bg-white px-6 text-body font-bold text-ink-inverse">
-        <span className="inline-flex items-center gap-1">Explore<ChevronRight size={15} /></span>
-      </span>
+      {/* Not a button: there is no Discover screen behind it yet, and a white pill
+          that does nothing when pressed reads as broken. */}
+      <span className="shrink-0 text-meta font-semibold text-white/50">Coming soon</span>
     </div>
   );
 }
@@ -377,14 +382,10 @@ function DiscoverLocked({ count }: { count: number }) {
   const left = Math.max(0, DISCOVER_AT - count);
   return (
     <div
-      className="flex min-h-42 items-center justify-between gap-8 rounded-panel border-[1.5px] border-dashed border-white/16 px-8.5 py-7.5"
-      style={{
-        background:
-          'radial-gradient(45% 120% at 12% 30%, rgba(91,155,255,.12), transparent 70%), radial-gradient(45% 120% at 88% 20%, rgba(181,123,255,.13), transparent 70%), var(--color-panel)'
-      }}
+      className="flex items-center justify-between gap-8 rounded-panel border-[1.5px] border-dashed border-white/16 bg-panel px-8 py-5"
     >
       <div className="min-w-0">
-        <p className="flex items-center gap-2.5 text-display font-extrabold text-white/75">
+        <p className="flex items-center gap-2.5 text-title font-extrabold text-white/75">
           <Lock size={22} className="shrink-0 text-white/45" />
           Discover
         </p>
@@ -395,7 +396,10 @@ function DiscoverLocked({ count }: { count: number }) {
       <div className="shrink-0 text-right">
         <p className="text-section font-extrabold">{count} / {DISCOVER_AT}</p>
         <div className="mt-2 h-1.5 w-50 overflow-hidden rounded-full bg-white/12">
-          <div className="h-full rounded-full bg-coral transition-[width] duration-300" style={{ width: `${(count / DISCOVER_AT) * 100}%` }} />
+          <div
+            className="h-full origin-left rounded-full bg-coral transition-transform duration-300"
+            style={{ transform: `scaleX(${Math.min(1, count / DISCOVER_AT)})` }}
+          />
         </div>
       </div>
     </div>

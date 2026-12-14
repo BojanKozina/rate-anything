@@ -28,7 +28,7 @@ import { CATS } from '@/features/home/homeData';
 import type { Asset, Finish, GameDetail, MediaType, ShelfPatch, Status } from '@/features/library/api';
 import { Check, ChevronDown, Close, Heart, Play, Star } from '@/components/icons';
 import { StarPicker, Stars } from '@/components/stars';
-import { DASHED, MENU, Picker, Spinner, activeEdge } from '@/components/controls';
+import { DASHED, MENU, Picker, Spinner, TOAST, UNDO, activeEdge } from '@/components/controls';
 import type { Option } from '@/components/controls';
 import { useDialog, useMenu } from '@/components/overlay';
 import { useReducedMotion } from '@/components/motion';
@@ -65,7 +65,7 @@ const mineFirst = (userId: string) => (a: Review, b: Review) =>
   Number(b.user_id === userId) - Number(a.user_id === userId);
 const SPOILER_BADGE =
   'w-fit rounded-control border border-coral/25 bg-coral/14 px-2 py-0.5 ' +
-  'text-micro font-extrabold uppercase tracking-[0.08em] text-coral-soft';
+  'text-micro font-extrabold text-coral-soft';
 
 const ROW_H = 86;
 const STEP = ROW_H + 10; // row plus gap
@@ -117,6 +117,13 @@ const trailerName = (t: Asset, i: number) => t.name || `Trailer ${i + 1}`;
 /** One page for every medium: the catalog row, the shelf row and the review list are
  *  the same shape whatever it is. `type` only picks the wording and the credit roles. */
 export default function MediaDetailsPage({ type }: { type: MediaType }) {
+  // Keyed on the id: the series strip moves between books on the same route, and a
+  // page carried over would show the last book while writing to the next one.
+  const { id } = useParams();
+  return <Details key={id} type={type} />;
+}
+
+function Details({ type }: { type: MediaType }) {
   const TYPE = type;
   // the design shows these two roles only, in this order
   const ROLES = CREDIT_ROLES[type];
@@ -127,13 +134,16 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
   // page 0 is the greeting; the category pages follow CATS in order. Whoever opened
   // this page can say which one to go back to — a widget on the greeting sends 0 —
   // and without that the item's own category is the best guess.
-  const from = (useLocation().state as { page?: number } | null)?.page;
+  const opener = useLocation().state as { page?: number; profile?: string } | null;
+  const from = opener?.page;
+  /** The handle whose profile this was opened from, if it was. */
+  const fromProfile = opener?.profile;
   // One expression for both, or the rail can name a page it will not open: `from` may
   // be any page, not only the greeting, and the item's own category is just the guess
   // for when nobody said.
   const page = from ?? CATS.indexOf(`${type}s` as (typeof CATS)[number]) + 1;
-  const backTo = page === 0 ? 'home' : CATS[page - 1];
-  const back = () => navigate('/home', { state: { page } });
+  const backTo = fromProfile ? 'profile' : page === 0 ? 'home' : CATS[page - 1];
+  const back = () => (fromProfile ? navigate(`/@${fromProfile}`) : navigate('/home', { state: { page } }));
 
   const [userId, setUserId] = useState('');
   const [game, setGame] = useState<GameDetail | null>(null);
@@ -419,7 +429,7 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
               onClick={() => setPicking(true)}
               className="flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-control border border-white/16 bg-panel/70 text-meta font-bold backdrop-blur-[10px] hover:bg-raised/90"
             >
-              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+              <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
                 <rect x="3" y="3" width="18" height="18" rx="2" />
                 <circle cx="8.5" cy="8.5" r="1.5" />
                 <path d="M21 15l-5-5L5 21" />
@@ -644,7 +654,7 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
               <div className="grid gap-3 [grid-template-columns:repeat(2,minmax(0,1fr))]">
                 {credits.map((c, i) => (
                   <div key={`${c.role}-${c.name}-${i}`} className={`${PANEL} flex flex-col gap-1 p-3.5`}>
-                    <span className="text-meta font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                    <span className="text-meta font-semibold text-ink-muted">
                       {c.role}
                     </span>
                     <span className="text-body font-bold">{c.name}</span>
@@ -840,16 +850,16 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
       {favNote !== null && (
         <div
           role="status"
-          className="fixed bottom-7 left-1/2 z-[150] flex -translate-x-1/2 items-center gap-3.5 rounded-control border border-white/12 bg-raised py-2.5 pl-4 pr-2.5 shadow-lifted"
+          className={TOAST}
         >
           <Heart size={16} on={favNote} className="shrink-0 text-coral" />
-          <span className="text-meta font-semibold">
+          <span>
             {game.name} {favNote ? 'added to' : 'removed from'} favourites
           </span>
           <button
             type="button"
             onClick={undoFav}
-            className="h-8 shrink-0 cursor-pointer rounded-control bg-white/8 px-3 text-meta font-extrabold text-coral-soft transition-colors hover:bg-white/14"
+            className={UNDO}
           >
             Undo
           </button>
@@ -1004,7 +1014,10 @@ function ReviewCard({
   reveal: () => void;
   big?: boolean;
 }) {
+  const navigate = useNavigate();
   const hidden = r.spoiler && !revealed;
+  /** Whoever wrote a review has a profile, and the name is how you get to it. */
+  const openProfile = () => navigate(`/@${r.username}`);
   return (
     <article
       id={`rv-${r.id}`}
@@ -1013,23 +1026,32 @@ function ReviewCard({
       }`}
     >
       <div className="flex items-center gap-2.5">
-        {r.avatar ? (
-          <img
-            src={r.avatar}
-            alt=""
-            loading="lazy"
-            className={`${big ? 'h-11 w-11' : 'h-8.5 w-8.5'} shrink-0 rounded-control object-cover`}
-          />
-        ) : (
-          <span
-            className={`${big ? 'h-11 w-11 text-lead' : 'h-8.5 w-8.5 text-body'} flex shrink-0 items-center justify-center rounded-control font-extrabold text-ink-inverse`}
-            style={{ background: AVATAR_BG[r.username.charCodeAt(0) % AVATAR_BG.length] }}
-          >
-            {r.username[0]?.toUpperCase()}
-          </span>
-        )}
+        <button
+          type="button"
+          onClick={openProfile}
+          aria-label={`Open @${r.username}’s profile`}
+          className="shrink-0 cursor-pointer"
+        >
+          {r.avatar ? (
+            <img
+              src={r.avatar}
+              alt=""
+              loading="lazy"
+              className={`${big ? 'h-11 w-11' : 'h-8.5 w-8.5'} rounded-control object-cover`}
+            />
+          ) : (
+            <span
+              className={`${big ? 'h-11 w-11 text-lead' : 'h-8.5 w-8.5 text-body'} flex items-center justify-center rounded-control font-extrabold text-ink-inverse`}
+              style={{ background: AVATAR_BG[r.username.charCodeAt(0) % AVATAR_BG.length] }}
+            >
+              {r.username[0]?.toUpperCase()}
+            </span>
+          )}
+        </button>
         <span className="flex min-w-0 flex-1 flex-col gap-px">
-          <span className={`truncate font-bold ${big ? 'text-body' : 'text-body'}`}>{r.username}</span>
+          <button type="button" onClick={openProfile} className="cursor-pointer truncate text-left text-body font-bold hover:text-coral">
+            {r.username}
+          </button>
           <span className="text-meta text-ink-muted">
             {new Date(r.created_at).toLocaleDateString()}
             {r.progress && ON_REVIEW.includes(r.progress) && (
@@ -1103,7 +1125,8 @@ function AllReviews({
   const bySpoiler = (l: Review[]) => (hide ? l.filter(r => !r.spoiler || r.user_id === userId) : l);
 
   const filtered = useMemo(() => {
-    const list = bySpoiler(byWho(byRating(reviews))).sort(mineFirst(userId));
+    // copied first: with no filter on, the filters hand back `reviews` itself
+    const list = [...bySpoiler(byWho(byRating(reviews)))].sort(mineFirst(userId));
     if (sort === 'Most recent') return list;
     const dir = sort === 'Highest rated' ? -1 : 1;
     // stable, so equal ratings keep the newest-first order they arrived in
@@ -1395,7 +1418,7 @@ function Trailers({ list }: { list: Asset[] }) {
   // the trap also returns focus to the trailer row that opened it
   const player = useDialog(playing !== null, () => setPlaying(null));
 
-  const Bar = ({ dir }: { dir: -1 | 1 }) => (
+  const bar = (dir: -1 | 1) => (
     <button
       type="button"
       aria-label={dir < 0 ? 'Scroll up' : 'Scroll down'}
@@ -1434,7 +1457,7 @@ function Trailers({ list }: { list: Asset[] }) {
         </button>
 
         <div className="flex flex-col gap-2.5">
-          {paged && (offset > 0 ? <Bar dir={-1} /> : <div className="h-[34px] shrink-0" />)}
+          {paged && (offset > 0 ? bar(-1) : <div className="h-[34px] shrink-0" />)}
           <div style={paged ? { height: VIEW_H, overflow: 'hidden' } : undefined}>
             <div
               className="flex flex-col gap-2.5"
@@ -1467,7 +1490,7 @@ function Trailers({ list }: { list: Asset[] }) {
               ))}
             </div>
           </div>
-          {paged && (offset < maxOffset ? <Bar dir={1} /> : <div className="h-[34px] shrink-0" />)}
+          {paged && (offset < maxOffset ? bar(1) : <div className="h-[34px] shrink-0" />)}
         </div>
       </div>
 
@@ -1573,7 +1596,7 @@ function CoverPicker({
             >
               <img src={c.path} alt="" loading="lazy" className="aspect-3/4 w-full rounded-control object-cover" />
               {c.id === currentId && (
-                <span className="absolute left-1.5 top-1.5 rounded-control bg-black/75 px-1.5 py-0.5 text-micro font-bold uppercase">
+                <span className="absolute left-1.5 top-1.5 rounded-control bg-black/75 px-1.5 py-0.5 text-micro font-bold">
                   Current
                 </span>
               )}
@@ -1825,7 +1848,7 @@ function Shell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="relative min-h-full bg-ground font-['Segoe_UI',system-ui,sans-serif] text-white">
+    <div className="relative min-h-full bg-ground text-white">
       {cover && (
         <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-160 overflow-hidden">
           <div
@@ -1852,7 +1875,7 @@ function Shell({
           aria-label={`Back to ${to}`}
           className="group flex h-[calc(100vh-28px)] w-16 cursor-pointer flex-col items-center justify-between border-r border-white/8 bg-raised/72 py-7 text-white/78 backdrop-blur-[14px] transition-[width,background-color,color] motion-reduce:transition-[background-color,color] duration-250 ease-[cubic-bezier(.65,0,.35,1)] hover:w-21 hover:bg-coral/12 hover:text-coral"
         >
-          <svg
+          <svg aria-hidden="true"
             width="22"
             height="22"
             viewBox="0 0 24 24"
@@ -1864,7 +1887,7 @@ function Shell({
           >
             <path d="M19 12H5M11 18l-6-6 6-6" />
           </svg>
-          <span className="whitespace-nowrap text-meta font-bold uppercase tracking-[0.32em] [writing-mode:vertical-rl] [transform:rotate(180deg)]">
+          <span className="whitespace-nowrap text-meta font-bold [writing-mode:vertical-rl] [transform:rotate(180deg)]">
             Back to {to}
           </span>
           <span

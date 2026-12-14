@@ -11,7 +11,7 @@ const lerp = (a: number, b: number, x: number) => a + (b - a) * x;
 const easeOut = (x: number) => 1 - (1 - x) ** 3;
 const easeInOut = (x: number) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
 
-/** Every value the loader draws at time t, straight off the handoff's timeline. */
+/** Every value the loader draws at time t. */
 function frame(t: number) {
   const g = easeOut(seg(t, 0.25, 1.7));
   const w = easeInOut(seg(t, 2.1, 2.9));
@@ -84,7 +84,7 @@ export default function AppLoader({
   return (
     <div
       aria-hidden
-      className="pointer-events-none fixed inset-0 z-50 overflow-hidden bg-black font-['Segoe_UI',system-ui,sans-serif]"
+      className="pointer-events-none fixed inset-0 z-50 overflow-hidden bg-black"
       style={{ opacity: f.loaderOpacity }}
     >
       <div

@@ -52,6 +52,8 @@
   --color-coral-hover: #ff8585;
   --color-coral-soft: #ff8a8a;
   --color-gold: #f5c451;
+  /* Done, accepted, caught up: the one 'this went well' colour. */
+  --color-mint: #bff0d2;
   --color-games: #5b9bff;
   --color-movies: #ff8a3d;
   --color-books: #b57bff;
@@ -85,6 +87,12 @@ body,
   margin: 0;
   height: 100%;
   background: var(--color-ground);
+}
+
+/* Set once here rather than on every page's root. */
+body {
+  font-family: var(--font-sans);
+  color: var(--color-ink);
 }
 
 /* The surfaces nobody draws still belong to the palette: selection, caret,
@@ -194,4 +202,29 @@ body,
 
 .ra-wiggle {
   animation: ra-wiggle var(--wig-dur) ease-in-out var(--wig-delay) infinite alternate;
+}
+
+/* --- popovers and toasts ------------------------------------------------
+   Two entrances that cannot be done with a transition: both elements are
+   mounted and animated in the same frame, so there is no "before" state for
+   a transition to start from. Behind motion-safe: at every call site. */
+
+@keyframes pop {
+  from { opacity: 0; transform: translateY(-4px) scale(0.98); }
+  to   { opacity: 1; transform: none; }
+}
+
+@keyframes toast {
+  from { opacity: 0; transform: translateY(10px); }
+  to   { opacity: 1; transform: none; }
+}
+
+/* the dock's liquid + (app/layout/LiquidAdd) */
+@keyframes lq-up { from { opacity: 0; translate: 0 10px; } to { opacity: 1; translate: 0 0; } }
+@keyframes lq-fade { from { opacity: 0; } to { opacity: 1; } }
+.lq-up { animation: lq-up .22s .18s ease-out both; }
+.lq-fade { animation: lq-fade .2s .25s ease-out both; }
+.lq-blob:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) {
+  .lq *, .lq *::before { animation: none !important; transition: none !important; }
 }

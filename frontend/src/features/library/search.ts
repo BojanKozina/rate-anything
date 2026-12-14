@@ -1,10 +1,8 @@
 /**
  * What a typed query is matched against on the shelf.
  *
- * The box used to look at the title and nothing else, so "howey" found none of the
- * four Hugh Howey books and "silo" missed Dust and Shift — both Silo novels, neither
- * with Silo in the title. It now also sees whoever made the thing and the series it
- * belongs to.
+ * The title, whoever made the thing, and the series it belongs to: "howey" finds the
+ * Hugh Howey books and "silo" finds Dust and Shift.
  *
  * The same three fields for every medium, on purpose: a film's director, a game's
  * studio and a book's author all arrive as plain credits, so nothing here knows or

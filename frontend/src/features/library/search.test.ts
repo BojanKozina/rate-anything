@@ -31,7 +31,6 @@ describe('matches', () => {
   });
 
   it('finds a book by its author, which was the whole point', () => {
-    // "howey" used to return nothing at all
     expect(matches(dust, 'howey')).toBe(true);
     expect(matches(shift, 'hugh')).toBe(true);
     expect(matches(stranger, 'camus')).toBe(true);

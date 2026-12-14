@@ -19,6 +19,10 @@ export const MEDIA_META: Record<Media, { label: string; colour: string; rgb: str
   book: { label: 'Books', colour: 'var(--color-books)', rgb: '181,123,255' }
 };
 
+/** The house pills and the cover fallback live in components/controls now: the
+ *  profile wears the same ones, and it has no business importing from the widgets. */
+export { BTN, CORAL, Cover, DEAD, GHOST, QUIET, SOLID } from '@/components/controls';
+
 /** What a medium calls one of its own. */
 export const TYPE_LABEL = { game: 'Game', movie: 'Movie', book: 'Book' } as const;
 
@@ -53,7 +57,7 @@ export function Tile({ children }: { children: React.ReactNode }) {
 /** Uppercase label, nowrap and ellipsised: a narrow tile truncates rather than wraps. */
 export function Title({ children }: { children: React.ReactNode }) {
   return (
-    <span className="min-w-0 flex-1 truncate text-micro font-bold uppercase tracking-[0.12em] text-white/55">
+    <span className="min-w-0 flex-1 truncate text-meta font-bold text-white/70">
       {children}
     </span>
   );
@@ -61,7 +65,7 @@ export function Title({ children }: { children: React.ReactNode }) {
 
 /** A count beside the title — "1 of 6", "12 updates". Never shrinks. */
 export function Count({ children }: { children: React.ReactNode }) {
-  return <span className="shrink-0 whitespace-nowrap text-[12px] text-white/50 tabular-nums">{children}</span>;
+  return <span className="shrink-0 whitespace-nowrap text-meta text-white/50 tabular-nums">{children}</span>;
 }
 
 /**
@@ -107,7 +111,7 @@ export function Picker<T extends string | number>({
         onClick={() => setOpen(o => !o)}
         className={
           tone === 'title'
-            ? 'no-drag flex max-w-full cursor-pointer items-center gap-1 truncate text-micro font-bold uppercase tracking-[0.12em] text-white/55 transition-colors hover:text-white/85'
+            ? 'no-drag flex max-w-full cursor-pointer items-center gap-1 truncate text-meta font-bold text-white/70 transition-colors hover:text-white'
             : 'no-drag flex h-6.5 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-control border border-white/14 bg-white/4 pl-2.5 pr-2 text-micro font-bold transition-colors hover:bg-white/10'
         }
       >
@@ -142,7 +146,7 @@ export function Picker<T extends string | number>({
                   onPick(c.value);
                   setOpen(false);
                 }}
-                className="flex h-7 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-control px-2 text-left text-[12px] font-semibold hover:bg-white/8"
+                className="flex h-7 shrink-0 cursor-pointer items-center gap-2 whitespace-nowrap rounded-control px-2 text-left text-meta font-semibold hover:bg-white/8"
               >
                 {c.dot && <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: c.dot }} />}
                 <span className="flex-1">{c.label}</span>
@@ -172,17 +176,6 @@ export function MediaFilter({ value, onPick }: { value: Media; onPick: (m: Media
   );
 }
 
-/** A cover, or a readable stand-in when the catalogue has no image for it. */
-export function Cover({ src, alt, className = '' }: { src: string | null; alt: string; className?: string }) {
-  return src ? (
-    <img src={src} alt="" loading="lazy" className={`bg-white/8 object-cover ${className}`} />
-  ) : (
-    <span className={`flex items-end bg-white/8 p-1.5 ${className}`}>
-      <span className="line-clamp-3 text-[9px] font-bold uppercase leading-tight text-white/60">{alt}</span>
-    </span>
-  );
-}
-
 /** What a tile says when it has nothing to show. Centred, quiet, never empty. */
 export function Blank({ children }: { children: React.ReactNode }) {
   return (
@@ -193,8 +186,22 @@ export function Blank({ children }: { children: React.ReactNode }) {
 }
 
 /** The standard padded column every widget lays its header and body out in. */
-export function Pad({ children, className = '' }: { children: React.ReactNode; className?: string }) {
-  return <div className={`flex h-full flex-col gap-2.5 px-5.5 py-5 ${className}`}>{children}</div>;
+export function Pad({
+  children,
+  className = '',
+  ref
+}: {
+  children: React.ReactNode;
+  className?: string;
+  /** The heatmap measures it: the day bloom grows from a point inside this box. */
+  ref?: React.Ref<HTMLDivElement>;
+}) {
+  return (
+    // relative, so an overlay pinned to inset-0 is pinned to the padded box
+    <div ref={ref} className={`relative flex h-full flex-col gap-2.5 px-5.5 py-5 ${className}`}>
+      {children}
+    </div>
+  );
 }
 
 /** The header row: title, then whatever the widget wants, then the filter. */
@@ -215,5 +222,83 @@ export function Head({
       {children}
       <MediaFilter value={media} onPick={onMedia} />
     </div>
+  );
+}
+
+/**
+ * What the four newest widgets show before they have anything to show.
+ *
+ * Richer than `Blank` on purpose: these four can be empty because the user has not
+ * done enough yet (nothing rated ★5, no friends followed), so the tile has to say
+ * what would fill it and, where there is one, offer the way there. The four share a
+ * layout rather than four near-copies, because the only thing that differs is which
+ * colour the mark is in.
+ */
+export function EmptyState({
+  icon,
+  tint,
+  ink,
+  title,
+  children,
+  action
+}: {
+  icon: React.ReactNode;
+  /** The round mark's background, a wash of the widget's own colour. */
+  tint: string;
+  /** The mark itself. */
+  ink: string;
+  title: string;
+  children: React.ReactNode;
+  action?: { label: string; onClick: () => void };
+}) {
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 text-center">
+      <div className="flex max-w-[420px] flex-col items-center gap-2">
+        <div className="flex items-center gap-2.5">
+          <span
+            className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full"
+            style={{ background: tint, color: ink }}
+          >
+            {icon}
+          </span>
+          <span className="text-body font-extrabold">{title}</span>
+        </div>
+        <p className="text-meta leading-[1.4] text-white/65 [text-wrap:pretty]">{children}</p>
+        {action && (
+          <button
+            type="button"
+            onClick={action.onClick}
+            className="no-drag mt-0.5 h-7 cursor-pointer rounded-control bg-white px-3.5 text-meta font-extrabold text-ink-inverse transition-colors hover:bg-[#FFE3E3]"
+          >
+            {action.label}
+          </button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Put a title on the shelf, or take it off again.
+ *
+ * Only ever adds as `not_started`, and only removes a row it would itself have made —
+ * a title the user has actually started, finished or rated is not something a widget
+ * button should be able to throw away.
+ */
+export function BacklogButton({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onToggle}
+      aria-pressed={on}
+      className="no-drag mt-auto h-[26px] w-fit cursor-pointer rounded-control border px-2.5 text-micro font-extrabold transition-colors"
+      style={
+        on
+          ? { borderColor: 'color-mix(in oklab, var(--color-mint) 40%, transparent)', background: 'color-mix(in oklab, var(--color-mint) 14%, transparent)', color: 'var(--color-mint)' }
+          : { borderColor: 'rgba(255,255,255,.18)', background: 'transparent', color: '#fff' }
+      }
+    >
+      {on ? '✓ In backlog' : '+ Backlog'}
+    </button>
   );
 }
