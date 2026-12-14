@@ -10,9 +10,6 @@ CREATE TABLE "public"."people" (
 ALTER TABLE "public"."people"
   ENABLE ROW LEVEL SECURITY;
 
-ALTER TABLE "public"."people"
-  ADD CONSTRAINT "people_name_key" UNIQUE (name);
-
 CREATE POLICY "catalog write" ON "public"."people"
   FOR INSERT
   TO "authenticated"

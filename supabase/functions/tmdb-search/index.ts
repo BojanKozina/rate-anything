@@ -4,10 +4,7 @@
 //   supabase functions deploy tmdb-search
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 
-// Stays a wildcard on purpose. The callers are a Vite dev server and a desktop
-// webview serving itself from its own scheme, and CORS only ever restrains browser
-// pages — anyone willing to use curl sends no Origin at all. The budget below is
-// what actually stops this function's TMDB quota being spent by someone else.
+// Wildcard on purpose, same reasoning as igdb-search: the budget below is the guard.
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type'
@@ -79,7 +76,11 @@ async function ask(path: string, token: string) {
   const res = await fetch(`https://api.themoviedb.org/3${path}`, {
     headers: { Authorization: `Bearer ${token}`, accept: 'application/json' }
   });
-  if (!res.ok) throw new Error(`TMDB ${res.status}: ${await res.text()}`);
+  if (!res.ok) {
+    // log the body, tell the caller only the status: it can name our key
+    console.error(`TMDB ${res.status}: ${await res.text()}`);
+    throw new Error(`TMDB ${res.status}`);
+  }
   return await res.json();
 }
 

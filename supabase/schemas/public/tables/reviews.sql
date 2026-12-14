@@ -38,11 +38,12 @@ CREATE POLICY "reviews_read" ON "public"."reviews"
   TO "authenticated"
   USING (public.can_see_profile(user_id));
 
-CREATE POLICY "reviews_write_own" ON "public"."reviews"
-  FOR ALL
-  TO "authenticated"
-  USING ((user_id = auth.uid()))
-  WITH CHECK ((user_id = auth.uid()));
+create policy reviews_insert_own on public.reviews for insert to authenticated
+  with check (user_id = (select auth.uid()));
+create policy reviews_update_own on public.reviews for update to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy reviews_delete_own on public.reviews for delete to authenticated
+  using (user_id = (select auth.uid()));
 
 REVOKE ALL ON SEQUENCE "public"."Reviews_id_seq" FROM "anon";
 

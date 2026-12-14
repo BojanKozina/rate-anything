@@ -18,9 +18,6 @@ ALTER TABLE "public"."categories"
 ALTER TABLE "public"."categories"
   ADD CONSTRAINT "Categories_media_type_name_key" UNIQUE (media_type, name);
 
-ALTER TABLE "public"."categories"
-  ADD CONSTRAINT "categories_name_key" UNIQUE (media_type, name);
-
 CREATE POLICY "catalog write" ON "public"."categories"
   FOR INSERT
   TO "authenticated"

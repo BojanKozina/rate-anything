@@ -151,7 +151,11 @@ serve(async req => {
         headers: { 'Client-ID': clientId, Authorization: `Bearer ${await appToken(clientId, clientSecret)}` },
         body
       });
-      if (!res.ok) throw new Error(`IGDB ${res.status}: ${await res.text()}`);
+      if (!res.ok) {
+        // log the body, tell the caller only the status: it can name our key
+        console.error(`IGDB ${res.status}: ${await res.text()}`);
+        throw new Error(`IGDB ${res.status}`);
+      }
       return await res.json();
     };
 
@@ -164,11 +168,9 @@ serve(async req => {
         `${FIELDS} where name ~ *"${safe}"* & ${WHERE}; sort total_rating_count desc; limit ${fetchLimit};`
       );
     }
-
-
-    // /covers holds every cover a game has — alternative (9), historical (10) and
-    // square (11) editions, not just the default. One batched call covers the whole
-    // page of results; `games` cannot expand a plural `covers` field.
+    // IGDB sorts by search relevance, which buries the canonical entry under
+    // shovelware with similar names. Rank by how many people actually rated it
+    // (hypes breaks ties for unreleased games), then keep the top `take`.
     const ranked = raw
       .filter(g => (g.total_rating_count ?? 0) > 0 || (g.hypes ?? 0) > 0 || !NSFW_TITLE.test(g.name))
       .sort(
@@ -178,6 +180,8 @@ serve(async req => {
       )
       .slice(0, take);
 
+    // /covers holds every cover a game has (alternative, historical, square editions);
+    // `games` cannot expand a plural `covers` field, so it is one batched call.
     const coversByGame = new Map<number, string[]>();
     if (ranked.length) {
       const res = await fetch('https://api.igdb.com/v4/covers', {
@@ -196,9 +200,6 @@ serve(async req => {
       }
     }
 
-    // IGDB sorts by search relevance, which buries the canonical entry under
-    // shovelware with similar names. Fetch wide, rank by how many people actually
-    // rated it (hypes breaks ties for unreleased games), then keep the top `take`.
     const results = ranked.map(g => {
         const date = g.first_release_date ? new Date(g.first_release_date * 1000) : null;
         const covers =

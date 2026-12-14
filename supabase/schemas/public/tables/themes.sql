@@ -9,9 +9,6 @@ CREATE TABLE "public"."themes" (
 ALTER TABLE "public"."themes"
   ENABLE ROW LEVEL SECURITY;
 
-ALTER TABLE "public"."themes"
-  ADD CONSTRAINT "themes_name_key" UNIQUE (name);
-
 CREATE POLICY "catalog write" ON "public"."themes"
   FOR INSERT
   TO "authenticated"

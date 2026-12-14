@@ -58,11 +58,12 @@ CREATE POLICY "user_media_read" ON "public"."user_media"
   TO "authenticated"
   USING (public.can_see_profile(user_id));
 
-CREATE POLICY "user_media_write_own" ON "public"."user_media"
-  FOR ALL
-  TO "authenticated"
-  USING ((user_id = auth.uid()))
-  WITH CHECK ((user_id = auth.uid()));
+create policy user_media_insert_own on public.user_media for insert to authenticated
+  with check (user_id = (select auth.uid()));
+create policy user_media_update_own on public.user_media for update to authenticated
+  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
+create policy user_media_delete_own on public.user_media for delete to authenticated
+  using (user_id = (select auth.uid()));
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."user_media" TO "anon", "authenticated";
 
@@ -71,3 +72,12 @@ GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON
 REVOKE ALL ON TABLE "public"."user_media" FROM "postgres";
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."user_media" TO "postgres";
+
+-- Skip means "stop offering me this", so it survives a reload. Undo clears it.
+alter table public.user_media add column rating_skipped_at timestamptz;
+
+create index user_media_unrated_idx
+  on public.user_media (user_id, finished_at desc)
+  where status = 'finished' and rating is null and rating_skipped_at is null;
+
+create index user_media_cover_idx on public.user_media (media_id, cover_asset_id);

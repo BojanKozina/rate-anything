@@ -1,4 +1,4 @@
-CREATE VIEW "public"."profile_names" WITH (security_invoker=off) AS  SELECT id,
+CREATE VIEW "public"."profile_names" WITH (security_invoker=on) AS  SELECT id,
     username,
     profile_image_url
    FROM public.profiles;

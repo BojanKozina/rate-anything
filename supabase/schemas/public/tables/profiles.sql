@@ -46,8 +46,8 @@ CREATE POLICY "profiles_read" ON "public"."profiles"
 CREATE POLICY "profiles_update_own" ON "public"."profiles"
   FOR UPDATE
   TO "authenticated"
-  USING ((id = auth.uid()))
-  WITH CHECK ((id = auth.uid()));
+  USING ((id = (select auth.uid())))
+  WITH CHECK ((id = (select auth.uid())));
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."profiles" TO "anon", "authenticated";
 
@@ -56,3 +56,21 @@ GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON
 REVOKE ALL ON TABLE "public"."profiles" FROM "postgres";
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."profiles" TO "postgres";
+
+-- Null means "derive one from the username".
+alter table public.profiles add column avatar_color text,
+  add constraint profiles_avatar_color_check
+    check (avatar_color is null or avatar_color in ('coral','lilac','sky','mint','sun','ember'));
+
+alter table public.profiles add column notification_prefs jsonb not null
+  default '{"requests": true, "ratings": true, "streak": true}'::jsonb;
+
+create unique index profiles_username_lower_key on public.profiles (lower(username));
+
+alter table public.profiles add constraint profiles_username_shape
+  check (username ~ '^[a-z0-9](?:[a-z0-9._]{1,18}[a-z0-9])$') not valid;
+
+-- Others get the public columns; your own private ones come from my_settings().
+revoke select on public.profiles from anon, authenticated;
+grant select (id, username, profile_bio, profile_image_url, public, created_at, avatar_color)
+  on public.profiles to authenticated;

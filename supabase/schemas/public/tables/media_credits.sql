@@ -26,9 +26,6 @@ ALTER TABLE "public"."media_credits"
 ALTER TABLE "public"."media_credits"
   ADD CONSTRAINT "Media_Credits_pkey" PRIMARY KEY (media_id, person_id, ROLE);
 
-ALTER TABLE "public"."media_credits"
-  ADD CONSTRAINT "media_credits_key" UNIQUE (media_id, person_id, ROLE);
-
 CREATE INDEX "Media_Credits_person_id_idx" ON public.media_credits USING btree (person_id);
 
 CREATE POLICY "catalog write" ON "public"."media_credits"
