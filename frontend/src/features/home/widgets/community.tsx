@@ -135,7 +135,7 @@ export function HotTakes({ ctx, media, onMedia }: WidgetProps) {
   useEffect(() => setAt(0), [media]);
 
   const body = () => {
-    if (error) return <Blank>{error}</Blank>;
+    if (error) throw new Error(error); // the tile's boundary shows it, with Retry
     if (busy && !data.length) return <Blank>Working it out…</Blank>;
     if (!take) {
       return (
@@ -291,7 +291,7 @@ export function Because({ ctx, media, onMedia }: WidgetProps) {
   const kind = media as 'game' | 'movie' | 'book';
 
   const body = () => {
-    if (error) return <Blank>{error}</Blank>;
+    if (error) throw new Error(error); // the tile's boundary shows it, with Retry
     if (!ordered.length) {
       return (
         <EmptyState
@@ -391,7 +391,7 @@ export function TasteTwin({ ctx, media, onMedia }: WidgetProps) {
     media === 'all' ? 'shared titles' : `shared ${PLURAL[media as 'game' | 'movie' | 'book']}`;
 
   const body = () => {
-    if (error) return <Blank>{error}</Blank>;
+    if (error) throw new Error(error); // the tile's boundary shows it, with Retry
     if (busy && !data.length) return <Blank>Looking for your twin…</Blank>;
     if (!twin) {
       return (

@@ -8,6 +8,7 @@
  */
 import { FRESH_MS } from '@/features/library/api';
 import { supabase } from '@/lib/supabaseClient';
+import { mutedIds } from '@/features/profile/safety';
 import { validate } from './layout';
 import type { Widget } from './layout';
 import type { Logged } from './stats';
@@ -125,6 +126,10 @@ export async function fetchThemes(mediaIds: readonly number[]): Promise<Map<numb
 
 export type FriendEvent = {
   key: string;
+  /** Their id, for mute, block and report. */
+  userId: string;
+  /** Someone you muted: kept so the widget can say how much it is hiding. */
+  muted: boolean;
   user: string;
   avatar: string | null;
   verb: 'finished' | 'rated' | 'started' | 'shelved';
@@ -161,6 +166,7 @@ export async function fetchFriendFeed(userId: string): Promise<FriendEvent[]> {
   if (followError) throw followError;
 
   const ids = (follows ?? []).map(f => (f.follower_id === userId ? f.followee_id : f.follower_id) as string);
+  const muted = await mutedIds();
   const keep = (events: FriendEvent[]) => remember(friendsKey(userId), events);
   if (!ids.length) return keep([]);
 
@@ -217,6 +223,8 @@ export async function fetchFriendFeed(userId: string): Promise<FriendEvent[]> {
 
     events.push({
       key: `${r.user_id}-${r.media_id}`,
+      userId: r.user_id as string,
+      muted: muted.has(r.user_id as string),
       user: (who.username as string) ?? 'Someone',
       avatar: (who.profile_image_url as string | null) ?? null,
       verb,

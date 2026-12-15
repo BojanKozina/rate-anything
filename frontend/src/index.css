@@ -228,3 +228,95 @@ body {
 @media (prefers-reduced-motion: reduce) {
   .lq *, .lq *::before { animation: none !important; transition: none !important; }
 }
+
+/* --- error pages (components/errors): the living shelf ------------------- */
+.es-book{position:relative;display:block;border-radius:4px;box-shadow:inset -3px 0 0 rgba(0,0,0,.25)}
+.es-gap{position:relative;width:92px;height:132px;border-radius:6px;border:1.5px dashed rgba(255,255,255,.28);color:rgba(255,255,255,.6);display:flex;align-items:center;justify-content:center}
+.es-eyes{position:absolute;left:50%;top:16px;transform:translateX(-50%);display:flex;gap:3px;pointer-events:none}
+.es-eye{width:8px;border-radius:50%;background:#F4EDE8;display:flex;align-items:center;justify-content:center;overflow:hidden;animation:esBlink 5s infinite;transition:height .2s}
+.es-pupil{width:4px;height:4px;border-radius:50%;background:#0B0909;transform:translate(var(--px,0px),var(--py,0px));transition:transform .12s ease-out}
+.es-brows{position:absolute;left:50%;top:9px;transform:translateX(-50%);display:flex;gap:5px}
+.es-brows span{width:9px;height:2.5px;border-radius:2px;background:#F4EDE8}
+.es-xx{gap:4px;font:800 11px 'Segoe UI',system-ui,sans-serif;color:#F4EDE8;line-height:1}
+.es-shut{width:8px;height:2px;border-radius:2px;background:rgba(244,237,232,.85);margin-top:4px}
+.es-sweat{position:absolute;right:-3px;top:8px;width:6px;height:9px;border-radius:50% 50% 50% 50%/60% 60% 40% 40%;background:#9CC3FF;animation:esDrip 1.4s ease-in infinite}
+.es-z{position:absolute;left:60%;top:-6px;font:800 13px 'Segoe UI',system-ui,sans-serif;color:rgba(255,255,255,.6);animation:esZ 2.6s ease-out infinite;opacity:0}
+.es-z2{font-size:10px}
+.es-blind{position:absolute;left:-2px;right:-2px;top:13px;height:9px;border-radius:2px;background:#E8DCCB;box-shadow:0 1px 0 rgba(0,0,0,.35)}
+.es-blind::before,.es-blind::after{content:'';position:absolute;right:-7px;width:9px;height:4px;border-radius:2px;background:#D9CBB6}
+.es-blind::before{top:0;transform:rotate(-24deg)}
+.es-blind::after{top:5px;transform:rotate(28deg)}
+.es-deny .es-shelf:hover .es-bouncer{animation:esShake .45s ease-in-out infinite!important}
+.es-sweeper{position:absolute;left:6px;bottom:0;width:40px;height:72px;animation:esSweep 2.4s ease-in-out infinite alternate}
+.es-sweepbook{position:absolute;left:0;bottom:0;width:22px;height:66px;border-radius:4px;background:hsl(150 26% 32%);box-shadow:inset -3px 0 0 rgba(0,0,0,.25)}
+.es-broom{position:absolute;left:18px;bottom:2px;width:3px;height:50px;border-radius:2px;background:#C9A26B;transform-origin:bottom center;transform:rotate(28deg);animation:esBroom .6s ease-in-out infinite alternate}
+.es-broom::after{content:'';position:absolute;left:-6px;bottom:-4px;width:14px;height:9px;border-radius:2px 2px 4px 4px;background:#E2C48A}
+.es-dust{position:absolute;left:34px;bottom:0;width:7px;height:7px;border-radius:50%;background:rgba(255,255,255,.25);animation:esPuff 1.2s ease-out infinite}
+.es-dust2{left:40px;animation-delay:.6s;width:5px;height:5px}
+.es-sk{display:block;height:11px;border-radius:4px;background:rgba(255,255,255,.08);animation:esPulse 1.2s ease-in-out infinite}
+.es-drop{animation:esDrop .25s ease-out both}
+@keyframes esBlink{0%,94%,100%{transform:scaleY(1)}97%{transform:scaleY(.1)}}
+@keyframes esPant{from{transform:scaleY(1) scaleX(1)}to{transform:scaleY(.93) scaleX(1.06)}}
+@keyframes esBoing{0%{transform:scaleY(1)}30%{transform:scaleY(1.08) translateY(-8px)}60%{transform:scaleY(.95)}100%{transform:none}}
+@keyframes esShake{0%,100%{transform:translateX(0) rotate(0)}25%{transform:translateX(-4px) rotate(-3deg)}75%{transform:translateX(4px) rotate(3deg)}}
+@keyframes esDrip{0%{transform:translateY(0);opacity:0}20%{opacity:1}100%{transform:translateY(26px);opacity:0}}
+@keyframes esZ{0%{transform:translate(0,0) scale(.7);opacity:0}20%{opacity:1}100%{transform:translate(14px,-34px) scale(1.15);opacity:0}}
+@keyframes esSweep{from{transform:translateX(0)}to{transform:translateX(38px)}}
+@keyframes esBroom{from{transform:rotate(18deg)}to{transform:rotate(38deg)}}
+@keyframes esPuff{0%{transform:translate(0,0) scale(.5);opacity:.8}100%{transform:translate(8px,-14px) scale(1.6);opacity:0}}
+@keyframes esWake{0%,100%{transform:none}40%{transform:translateY(-10px) rotate(-4deg)}}
+@keyframes esHop{0%{transform:none}30%{transform:translateY(-34px) rotate(-8deg)}55%{transform:scaleY(.85)}70%{transform:translateY(-8px)}100%{transform:none}}
+@keyframes esSway{from{transform:rotate(2.5deg)}to{transform:rotate(5.5deg)}}
+@keyframes esPulse{50%{opacity:.45}}
+@keyframes esDrop{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:none}}
+@media (prefers-reduced-motion: reduce){
+  .es-shelf *,.es-shelf,.es-drop,.es-sk{animation:none!important;transition:none!important}
+}
+
+/* ---- skeletons: flat blocks, an opacity pulse that rolls down the page ---- */
+@keyframes skPulse { 0%, 100% { opacity: 1 } 50% { opacity: .45 } }
+@keyframes skIn { from { opacity: 0 } to { opacity: 1 } }
+@keyframes skOut { from { opacity: 1 } to { opacity: 0 } }
+.sk { background: rgba(255,255,255,.07); animation: skPulse 1.6s ease-in-out infinite; }
+.sk-in { animation: skIn .35s ease-out both; }
+.sk-out { animation: skOut .35s ease-out both; }
+@media (prefers-reduced-motion: reduce) {
+  .sk { animation: none; opacity: .8; }
+  .sk-in, .sk-out { animation: none; }
+  .sk-out { display: none; }
+}
+
+/* ---- friends drawer ---- */
+@keyframes fdIn { from { transform: translateX(100%) } to { transform: none } }
+@keyframes fdOut { from { transform: none } to { transform: translateX(100%) } }
+@keyframes fdFadeIn { from { opacity: 0 } to { opacity: 1 } }
+@keyframes fdFadeOut { from { opacity: 1 } to { opacity: 0 } }
+@keyframes fdRow { from { opacity: 0; transform: translateX(18px) } to { opacity: 1; transform: none } }
+@keyframes fdFold { from { opacity: 1; transform: none; max-height: 64px } to { opacity: 0; transform: translateX(40px); max-height: 0 } }
+@keyframes fdPop { 0% { transform: scale(0) } 70% { transform: scale(1.2) } 100% { transform: scale(1) } }
+@keyframes fdMenu { from { opacity: 0; transform: scale(.9) } to { opacity: 1; transform: none } }
+.fd-panel { animation: fdIn .42s cubic-bezier(.22,1.2,.36,1) both; }
+.fd-panel.out { animation: fdOut .24s cubic-bezier(.4,0,1,1) both; }
+.fd-back { animation: fdFadeIn .25s ease-out both; }
+.fd-back.out { animation: fdFadeOut .24s ease-in both; }
+.fd-row { animation: fdRow .32s cubic-bezier(.22,1,.36,1) both; }
+.fd-row.gone { animation: fdFold .3s ease-in both; overflow: hidden; }
+.fd-pop { animation: fdPop .32s cubic-bezier(.34,1.56,.64,1) both; }
+.fd-menu { animation: fdMenu .14s ease-out both; transform-origin: top right; }
+.fd-face { transition: margin .3s cubic-bezier(.34,1.56,.64,1); }
+@media (prefers-reduced-motion: reduce) {
+  .fd-panel, .fd-panel.out, .fd-back, .fd-back.out, .fd-row, .fd-row.gone, .fd-pop, .fd-menu { animation: none; }
+  .fd-face { transition: none; }
+}
+
+/* settings: sections and dialogs settle in */
+@keyframes stIn { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@keyframes stFade { from { opacity: 0; } to { opacity: 1; } }
+
+/* the current month in an empty diary breathes */
+@keyframes psNow { 0%, 100% { background: transparent; } 50% { background: rgba(255, 113, 113, .1); } }
+
+/* the Dev Console's banner on Home */
+@keyframes bnDown { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
+@keyframes bnUp { to { opacity: 0; transform: translateY(-10px); } }
+@keyframes dvSlide { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }

@@ -9,7 +9,9 @@
 import { memo } from 'react';
 import { Tile } from './shell';
 import { WidgetBody } from './widgets';
+import { NAMES } from './layout';
 import type { Kind, Media, Age } from './layout';
+import { WidgetBoundary } from './boundary';
 
 /**
  * One widget's contents, left alone unless something it actually shows has changed.
@@ -41,6 +43,7 @@ export const Body = memo(function Body({
 }) {
   return (
     <Tile>
+      <WidgetBoundary title={NAMES[kind]}>
       <WidgetBody
         kind={kind}
         ctx={ctx}
@@ -51,6 +54,7 @@ export const Body = memo(function Body({
         w={w}
         h={h}
       />
+      </WidgetBoundary>
     </Tile>
   );
 });

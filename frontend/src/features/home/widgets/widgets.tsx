@@ -9,6 +9,7 @@
  * ten requests per drag.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { ChevronLeft, ChevronRight, Check, Star } from '@/components/icons';
 import { StarPicker } from '@/components/stars';
 import { FinishRate } from './rating';
@@ -23,6 +24,10 @@ import type { DayEvent } from './stats';
 import { Because, HotTakes, SINGULAR, TasteTwin } from './community';
 import { cachedRemote, fetchSkipped, skippedKey } from './data';
 import type { FriendEvent } from './data';
+import { Toast } from '@/features/notifications/parts';
+import { mute, undoBlock, unmute } from '@/features/profile/safety';
+import { BlockDialog, MoreMenu, ReportDialog } from '@/features/profile/safetyUi';
+import type { Who } from '@/features/profile/safetyUi';
 import { AGES, AGE_LABEL } from './layout';
 import type { Age, Kind, Media } from './layout';
 import {
@@ -217,14 +222,14 @@ function Continue({ ctx, media, onMedia, h }: WidgetProps) {
 
   return (
     <>
-      <div className="relative flex h-full flex-col gap-[clamp(6px,1.8cqh,14px)] py-[clamp(12px,2.6cqw,22px)] pl-[clamp(52px,6cqw,64px)] pr-[clamp(52px,6cqw,64px)]">
+      <div className="relative flex h-full flex-col gap-[clamp(10px,2.6cqh,20px)] py-[clamp(14px,3cqw,26px)] pl-[clamp(56px,7cqw,76px)] pr-[clamp(56px,7cqw,76px)]">
         {/* The header spans the tile, so the title gets the full width and the filter
             sits in the corner its menu opens from. No counter: it squeezed the title
             down to "Pick up where yo…", and the dots below already say which of how
             many this is. */}
         <Head title="Pick up where you left off" media={media} onMedia={onMedia} />
 
-        <div className="flex min-h-0 flex-1 items-center gap-[clamp(12px,3cqw,28px)]">
+        <div className="flex min-h-0 flex-1 items-center gap-[clamp(18px,4.5cqw,44px)]">
           <button
             type="button"
             onClick={() => open(item.type, item.mediaId)}
@@ -240,16 +245,17 @@ function Continue({ ctx, media, onMedia, h }: WidgetProps) {
             />
           </button>
 
-          <div className="flex min-w-0 flex-1 flex-col gap-[clamp(6px,1.6cqh,12px)]">
+          <div className="flex min-w-0 flex-1 flex-col gap-[clamp(8px,2.2cqh,16px)]">
             <button
               type="button"
               onClick={() => open(item.type, item.mediaId)}
-              className="no-drag cursor-pointer truncate text-left text-[clamp(18px,5cqw,38px)] font-extrabold leading-[1.05] tracking-[-0.02em] transition-colors hover:text-[#FFD0D0]"
+              title={item.title}
+              className="no-drag line-clamp-2 cursor-pointer break-words pb-[0.08em] text-left text-[clamp(18px,4.6cqw,36px)] font-extrabold leading-[1.12] tracking-[-0.02em] transition-colors hover:text-[#FFD0D0]"
             >
               {item.title}
             </button>
 
-            <div className="flex flex-wrap items-center gap-2 text-meta text-white/70">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 text-meta text-white/70">
               <span
                 className="rounded-control px-2 py-0.5 text-micro font-extrabold tracking-wide"
                 style={{ background: `color-mix(in oklab, ${tint.colour} 20%, transparent)`, color: tint.colour }}
@@ -261,7 +267,7 @@ function Continue({ ctx, media, onMedia, h }: WidgetProps) {
             </div>
 
             {roomy(h) && (
-              <div className="mt-[clamp(2px,1.4cqh,10px)] flex flex-wrap gap-2">
+              <div className="mt-[clamp(4px,1.8cqh,14px)] flex flex-wrap gap-2.5">
                 <button type="button" onClick={() => open(item.type, item.mediaId)} className={`no-drag ${SOLID}`}>
                   Open
                 </button>
@@ -572,7 +578,37 @@ function Year({ ctx, media, onMedia, w }: WidgetProps) {
 
 function Friends({ ctx, media, onMedia }: WidgetProps) {
   const open = useOpenItem();
-  const feed = useMemo(() => byMedia(ctx.friends, media), [ctx.friends, media]);
+  // who was muted or blocked from this tile since the feed loaded, so their rows go at once
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const [dialog, setDialog] = useState<{ kind: 'block' | 'report'; who: Who } | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo: () => void } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const all = useMemo(() => byMedia(ctx.friends, media), [ctx.friends, media]);
+  const feed = all.filter(f => !f.muted && !gone.has(f.userId));
+  const hidden = all.length - feed.length;
+
+  const hide = (id: string, on: boolean) =>
+    setGone(g => {
+      const next = new Set(g);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const offer = (text: string, undo: () => void) => {
+    setToast({ text, undo: () => { setToast(null); undo(); } });
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => setToast(null), 4500);
+  };
+  const muteThem = async (who: Who) => {
+    hide(who.id, true);
+    try {
+      await mute(who.id);
+      offer(`${who.username} muted`, () => { hide(who.id, false); void unmute(who.id); });
+    } catch {
+      hide(who.id, false);
+    }
+  };
 
   return (
     <Pad className="gap-2 pl-5.5 pr-3">
@@ -583,18 +619,22 @@ function Friends({ ctx, media, onMedia }: WidgetProps) {
         <Blank>{ctx.friendsError}</Blank>
       ) : !feed.length ? (
         <Blank>
-          {ctx.friends.length
+          {hidden
+            ? 'Nothing from friends right now.'
+            : ctx.friends.length
             ? `Nothing from your friends about ${MEDIA_META[media].label.toLowerCase()} yet.`
             : 'Follow someone and what they log turns up here.'}
         </Blank>
       ) : (
         <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto pr-1.5 scrollbar-thin">
-          {feed.map(f => (
+          {feed.map(f => {
+            const who: Who = { id: f.userId, username: f.user, colour: null, photo: f.avatar };
+            return (
+            <div key={f.key} className="-ml-2 flex shrink-0 items-center gap-1 rounded-card pr-1 hover:bg-white/6">
             <button
-              key={f.key}
               type="button"
               onClick={() => open(f.type, f.mediaId)}
-              className="no-drag -ml-2 flex shrink-0 cursor-pointer items-center gap-2.5 rounded-card px-2 py-1.5 text-left hover:bg-white/6"
+              className="no-drag flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 px-2 py-1.5 text-left"
             >
               {f.avatar ? (
                 <img src={f.avatar} alt="" className="h-8 w-8 shrink-0 rounded-card object-cover" />
@@ -619,9 +659,41 @@ function Friends({ ctx, media, onMedia }: WidgetProps) {
               </span>
               <Cover src={f.cover} alt={f.title} className="aspect-3/4 w-6.5 shrink-0 rounded-[3px]" />
             </button>
-          ))}
+            <MoreMenu
+              small
+              who={who}
+              muted={false}
+              onMute={() => void muteThem(who)}
+              onReport={() => setDialog({ kind: 'report', who })}
+              onBlock={() => setDialog({ kind: 'block', who })}
+            />
+            </div>
+            );
+          })}
         </div>
       )}
+      {hidden > 0 && (
+        <p className="m-0 text-[12px] text-white/45">
+          {hidden} {hidden === 1 ? 'item' : 'items'} hidden from people you muted or blocked
+        </p>
+      )}
+      {dialog?.kind === 'block' && (
+        <BlockDialog
+          who={dialog.who}
+          friends
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            const w = dialog.who;
+            setDialog(null);
+            hide(w.id, true);
+            offer(`${w.username} blocked`, () => { hide(w.id, false); void undoBlock(w.id); });
+          }}
+        />
+      )}
+      {dialog?.kind === 'report' && (
+        <ReportDialog who={dialog.who} blocked={false} onClose={() => setDialog(null)} onBlocked={() => hide(dialog.who.id, true)} />
+      )}
+      {toast && createPortal(<Toast text={toast.text} onUndo={toast.undo} onClose={() => setToast(null)} />, document.body)}
     </Pad>
   );
 }

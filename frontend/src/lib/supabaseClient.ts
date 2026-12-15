@@ -1,4 +1,5 @@
 import { createClient } from '@supabase/supabase-js';
+import { markOnline, watchedFetch } from './netStatus';
 
 // vite/client types these as `any`, so a missing var would otherwise surface as a
 // confusing createClient(undefined, undefined) failure at runtime.
@@ -35,6 +36,7 @@ const store = () => (getRemember() ? localStorage : sessionStorage);
 const other = () => (getRemember() ? sessionStorage : localStorage);
 
 export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
+  global: { fetch: watchedFetch((...a) => fetch(...a)) },
   auth: {
     storage: {
       getItem: key => store().getItem(key),
@@ -50,3 +52,14 @@ export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
     }
   }
 });
+
+/** True when the API answers at all: the offline banner and the 503 page ask this. */
+export async function reachable(): Promise<boolean> {
+  try {
+    const r = await fetch(`${supabaseUrl}/auth/v1/health`, { headers: { apikey: supabasePublishableKey } });
+    markOnline();
+    return r.ok;
+  } catch {
+    return false;
+  }
+}
