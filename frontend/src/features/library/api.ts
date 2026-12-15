@@ -909,9 +909,7 @@ export async function setShelfState(
     published();
   }
 
-  const { error } = await supabase
-    .from('user_media')
-    .upsert({ user_id: userId, media_id: mediaId, ...stamped }, { onConflict: 'user_id,media_id' });
+  const { error } = await writeRow(userId, mediaId, patch, stamped);
   if (error) {
     // Put back this row only. Restoring the whole list would also undo a different
     // write that succeeded while this one was in flight.
@@ -922,6 +920,27 @@ export async function setShelfState(
     throw error;
   }
   if (!cached) refreshAfterNewRow(userId);
+}
+
+/**
+ * Postgres checks an upsert's INSERT half against the table's rules before it finds
+ * the conflict, and that half has the default status, not_started. So a rating sent
+ * without a status was refused ("rated needs start") even for a row that is finished.
+ * Without a status, update the row that exists; insert only when there is none.
+ */
+async function writeRow(userId: string, mediaId: number, patch: ShelfPatch, stamped: object) {
+  if (!patch.status) {
+    const { data, error } = await supabase
+      .from('user_media')
+      .update(stamped)
+      .eq('user_id', userId)
+      .eq('media_id', mediaId)
+      .select('media_id');
+    if (error || data?.length) return { error };
+  }
+  return supabase
+    .from('user_media')
+    .upsert({ user_id: userId, media_id: mediaId, ...stamped }, { onConflict: 'user_id,media_id' });
 }
 
 async function shelfRow(userId: string, mediaId: number) {

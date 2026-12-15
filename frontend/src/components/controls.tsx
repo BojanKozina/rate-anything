@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { closeOnFocusOut, useMenu } from '@/components/overlay';
 import { Check, ChevronDown } from '@/components/icons';
 
@@ -62,8 +63,11 @@ export function Cover({
   /** For sizes a class cannot express, such as the bloom's `min(46cqh, 176px)`. */
   style?: React.CSSProperties;
 }) {
-  return src ? (
-    <img src={src} alt="" loading="lazy" style={style} className={`bg-white/8 object-cover ${className}`} />
+  // a cover that fails to load (a dead link, a slow image host) falls back to the title
+  // card instead of the browser's broken-image icon
+  const [failed, setFailed] = useState<string | null>(null);
+  return src && failed !== src ? (
+    <img src={src} alt="" loading="lazy" onError={() => setFailed(src)} style={style} className={`bg-white/8 object-cover ${className}`} />
   ) : (
     <span style={style} className={`flex items-end bg-white/8 p-1.5 ${className}`}>
       <span className="line-clamp-3 text-[9px] font-bold leading-tight text-white/60">{alt}</span>

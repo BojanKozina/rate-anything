@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import { PageLoader, Skeleton } from '@/components/Skeleton';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { supabase } from '@/lib/supabaseClient';
 import {
@@ -18,6 +19,7 @@ import {
   REVIEW_PAGE,
   shelfWrite,
   saveReview,
+  deleteReview,
   setShelfState,
   shelveMedia,
   statusLabel
@@ -32,6 +34,12 @@ import { DASHED, MENU, Picker, Spinner, TOAST, UNDO, activeEdge } from '@/compon
 import type { Option } from '@/components/controls';
 import { useDialog, useMenu } from '@/components/overlay';
 import { useReducedMotion } from '@/components/motion';
+import { NotFound, ServerError } from '@/components/errors/pages';
+import { createPortal } from 'react-dom';
+import { Toast } from '@/features/notifications/parts';
+import { mute, mutedIds, undoBlock, unmute } from '@/features/profile/safety';
+import { ActionMenu, BIN_ICON, BlockDialog, MoreMenu as PersonMenu, PEN_ICON, ReportDialog } from '@/features/profile/safetyUi';
+import type { Who } from '@/features/profile/safetyUi';
 
 /** Shown when a catalog row predates external_source being stored. */
 const SOURCE_LABEL: Record<MediaType, string> = { game: 'IGDB', movie: 'TMDb', book: 'Hardcover' };
@@ -116,6 +124,8 @@ const trailerName = (t: Asset, i: number) => t.name || `Trailer ${i + 1}`;
 
 /** One page for every medium: the catalog row, the shelf row and the review list are
  *  the same shape whatever it is. `type` only picks the wording and the credit roles. */
+const MISSING = 'missing';
+
 export default function MediaDetailsPage({ type }: { type: MediaType }) {
   // Keyed on the id: the series strip moves between books on the same route, and a
   // page carried over would show the last book while writing to the next one.
@@ -134,7 +144,7 @@ function Details({ type }: { type: MediaType }) {
   // page 0 is the greeting; the category pages follow CATS in order. Whoever opened
   // this page can say which one to go back to — a widget on the greeting sends 0 —
   // and without that the item's own category is the best guess.
-  const opener = useLocation().state as { page?: number; profile?: string } | null;
+  const opener = useLocation().state as { page?: number; profile?: string; repost?: boolean } | null;
   const from = opener?.page;
   /** The handle whose profile this was opened from, if it was. */
   const fromProfile = opener?.profile;
@@ -181,9 +191,15 @@ function Details({ type }: { type: MediaType }) {
   const load = useCallback(
     async (uid: string) => {
       try {
+        // a non-number id is a broken link, not a server fault
+        if (!Number.isInteger(mediaId)) return setErr(MISSING);
         setGame(await fetchGameDetail(mediaId, uid, reviewCap.current));
+        setErr('');
+        return true;
       } catch (e) {
-        setErr(errText(e, `Could not load this ${type}.`));
+        // .single() with no row: the title does not exist
+        setErr((e as { code?: string })?.code === 'PGRST116' ? MISSING : errText(e, `Could not load this ${type}.`));
+        return false;
       }
     },
     [mediaId, type]
@@ -206,15 +222,31 @@ function Details({ type }: { type: MediaType }) {
     if (favTimer.current) window.clearTimeout(favTimer.current);
   }, []);
 
-  if (err) return <Shell type={type} to={backTo} onBack={back}><p className="text-body text-coral-soft">{err}</p></Shell>;
+  // "Edit and repost" from a removed-review notice: the editor opens once your
+  // review has loaded, with the spoiler box already ticked
+  const reposting = useRef(!!opener?.repost);
+  const ownReview = game?.reviews.find(r => r.user_id === userId) ?? null;
+  useEffect(() => {
+    if (!reposting.current || !ownReview) return;
+    reposting.current = false;
+    setDraft({
+      title: ownReview.title ?? '', body: ownReview.body ?? '', spoiler: true,
+      status: ownReview.progress ?? game?.mine?.status ?? null, rating: ownReview.rating
+    });
+    setComposing(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ownReview]);
+
+  if (err === MISSING) return <NotFound />;
+  if (err && !game) return <ServerError onRetry={async () => !!userId && !!(await load(userId))} />;
   // An empty box for the second the fetch takes reads as a page that has broken, not
   // one that is working. Same shell, so the back arrow is there throughout.
   if (!game)
     return (
       <Shell type={type} to={backTo} onBack={back}>
-        <div className="flex h-40 items-center">
-          <Spinner label={`Loading this ${type}`} />
-        </div>
+        <HereTitle.Provider value="">
+          <PageLoader loading skeleton={<MediaSkeleton />} cell={PAGE_CELL} onTimeout={() => setErr('Timed out')} />
+        </HereTitle.Provider>
       </Shell>
     );
 
@@ -261,6 +293,7 @@ function Details({ type }: { type: MediaType }) {
     });
     setComposing(true);
   };
+
 
   // optimistic: the control should move under the cursor, not after a round-trip
   const patchMine = async (patch: ShelfPatch) => {
@@ -412,6 +445,8 @@ function Details({ type }: { type: MediaType }) {
 
   return (
     <Shell cover={cover} type={type} to={backTo} onBack={back}>
+      <HereTitle.Provider value={game.name}>
+      <PageLoader loading={false} skeleton={<MediaSkeleton />} cell={PAGE_CELL}>
       {/* hero */}
       {/* z-50, not z-10: the action bar below uses backdrop-filter, which opens a
           stacking context, and the finish-date panel is tall enough to overlap the
@@ -843,6 +878,9 @@ function Details({ type }: { type: MediaType }) {
           more={game.moreReviews}
           onMore={loadOlderReviews}
           state={rv}
+          mediaId={mediaId}
+          onEdit={openCompose}
+          onChanged={() => void load(userId)}
         />
       )}
 
@@ -865,6 +903,8 @@ function Details({ type }: { type: MediaType }) {
           </button>
         </div>
       )}
+      </PageLoader>
+      </HereTitle.Provider>
     </Shell>
   );
 }
@@ -1005,7 +1045,8 @@ function ReviewCard({
   mine,
   revealed,
   reveal,
-  big
+  big,
+  menu
 }: {
   r: Review;
   type: MediaType;
@@ -1013,14 +1054,19 @@ function ReviewCard({
   revealed: boolean;
   reveal: () => void;
   big?: boolean;
+  /** The ⋯ at the far right: report, mute and block, or edit and delete your own. */
+  menu?: React.ReactNode;
 }) {
   const navigate = useNavigate();
   const hidden = r.spoiler && !revealed;
   /** Whoever wrote a review has a profile, and the name is how you get to it. */
-  const openProfile = () => navigate(`/@${r.username}`);
+  const from = useContext(HereTitle);
+  // the profile's back rail names this page and returns to it
+  const openProfile = () => navigate(`/@${r.username}`, { state: { from } });
   return (
     <article
       id={`rv-${r.id}`}
+      aria-label={`Review by ${r.username}`}
       className={`${PANEL} relative flex scroll-mt-6 flex-col ${big ? 'gap-3.5 p-6' : 'gap-2.5 p-4'} ${
         mine ? '!border-coral/45' : ''
       }`}
@@ -1064,6 +1110,7 @@ function ReviewCard({
           </span>
         </span>
         <Stars n={r.rating} size={big ? 18 : 15} />
+        {menu && <span className="-mr-1 ml-1.5">{menu}</span>}
       </div>
 
       {r.spoiler && <span className={SPOILER_BADGE}>Spoiler</span>}
@@ -1096,6 +1143,122 @@ function ReviewCard({
   );
 }
 
+/**
+ * Report, mute and block on someone else's review; edit and delete on your own.
+ * Delete waits out its Undo before it reaches the server, and still goes through if
+ * the page is left first.
+ */
+function useReviewSafety(all: Review[], userId: string, mediaId: number, onChanged: () => void) {
+  const [muted, setMuted] = useState<ReadonlySet<string>>(new Set());
+  /** People muted or blocked from this list since it loaded. */
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const [deleting, setDeleting] = useState(false);
+  const [dialog, setDialog] = useState<{ kind: 'block' | 'report'; who: Who; review: number } | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo: () => void } | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const pending = useRef<(() => void) | null>(null);
+
+  useEffect(() => {
+    mutedIds().then(setMuted).catch(() => {});
+  }, []);
+  useEffect(() => () => {
+    clearTimeout(timer.current);
+    pending.current?.(); // leaving inside the Undo window is not an undo
+  }, []);
+
+  const hideWho = (id: string, on: boolean) =>
+    setGone(g => {
+      const next = new Set(g);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const offer = (text: string, undo: () => void, ms = 4500, after?: () => void) => {
+    clearTimeout(timer.current);
+    pending.current?.();
+    pending.current = after ?? null;
+    setToast({ text, undo: () => { clearTimeout(timer.current); pending.current = null; setToast(null); undo(); } });
+    timer.current = setTimeout(() => {
+      setToast(null);
+      const run = pending.current;
+      pending.current = null;
+      run?.();
+    }, ms);
+  };
+
+  const visible = all.filter(r => r.user_id === userId ? !deleting : !muted.has(r.user_id) && !gone.has(r.user_id));
+  const hidden = all.filter(r => r.user_id !== userId && (muted.has(r.user_id) || gone.has(r.user_id))).length;
+
+  const menu = (r: Review, onEdit: () => void) => {
+    if (r.user_id === userId) {
+      return (
+        <ActionMenu
+          small
+          label="More for your review"
+          items={[
+            { label: 'Edit review', icon: PEN_ICON, onPick: onEdit },
+            {
+              label: 'Delete review', icon: BIN_ICON, danger: true,
+              onPick: () => {
+                setDeleting(true);
+                offer('Review deleted', () => setDeleting(false), 4500, () =>
+                  void deleteReview(userId, mediaId).then(onChanged).catch(() => setDeleting(false)));
+              }
+            }
+          ]}
+        />
+      );
+    }
+    const who: Who = { id: r.user_id, username: r.username, colour: null, photo: r.avatar };
+    return (
+      <PersonMenu
+        small
+        review
+        who={who}
+        muted={false}
+        onReport={() => setDialog({ kind: 'report', who, review: r.id })}
+        onBlock={() => setDialog({ kind: 'block', who, review: r.id })}
+        onMute={() => {
+          hideWho(who.id, true);
+          mute(who.id)
+            .then(() => offer(`${who.username} muted`, () => { hideWho(who.id, false); void unmute(who.id); }))
+            .catch(() => hideWho(who.id, false));
+        }}
+      />
+    );
+  };
+
+  const overlays = (
+    <>
+      {dialog?.kind === 'block' && (
+        <BlockDialog
+          who={dialog.who}
+          friends={false}
+          onClose={() => setDialog(null)}
+          onDone={() => {
+            const w = dialog.who;
+            setDialog(null);
+            hideWho(w.id, true);
+            offer(`${w.username} blocked`, () => { hideWho(w.id, false); void undoBlock(w.id).then(onChanged); });
+          }}
+        />
+      )}
+      {dialog?.kind === 'report' && (
+        <ReportDialog
+          who={dialog.who}
+          review={dialog.review}
+          blocked={false}
+          onClose={() => setDialog(null)}
+          onBlocked={() => hideWho(dialog.who.id, true)}
+        />
+      )}
+      {toast && createPortal(<Toast text={toast.text} onUndo={toast.undo} onClose={() => setToast(null)} />, document.body)}
+    </>
+  );
+
+  return { visible, hidden, menu, overlays };
+}
+
 function AllReviews({
   reviews,
   type,
@@ -1104,7 +1267,10 @@ function AllReviews({
   reveal,
   state,
   more,
-  onMore
+  onMore,
+  mediaId,
+  onEdit,
+  onChanged
 }: {
   reviews: Review[];
   type: MediaType;
@@ -1115,8 +1281,16 @@ function AllReviews({
   /** The game has reviews older than the ones fetched. */
   more: boolean;
   onMore: () => void;
+  mediaId: number;
+  onEdit: () => void;
+  /** Something about the list changed on the server: fetch it again. */
+  onChanged: () => void;
 }) {
   const { rating, who, sort, hide, limit, setLimit, openId, setOpenId, narrowed } = state;
+  const safety = useReviewSafety(reviews, userId, mediaId, onChanged);
+  // what this list shows: blocked people are already gone (the database hides them),
+  // muted ones are dropped here, and so is a review of yours mid-delete
+  reviews = safety.visible;
   const sentinel = useRef<HTMLDivElement>(null);
 
   const byRating = (l: Review[]) => (rating === 'any' ? l : l.filter(r => r.rating === Number(rating)));
@@ -1210,10 +1384,17 @@ function AllReviews({
               mine={r.user_id === userId}
               revealed={revealed.includes(r.id)}
               reveal={() => reveal(r.id)}
+              menu={safety.menu(r, onEdit)}
             />
           ))}
         </div>
       )}
+      {safety.hidden > 0 && (
+        <p className="m-0 text-[13px] text-white/45">
+          {safety.hidden} {safety.hidden === 1 ? 'review' : 'reviews'} hidden from people you muted or blocked
+        </p>
+      )}
+      {safety.overlays}
 
       {limit < filtered.length ? (
         <div ref={sentinel} className="py-2 text-center text-meta text-white/50">
@@ -1832,6 +2013,48 @@ function StatusMenu({
   );
 }
 
+/** The title of the page a profile was opened from, for its back rail. */
+const HereTitle = createContext('');
+const PAGE_CELL = 'flex flex-col gap-12';
+
+/** The page's own layout in grey blocks: hero, actions, stars, blurb, then All reviews. */
+function MediaSkeleton() {
+  let n = 0;
+  const d = () => n++ * 0.04;
+  return (
+    <div className="flex flex-col gap-12">
+      <div className="flex gap-10">
+        <Skeleton w={220} variant="cover" r={10} delay={d()} />
+        <div className="flex flex-1 flex-col gap-4 pt-2">
+          <Skeleton variant="text" w={120} delay={d()} />
+          <Skeleton h={40} w="62%" delay={d()} />
+          <Skeleton variant="text" w="44%" delay={d()} />
+          <div className="mt-2 flex gap-2.5">
+            <Skeleton w={150} h={42} r={10} delay={d()} />
+            <Skeleton w={120} h={42} r={10} delay={d()} />
+            <Skeleton w={42} h={42} r={10} delay={d()} />
+          </div>
+          <Skeleton w={150} h={26} delay={d()} />
+          <Skeleton variant="text" w="96%" delay={d()} />
+          <Skeleton variant="text" w="92%" delay={d()} />
+          <Skeleton variant="text" w="70%" delay={d()} />
+        </div>
+      </div>
+      <div className="flex flex-col gap-5 border-t border-white/10 pt-9">
+        <div className="flex justify-between"><Skeleton h={24} w={160} delay={d()} /><Skeleton variant="text" w={70} delay={d()} /></div>
+        <div className="flex gap-2.5">{[0, 1, 2, 3].map(i => <Skeleton key={i} w={170} h={40} r={10} delay={d()} />)}</div>
+        {[0, 1, 2].map(i => (
+          <div key={i} className="flex gap-3.5 rounded-panel border border-white/8 p-6">
+            <Skeleton w={44} h={44} delay={d()} />
+            <div className="flex flex-1 flex-col gap-2.5 pt-1"><Skeleton variant="text" w="30%" delay={d()} /><Skeleton variant="text" w="80%" delay={d()} /></div>
+            <Skeleton w={96} h={18} delay={d()} />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Shell({
   cover,
   onBack,
@@ -1887,7 +2110,7 @@ function Shell({
           >
             <path d="M19 12H5M11 18l-6-6 6-6" />
           </svg>
-          <span className="whitespace-nowrap text-meta font-bold [writing-mode:vertical-rl] [transform:rotate(180deg)]">
+          <span className="whitespace-nowrap text-[12px] font-extrabold uppercase tracking-[.1em] [writing-mode:vertical-rl] [transform:rotate(180deg)]">
             Back to {to}
           </span>
           <span

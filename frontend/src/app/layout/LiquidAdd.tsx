@@ -5,6 +5,7 @@
  * (blurred and thresholded so close shapes merge), and a crisp layer of the real,
  * clickable controls moving with the same transforms.
  */
+import { Cover } from '@/components/controls';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { supabase } from '@/lib/supabaseClient';
@@ -38,6 +39,8 @@ const DARK = '#1F191B';
 const BAR = 600;
 /** How far the search bar sits above the +, so it clears the dock. */
 const LIFT = 12;
+const SLOW_MS = 8000;
+const GIVE_UP_MS = 20000;
 
 const shelfLabel = (type: MediaType, s: Status) => ({
   text: statusLabel(s, type),
@@ -49,6 +52,10 @@ const Glyph = ({ d, size = 24, color = 'currentColor', w = 2 }: { d: string; siz
     <path d={d} />
   </svg>
 );
+
+const OPEN_ADD = 'ra-open-add';
+/** Opens the dock's add search from anywhere, straight to a type's search when given. */
+export const openAdd = (type?: MediaType | null) => window.dispatchEvent(new CustomEvent(OPEN_ADD, { detail: type ?? null }));
 
 export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
   /** The dock's coral +: where everything grows from, and where focus returns. */
@@ -73,6 +80,10 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
   /** The text the current results answer, so a pause in typing never reads as no match. */
   const [done, setDone] = useState('');
   const [err, setErr] = useState('');
+  /** Past 8s with no answer: offer to keep waiting or stop. */
+  const [slow, setSlow] = useState(false);
+  /** The query the user gave up on, so its row says so rather than spinning. */
+  const [stopped, setStopped] = useState('');
   const [mine, setMine] = useState<Record<string, Status>>({});
   const [toast, setToast] = useState<{ text: string; undo: () => void } | null>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -82,12 +93,19 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
   const go = useCallback((next: Phase, was: Phase) => {
+    moved.current = Date.now();
     setFrom(was);
     setPhaseRaw(next);
     onPhase(next);
   }, [onPhase]);
 
+  /** When the last open/close began. A press during one used to start a second on
+   *  top of it, and the dock was left hidden; the longest one (search → closed) is 720ms. */
+  const moved = useRef(0);
+  const settling = () => Date.now() - moved.current < 750;
+
   const open = () => {
+    moved.current = Date.now();
     const el = anchor();
     if (el) {
       const r = el.getBoundingClientRect();
@@ -128,8 +146,33 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
   };
 
   useEffect(() => {
-    toggle.current = () => (phase === 'closed' ? open() : close(phase));
+    toggle.current = () => {
+      if (settling()) return;
+      if (phase === 'closed') open();
+      else close(phase);
+    };
   });
+  // latest open/pick, without re-subscribing every render
+  const fromOutside = useRef<(t: MediaType | null) => void>(() => {});
+  const opening = useRef(false);
+  useEffect(() => {
+    fromOutside.current = t => {
+      // a second press while it is still opening used to open it twice and strand the dock
+      if (opening.current || settling() || phase === 'search') return;
+      if (phase === 'open') return void (t && pick(t));
+      opening.current = true;
+      open();
+      later(() => {
+        opening.current = false;
+        if (t) pick(t);
+      }, 420);
+    };
+  });
+  useEffect(() => {
+    const on = (e: Event) => fromOutside.current((e as CustomEvent<MediaType | null>).detail);
+    window.addEventListener(OPEN_ADD, on);
+    return () => window.removeEventListener(OPEN_ADD, on);
+  }, []);
   useEffect(() => {
     if (phase === 'closed') return;
     const key = (e: KeyboardEvent) => e.key === 'Escape' && close(phase);
@@ -141,6 +184,18 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
     const ticket = ++latest.current;
     setBusy(true);
     setErr('');
+    setSlow(false);
+    setStopped('');
+    later(() => ticket === latest.current && setSlow(true), SLOW_MS);
+    // the search API takes no signal, so giving up means ignoring its late answer
+    later(() => {
+      if (ticket !== latest.current) return;
+      latest.current++;
+      setBusy(false);
+      setSlow(false);
+      setErr('That search took too long.');
+      setDone(q);
+    }, GIVE_UP_MS);
     try {
       const r = await searchMedia(type, q, force);
       if (ticket === latest.current) {
@@ -153,7 +208,10 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
       setHits([]);
       setDone(q);
     } finally {
-      if (ticket === latest.current) setBusy(false);
+      if (ticket === latest.current) {
+        setBusy(false);
+        setSlow(false);
+      }
     }
   }, [type]);
 
@@ -252,8 +310,35 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
           {err && <p className="px-4.5 pt-3 text-meta text-coral-soft">{err}</p>}
           {q.length < 2 ? (
             <p className="px-4.5 py-4 text-body text-white/60">Type to search {type}s.</p>
+          ) : stopped === q ? (
+            <p className="px-4.5 py-4 text-body text-white/65">
+              Search stopped.{' '}
+              <button type="button" onClick={() => void run(q, false)} className="cursor-pointer font-semibold text-white/75 underline underline-offset-4">
+                Try again
+              </button>
+            </p>
           ) : !hits.length && done !== q ? (
-            <p className="flex items-center gap-2 px-4.5 py-4 text-body text-white/60"><Spinner label="Searching" /> Searching…</p>
+            <div className="flex flex-col gap-2.5 px-4.5 py-4">
+              <p className="flex items-center gap-2 text-body text-white/60"><Spinner label="Searching" /> Searching…</p>
+              {slow && (
+                <p className="flex flex-wrap items-center gap-3 text-meta text-white/65">
+                  This is taking longer than usual.
+                  <button type="button" onClick={() => setSlow(false)} className="cursor-pointer font-bold text-white underline underline-offset-4">Keep waiting</button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      latest.current++;
+                      setBusy(false);
+                      setSlow(false);
+                      setStopped(q);
+                    }}
+                    className="cursor-pointer font-bold text-white underline underline-offset-4"
+                  >
+                    Cancel
+                  </button>
+                </p>
+              )}
+            </div>
           ) : !hits.length ? (
             <p className="px-4.5 py-4.5 text-body text-white/65">
               No {type}s match.{' '}
@@ -269,11 +354,8 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
                 return (
                   <div key={hit.externalId} className="flex items-center gap-3 rounded-lg px-2.5 py-2 hover:bg-white/5">
                     <button type="button" onClick={() => void openHit(hit)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left">
-                      {hit.cover ? (
-                        <img src={hit.cover} alt="" loading="lazy" className="aspect-[3/4] w-8.5 shrink-0 rounded-[3px] object-cover" />
-                      ) : (
-                        <span className="aspect-[3/4] w-8.5 shrink-0 rounded-[3px] bg-white/8" />
-                      )}
+                      {/* a 34px thumb needs TMDB's small size, not the 780px poster */}
+                      <Cover src={hit.cover?.replace('/t/p/w780/', '/t/p/w185/') ?? null} alt={hit.title} className="aspect-[3/4] w-8.5 shrink-0 rounded-[3px]" />
                       <span className="flex min-w-0 flex-col gap-px">
                         <span className="truncate text-[14px] font-bold">
                           {hit.title} {hit.year && <span className="font-normal text-white/50">{hit.year}</span>}
