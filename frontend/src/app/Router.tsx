@@ -10,6 +10,10 @@ import RequireAuth from '@/features/auth/RequireAuth';
 const HomePage = lazy(() => import('@/features/home/HomePage'));
 const MediaDetailsPage = lazy(() => import('@/features/media/MediaDetailsPage'));
 const ProfilePage = lazy(() => import('@/features/profile/ProfilePage'));
+const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
+const DevPage = lazy(() => import('@/features/dev/DevPage'));
+const LegalPage = lazy(() => import('@/features/settings/LegalDoc').then(m => ({ default: m.LegalPage })));
+const NotFound = lazy(() => import('@/components/errors/pages').then(m => ({ default: m.NotFound })));
 
 /** Matches the app ground, so a chunk fetch never flashes a lighter panel. */
 const guarded = (page: React.ReactNode) => (
@@ -28,6 +32,17 @@ export const router = createHashRouter([
       { path: 'movies/:id', element: guarded(<MediaDetailsPage type="movie" />) },
       { path: 'books/:id', element: guarded(<MediaDetailsPage type="book" />) },
       { path: 'home', element: guarded(<HomePage />) },
+      { path: 'settings/:section?/:sub?', element: guarded(<SettingsPage />) },
+      { path: 'dev', element: guarded(<DevPage />) },
+      // public: the auth screen links here, signed out
+      ...(['terms', 'privacy', 'credits', 'guidelines'] as const).map(path => ({
+        path,
+        element: (
+          <Suspense fallback={<div className="h-full w-full bg-ground" />}>
+            <LegalPage which={path === 'guidelines' ? 'guide' : path} />
+          </Suspense>
+        )
+      })),
       // A handle, with its @ kept in the param: react-router only turns `:name`
       // into a parameter when it is a whole path segment, so `@:name` would match
       // nothing but that literal text. Static routes outrank this one, so /home
@@ -38,7 +53,9 @@ export const router = createHashRouter([
       // mounted — a static route would unmount it and fetch the profile twice.
       // notifications are a panel now; an old link opens home with it open
       { path: 'notifications', element: <Navigate to="/home" replace state={{ notes: true }} /> },
-      { path: ':handle', element: guarded(<ProfilePage />) }
+      { path: ':handle', element: guarded(<ProfilePage />) },
+      // anything deeper than one segment that matched nothing above
+      { path: '*', element: guarded(<NotFound />) }
     ]
   }
 ]);

@@ -1,22 +1,62 @@
-import { Outlet, useLocation } from 'react-router';
+import { useState } from 'react';
+import { Outlet, useLocation, useNavigate } from 'react-router';
 import { useScrollMemory } from '@/components/scrollMemory';
+import OfflineBanner from '@/components/errors/OfflineBanner';
+import { Maintenance, Suspended, TooMany } from '@/components/errors/pages';
+import { useSession } from '@/features/auth/useSession';
+import { CONTACT } from '@/features/settings/docs';
+import { refreshStatus, useAppStatus } from '@/lib/appStatus';
+import { clearLimited, useNet } from '@/lib/netStatus';
+import { reachable, supabase } from '@/lib/supabaseClient';
 import TitleBar from './TitleBar';
+
+const OPEN = new Set(['terms', 'privacy', 'credits', 'guidelines', 'suspended']);
 
 export default function AppLayout() {
   // Every page that scrolls here keeps its place. The home does not scroll in this
   // box — it fills it and scrolls inside itself — so it remembers its own.
-  const scroller = useScrollMemory<HTMLDivElement>(useLocation().pathname);
+  const path = useLocation().pathname;
+  const scroller = useScrollMemory<HTMLDivElement>(path);
+  const net = useNet();
+  const navigate = useNavigate();
+  const status = useAppStatus();
+  const signedIn = useSession();
+  // signing in and the legal pages stay reachable, or a dev could never get past maintenance
+  const open = path === '/' || OPEN.has(path.slice(1));
+  const logOut = async () => {
+    await supabase.auth.signOut({ scope: 'local' });
+    navigate('/', { replace: true });
+  };
+  // bumped by 429's Try again: remounting the page re-runs its requests
+  const [round, setRound] = useState(0);
+
+  const page = net.down ? (
+    <Maintenance until={net.down.until} onCheck={reachable} />
+  ) : path === '/suspended' ? (
+    <Suspended info={null} contact={CONTACT} onLogout={() => navigate('/', { replace: true })} />
+  ) : status?.suspended && signedIn ? (
+    <Suspended info={status.suspended} contact={CONTACT} onLogout={() => void logOut()} />
+  ) : status?.maintenance && !status.dev && signedIn && !open ? (
+    <Maintenance until={null} message={status.message} onCheck={async () => !(await refreshStatus())?.maintenance} />
+  ) : net.limited != null ? (
+    <TooMany seconds={net.limited} onRetry={() => { clearLimited(); setRound(r => r + 1); }} />
+  ) : (
+    <Outlet key={round} />
+  );
 
   return (
     <div className="relative flex h-screen flex-col">
       <TitleBar />
 
       <main className="relative flex-1 overflow-hidden">
+        <OfflineBanner />
         <div
           ref={scroller}
-          className="h-full overflow-y-auto overscroll-contain [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin"
+          // dimmed, not blocked: what's on screen can still be read while offline
+          className="h-full overflow-y-auto overscroll-contain transition-opacity [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin"
+          style={{ opacity: net.offline ? 0.55 : 1 }}
         >
-          <Outlet />
+          {page}
         </div>
       </main>
     </div>

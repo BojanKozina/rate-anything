@@ -7,12 +7,13 @@ import PatternWaves from '@/components/PatternWaves';
 import { ChevronLeft, ChevronRight, Lock } from '@/components/icons';
 import { useReducedMotion } from '@/components/motion';
 import { useScrollMemory } from '@/components/scrollMemory';
-import AddSheet from '@/features/library/AddSheet';
+import { openAdd } from '@/app/layout/LiquidAdd';
 import { cachedLibrary, errText, fetchLibrary, libraryOwner, onLibraryChange } from '@/features/library/api';
 import type { LibraryItem, MediaType } from '@/features/library/api';
 import CategoryPage from './CategoryPage';
 import AppLoader from './AppLoader';
 import { CATS, DISCOVER_AT, greeting, typeOf } from './homeData';
+import { Banner } from './Banner';
 import { QuickAdd, SectionHeading } from './cards';
 import WidgetGrid from './widgets/WidgetGrid';
 
@@ -55,7 +56,6 @@ export default function HomePage() {
   const [items, setItems] = useState<LibraryItem[]>(cachedLibrary());
   const [loadError, setLoadError] = useState('');
   const [narrow, setNarrow] = useState(() => window.innerWidth < 1500);
-  const [sheet, setSheet] = useState<{ open: boolean; preset: MediaType | null }>({ open: false, preset: null });
 
   const session = useRef('');
 
@@ -128,7 +128,7 @@ export default function HomePage() {
       // open menu. Only a bare page gets to page.
       const el = e.target as HTMLElement | null;
       // while the home is being rearranged the arrows move a tile, not the page
-      if (editing || sheet.open || el?.closest('input,textarea,[contenteditable],[role="menu"],[aria-expanded="true"]')) {
+      if (editing || el?.closest('input,textarea,[contenteditable],[role="menu"],[aria-expanded="true"]')) {
         return;
       }
       if (e.key === 'ArrowRight') step(1);
@@ -174,7 +174,7 @@ export default function HomePage() {
     };
   }
 
-  const openSheet = (preset: MediaType | null = null) => setSheet({ open: true, preset });
+  const openSheet = (preset: MediaType | null = null) => openAdd(preset);
 
   const arrow = (d: -1 | 1) => {
     const target = PAGES[(page + d + PAGES.length) % PAGES.length];
@@ -243,12 +243,6 @@ export default function HomePage() {
       {!editing && arrow(-1)}
       {!editing && arrow(1)}
 
-      <AddSheet
-        open={sheet.open}
-        preset={sheet.preset}
-        library={items}
-        onClose={() => setSheet({ open: false, preset: null })}
-      />
 
       {/* Dock positions itself absolutely, so its wrapper must be full-size, not
           a zero-height box. pointer-events pass through everything but the dock.
@@ -265,10 +259,7 @@ export default function HomePage() {
         }`}
       >
         <AppDock
-          onHome={() => {
-            setSheet({ open: false, preset: null });
-            goTo(0, -1);
-          }}
+          onHome={() => goTo(0, -1)}
           onProfile={() => navigate('/profile')}
           notifications={badge}
           here="home"
@@ -320,6 +311,7 @@ function HomeContent({
 
           {/* The greeting steps aside while editing: the toolbar needs the width,
               and a "Good evening" over a grid being rearranged is just noise. */}
+          {!editing && <Banner />}
           {!editing && (
             <header className="text-center">
               <h1 className="text-display font-bold">
