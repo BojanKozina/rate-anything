@@ -1,8 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
-import type { ChangeEvent, ClipboardEvent, FormEvent, KeyboardEvent } from 'react';
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { BTN, CODE_LEN, EMPTY_CODE, LABEL, LINK, Back, Header, Note, Pane } from './authUi';
 import { Check } from '@/components/icons';
+import { CodeBoxes } from '@/components/CodeBoxes';
 import type { Mode } from './authUi';
 
 // the two flows differ only in the OTP type, the resend call and three strings
@@ -26,25 +27,14 @@ export default function CodePane({ active, email, kind, go, onVerified }: Props)
   const [loading, setLoading] = useState(false);
   const [resent, setResent] = useState(false);
   const [err, setErr] = useState('');
-  const boxes = useRef<Array<HTMLInputElement | null>>([]);
 
-  const focusBox = (i: number) => {
-    const el = boxes.current[i];
-    if (el) {
-      el.focus();
-      el.select();
-    }
-  };
-
-  // arriving resets the form and focuses the first box once the 550ms slide has landed
+  // arriving resets the form; CodeBoxes focuses the first box once the 550ms slide lands
   useEffect(() => {
     if (!active) return;
     setCode(EMPTY_CODE);
     setTried(false);
     setResent(false);
     setErr('');
-    const t = setTimeout(() => focusBox(0), 560);
-    return () => clearTimeout(t);
   }, [active]);
 
   const filled = code.every(Boolean);
@@ -76,36 +66,6 @@ export default function CodePane({ active, email, kind, go, onVerified }: Props)
     setResent(true);
   }
 
-  function onChange(i: number, e: ChangeEvent<HTMLInputElement>) {
-    const v = e.target.value.replace(/\D/g, '').slice(-1);
-    const next = [...code];
-    next[i] = v;
-    setCode(next);
-    if (v && i < CODE_LEN - 1) focusBox(i + 1);
-  }
-  function onKeyDown(i: number, e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key === 'Backspace' && !code[i] && i > 0) {
-      const next = [...code];
-      next[i - 1] = '';
-      setCode(next);
-      focusBox(i - 1);
-      e.preventDefault();
-    } else if (e.key === 'ArrowLeft' && i > 0) {
-      focusBox(i - 1);
-      e.preventDefault();
-    } else if (e.key === 'ArrowRight' && i < CODE_LEN - 1) {
-      focusBox(i + 1);
-      e.preventDefault();
-    }
-  }
-  function onPaste(e: ClipboardEvent<HTMLInputElement>) {
-    const digits = (e.clipboardData.getData('text') || '').replace(/\D/g, '').slice(0, CODE_LEN).split('');
-    if (!digits.length) return;
-    e.preventDefault();
-    setCode(EMPTY_CODE.map((_, k) => digits[k] || ''));
-    focusBox(Math.min(digits.length, CODE_LEN - 1));
-  }
-
   return (
     <Pane active={active}>
       <form noValidate onSubmit={submit} className="flex w-full flex-col gap-5.5">
@@ -119,26 +79,7 @@ export default function CodePane({ active, email, kind, go, onVerified }: Props)
 
         <div className="flex flex-col gap-2">
           <span className={LABEL}>Verification code</span>
-          <div className="flex gap-2.5">
-            {code.map((d, i) => (
-              <input
-                key={i}
-                ref={el => { boxes.current[i] = el; }}
-                value={d}
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                maxLength={1}
-                aria-label={`Digit ${i + 1}`}
-                onFocus={e => e.target.select()}
-                onChange={e => onChange(i, e)}
-                onKeyDown={e => onKeyDown(i, e)}
-                onPaste={onPaste}
-                className={`h-16 min-w-0 flex-1 rounded-card border bg-sunk text-center text-section font-bold text-white caret-coral outline-none transition-[border-color,box-shadow] duration-150 focus:border-coral focus:shadow-ring ${
-                  missing && !d ? 'border-coral-soft' : d ? 'border-ink-faint/45' : 'border-line'
-                }`}
-              />
-            ))}
-          </div>
+          <CodeBoxes code={code} setCode={setCode} missing={!!missing} focusWhen={active} focusDelay={560} />
           <Note msg={missing} bad />
           <Note msg={err} bad />
         </div>

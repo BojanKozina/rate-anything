@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { BTN, Back, FIELD, LABEL, LINK, TOGGLE, Header, Note, Pane, border, emailError, USER_RE } from './authUi';
+import { BTN, Back, FIELD, LABEL, LINK, TOGGLE, Header, Note, Pane, border, emailError } from './authUi';
+import { NAME_MAX, checkName, cleanName } from '@/features/profile/data';
 import type { Mode } from './authUi';
 
 type Props = {
@@ -17,6 +18,7 @@ export default function SignupPane({ active, go, onNeedsConfirm }: Props) {
   const [pw2, setPw2] = useState('');
   const [show, setShow] = useState(false);
   const [tried, setTried] = useState(false);
+  const [adult, setAdult] = useState(false);
   const [loading, setLoading] = useState(false);
   const [err, setErr] = useState('');
   const [ok, setOk] = useState('');
@@ -31,12 +33,14 @@ export default function SignupPane({ active, go, onNeedsConfirm }: Props) {
   const errs = {
     user: !user
       ? 'Pick a username.'
-      : !USER_RE.test(user)
-        ? '3–20 characters: letters, numbers or _.'
-        : '',
+      // the same rules as renaming later, and as the database's own check
+      : checkName(user, '', false).ok
+        ? ''
+        : checkName(user, '', false).msg + '.',
     email: emailError(email),
     pw: pw.length < 8 ? 'Use at least 8 characters.' : '',
-    pw2: !pw2 ? 'Repeat your password.' : pw2 !== pw ? 'Passwords don’t match.' : ''
+    pw2: !pw2 ? 'Repeat your password.' : pw2 !== pw ? 'Passwords don’t match.' : '',
+    adult: adult ? '' : 'You need to be at least 16 to make an account.'
   };
   const bad = (k: keyof typeof errs) => (tried ? errs[k] : '');
 
@@ -44,12 +48,13 @@ export default function SignupPane({ active, go, onNeedsConfirm }: Props) {
     e.preventDefault();
     setTried(true);
     setErr('');
-    if (errs.user || errs.email || errs.pw || errs.pw2) return;
+    if (errs.user || errs.email || errs.pw || errs.pw2 || errs.adult) return;
     setLoading(true);
     const { data, error } = await supabase.auth.signUp({
       email,
       password: pw,
-      options: { data: { username: user } }
+      // the database refuses a signup without over_16, so this box is not just UI
+      options: { data: { username: user, over_16: true } }
     });
     setLoading(false);
     if (error) {
@@ -77,7 +82,7 @@ export default function SignupPane({ active, go, onNeedsConfirm }: Props) {
           <span className={LABEL}>Username</span>
           <input
             autoComplete="username" placeholder="shelfkeeper"
-            value={user} onChange={e => setUser(e.target.value)}
+            value={user} onChange={e => setUser(cleanName(e.target.value))} maxLength={NAME_MAX}
             aria-invalid={!!bad('user')}
             className={`ra-field px-3.5 ${FIELD} ${border(!!bad('user'))}`}
           />
@@ -122,12 +127,24 @@ export default function SignupPane({ active, go, onNeedsConfirm }: Props) {
           <Note msg={bad('pw2')} bad />
         </label>
 
+        <label className="flex cursor-pointer items-start gap-2.5 text-body text-ink-muted">
+          <input type="checkbox" checked={adult} onChange={e => setAdult(e.target.checked)} required
+                 aria-invalid={!!bad('adult')} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-coral" />
+          <span>I’m at least 16 years old.</span>
+        </label>
+        <Note msg={bad('adult')} bad />
+
         <Note msg={err} bad />
         <Note msg={ok} bad={false} />
 
         <button type="submit" disabled={loading} className={BTN}>
           {loading ? 'Creating account…' : 'Create account'}
         </button>
+
+        <p className="m-0 text-center text-meta text-ink-muted">
+          By making an account you agree to the{' '}
+          <a href="#/terms" className={LINK}>Terms</a> and <a href="#/privacy" className={LINK}>Privacy policy</a>.
+        </p>
 
         <p className="text-center text-body text-ink-muted">
           Already have an account?{' '}

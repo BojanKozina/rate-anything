@@ -72,5 +72,22 @@ alter table public.profiles add constraint profiles_username_shape
 
 -- Others get the public columns; your own private ones come from my_settings().
 revoke select on public.profiles from anon, authenticated;
-grant select (id, username, profile_bio, profile_image_url, public, created_at, avatar_color)
+grant select (id, username, profile_bio, profile_image_url, public, created_at, avatar_color, visibility)
   on public.profiles to authenticated;
+
+-- Settings → Privacy & safety. Who may send requests is enforced by follows_request_gate.
+alter table public.profiles
+  add column friend_requests text not null default 'everyone',
+  add column share_activity boolean not null default true,
+  add constraint profiles_friend_requests_check check (friend_requests in ('everyone', 'fof', 'nobody'));
+grant select (share_activity) on public.profiles to authenticated;
+
+-- The prefs object holds booleans for these keys only.
+alter table public.profiles add constraint profiles_notification_prefs_shape check (
+  jsonb_typeof(notification_prefs) = 'object'
+  and notification_prefs - array['requests', 'ratings', 'streak', 'paused'] = '{}'::jsonb
+  and coalesce(jsonb_typeof(notification_prefs -> 'requests'), 'boolean') = 'boolean'
+  and coalesce(jsonb_typeof(notification_prefs -> 'ratings'), 'boolean') = 'boolean'
+  and coalesce(jsonb_typeof(notification_prefs -> 'streak'), 'boolean') = 'boolean'
+  and coalesce(jsonb_typeof(notification_prefs -> 'paused'), 'boolean') = 'boolean'
+);

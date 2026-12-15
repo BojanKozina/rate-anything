@@ -13,6 +13,7 @@ import ForgotPane from './ForgotPane';
 import CodePane from './CodePane';
 import ConfirmedPane from './ConfirmedPane';
 import ResetPane from './ResetPane';
+import { LegalFooter } from '@/features/settings/LegalDoc';
 
 export default function AuthPage() {
   const signedIn = useSession();
@@ -124,6 +125,7 @@ export default function AuthPage() {
             }}
           />
         </div>
+        <div className="absolute inset-x-0 bottom-4"><LegalFooter /></div>
       </div>
 
     </div>

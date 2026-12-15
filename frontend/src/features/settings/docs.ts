@@ -1,0 +1,64 @@
+/**
+ * The legal pages and Credits, word for word from the settings handoff. Shown in
+ * Settings → About and on the public routes /terms, /privacy, /credits, /guidelines.
+ * Links: 'mail' is the contact address, 'data' is Settings → Your data, anything
+ * else is another document here.
+ */
+export type DocKey = 'credits' | 'terms' | 'privacy' | 'guide';
+/** An https URL opens outside the app, with ↗. */
+export type DocLink = [label: string, to: DocKey | 'mail' | 'data' | `https://${string}`];
+export type DocSection = [heading: string, paragraphs: string[], extra?: { links?: DocLink[]; notice?: string }];
+export type Source = { name: string; mark: string; bg: string; fg: string; what: string; notice: string; url: string; host: string };
+export type Doc = { title: string; meta: string; intro?: string; introLinks?: DocLink[]; summary?: string[]; sources?: Source[]; sections: DocSection[] };
+
+export const CONTACT = 'rateanything@bojankozina.dev';
+/** The public route of each document. */
+export const DOC_PATH: Record<DocKey, string> = { terms: '/terms', privacy: '/privacy', credits: '/credits', guide: '/guidelines' };
+
+export const GITHUB = 'https://github.com/BojanKozina/rate-anything';
+
+export const DOCS: Record<DocKey, Doc> = {
+  credits: { title: 'Credits', meta: 'The people and projects RateAnything stands on.',
+    sources: [
+      { name: 'TMDB', mark: 'TMDB', bg: '#0D253F', fg: '#90CEA1', what: 'Movie information and posters.', notice: 'This product uses the TMDB API but is not endorsed or certified by TMDB.', url: 'https://www.themoviedb.org', host: 'themoviedb.org' },
+      { name: 'IGDB', mark: 'IGDB', bg: '#2A1B3D', fg: '#C9B8FF', what: 'Game information and cover art, via IGDB.com.', notice: '', url: 'https://www.igdb.com', host: 'igdb.com' },
+      { name: 'Hardcover', mark: 'HC', bg: '#2B2014', fg: '#F0D9A8', what: 'Book information and covers.', notice: '', url: 'https://hardcover.app', host: 'hardcover.app' }
+    ],
+    sections: [
+      ['Covers and artwork', ['Covers, posters and artwork belong to their creators and publishers. They’re shown here to help you recognise what you’re rating.']],
+      ['Built with', ['React, TypeScript and Vite, with a lot of help from the open-source community. The desktop app runs on Saucer, a modern C++ webview library. Icons are drawn for RateAnything.'], { links: [['Saucer on GitHub', 'https://github.com/saucer/saucer']] }],
+      ['Made by', ['Bojan Kozina, in Mostar. RateAnything is free and open source, so you can read the code, report bugs or send fixes. Thanks to everyone who tested early builds and rated things they probably shouldn’t admit to.'], { links: [['RateAnything on GitHub', GITHUB]] }]
+    ] },
+  terms: { title: 'Terms of service', meta: 'Last updated 15 December 2026',
+    intro: 'RateAnything is a free, non-commercial, open-source project run by Bojan Kozina. By making an account you agree to these terms.',
+    introLinks: [['Source code on GitHub', GITHUB], ['rateanything@bojankozina.dev', 'mail']],
+    sections: [
+      ['1. Using RateAnything', ['You need to be at least 16 to make an account. Keep your password to yourself; you’re responsible for what happens on your account.', 'One account per person. Don’t pretend to be someone else.']],
+      ['2. Your content', ['Your ratings, reviews, shelves and diary belong to you. By posting them you let us store them and show them to the people your privacy settings allow.', 'You can download everything at any time from Settings → Your data.', 'The RateAnything code is open source on GitHub. The RateAnything name and original branding are still ours.'], { links: [['Your data', 'data']] }],
+      ['3. Behaviour', ['Follow the community guidelines: don’t post illegal content, spam, or abuse others. Because this is a community-run open-source project, we may remove content, limit features or close accounts that break these rules or harm the service.', 'To report an issue or appeal a decision, email us.'], { links: [['Community guidelines', 'guide'], ['rateanything@bojankozina.dev', 'mail']] }],
+      ['4. Information about games, films and books', ['Details and artwork come from TMDB, IGDB and Hardcover. We try to keep them accurate, but we can’t guarantee every date, summary or cover is correct.'], { notice: 'This product uses the TMDB API but is not endorsed or certified by TMDB.', links: [['Credits', 'credits']] }],
+      ['5. Ending things', ['You can delete your account whenever you like. It happens instantly and can’t be reversed.', 'We can suspend or close accounts that break these terms or abuse the service.']],
+      ['6. The legal bits', ['RateAnything is a free, open-source project provided “as is”, without warranties of any kind. We don’t promise it will always be up, that data will be kept forever, or that it will keep getting new features, so back up your data now and then from Settings → Your data.', 'As far as the law allows, we’re not liable for data loss or damages from using the service.', 'These terms are governed by the laws of Bosnia and Herzegovina, subject to any consumer protections your own country requires.'], { links: [['Privacy policy', 'privacy'], ['Your data', 'data']] }]
+    ] },
+  privacy: { title: 'Privacy policy', meta: 'Last updated 15 December 2026',
+    summary: ['We collect only what the app needs to work.', 'We don’t sell your data and don’t show ads.', 'You choose who sees your profile: everyone, friends, or only you.', 'You can download or delete everything, any time.'],
+    sections: [
+      ['Who runs this', ['This copy of RateAnything is run by Bojan Kozina, who is responsible for your data (the data controller). For anything about your privacy, email us.', 'The code is open source, so you can check how it works or run your own copy.'], { links: [['rateanything@bojankozina.dev', 'mail'], ['Source code on GitHub', GITHUB]] }],
+      ['What we collect', ['Your email, username and password (stored hashed). Everything you add: ratings, reviews, shelves, diary entries and favourites. Your friends, requests, and who you’ve muted or blocked.', 'For security, we keep a list of signed-in devices with the browser, rough location from your IP address and when they were last used.']],
+      ['What we use it for', ['To run your account, show your profile to the people you allow, build your feed and notifications, and make recommendations from what you’ve rated.', 'Under the GDPR, we process your account and library data to provide the service you signed up for, and keep basic device and IP logs only to protect accounts from people who shouldn’t be in them.', 'We never sell your data and we don’t use it for advertising.']],
+      ['Who can see what', ['Your profile visibility (Public, Friends or Only me) decides who sees your diary, reviews and shelves. Your username and avatar are always visible so friends can find you.']],
+      ['Who else is involved', ['Our database and sign-in run on Supabase, and we use Resend to send account emails like verification and password resets. They handle data only to run the app.', 'Searches for games, films and books go through our servers, so TMDB, IGDB and Hardcover don’t see who searched. Cover images load straight from their servers, which means they can see your IP address when your app shows one.']],
+      ['How long we keep it', ['As long as you have an account. Deleting your account removes your data straight away. Encrypted database backups rotate automatically and are overwritten within 30 days.']],
+      ['Your rights', ['You can see, download, correct or delete your data at any time from Settings → Your data. If you’re in the EU, the GDPR gives you these rights too, plus the right to complain to your data protection authority.'], { links: [['Settings', 'data'], ['Terms of service', 'terms']] }]
+    ] },
+  guide: { title: 'Community guidelines', meta: 'Last updated 1 December 2026',
+    summary: ['Be kind, even when you hated it.', 'Mark spoilers.', 'No harassment, hate or spam.', 'Report things that break these rules; we read every report.'],
+    sections: [
+      ['Disagree with the work, not the person', ['Tear a game, film or book apart if you want to. Don’t do it to the people who liked it, or the people who made it.']],
+      ['Mark your spoilers', ['If your review gives away plot points, mark it as a spoiler. People who haven’t finished yet will thank you.']],
+      ['Rate what you’ve actually played, watched or read', ['Ratings help friends decide what to try next. Review-bombing something you haven’t touched isn’t fair to anyone.']],
+      ['Not allowed', ['Harassment, threats or hate towards anyone. Sexual content involving minors, always. Spam, scams, fake accounts or selling accounts. Sharing someone’s private information.']],
+      ['What happens when you report', ['Use Report on any review or profile, or email rateanything@bojankozina.dev. Reports are anonymous. We may hide the content, warn the person, or suspend their account. Serious or repeated problems mean the account is closed.']],
+      ['Appeals', ['If we remove something of yours or act on your account and you think we got it wrong, email rateanything@bojankozina.dev and we’ll take another look.']]
+    ] }
+};

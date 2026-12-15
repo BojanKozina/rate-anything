@@ -38,6 +38,8 @@ export default function LoginPane({ active, email, setEmail, go }: Props) {
     setRemember(remember); // must precede sign-in: it picks the session's storage
     const { error } = await supabase.auth.signInWithPassword({ email, password });
     setLoading(false);
+    // the password was right, but a dev suspended the account
+    if (error?.code === 'user_banned') return navigate('/suspended');
     if (error) return setErr(error.message);
     navigate('/home');
   }

@@ -19,6 +19,7 @@ vi.mock('@/lib/supabaseClient', () => ({
   supabase: {
     auth: {
       getSession: () => getSession(),
+      getUser: async () => ({ data: { user: {} }, error: null }),
       onAuthStateChange: (fn: (e: string, s: object | null) => void) => {
         announce = fn;
         return { data: { subscription: { unsubscribe: () => void (announce = null) } } };

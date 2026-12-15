@@ -7,6 +7,8 @@ import { supabase } from '@/lib/supabaseClient';
  * The next mount starts from it and verifies in the background.
  */
 let known: boolean | null = null;
+/** Once per app run: the server confirmed the saved session's user still exists. */
+let verified = false;
 
 /**
  * null while the first check is in flight — both callers need that third state to
@@ -24,7 +26,19 @@ export function useSession() {
       if (!cancelled) setSignedIn(value);
     };
 
-    supabase.auth.getSession().then(({ data }) => settle(!!data.session));
+    supabase.auth.getSession().then(async ({ data }) => {
+      if (!data.session || verified) return settle(!!data.session);
+      // The saved session is only trusted locally until the server has seen it once:
+      // after an account is deleted (or the database wiped) it still looks valid here
+      // for up to an hour. Offline is not a "no"; only the server refusing the user is.
+      const { error } = await supabase.auth.getUser();
+      if (error && error.status && error.status >= 400 && error.status < 500) {
+        await supabase.auth.signOut({ scope: 'local' });
+        return settle(false);
+      }
+      verified = true;
+      settle(true);
+    });
 
     const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => settle(!!session));
 

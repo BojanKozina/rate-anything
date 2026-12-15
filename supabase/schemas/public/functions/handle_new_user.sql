@@ -7,6 +7,10 @@ create or replace function public.handle_new_user()
 declare
   base text;
 begin
+  -- the terms say 16+; the signup form asks, and this is where it is enforced
+  if coalesce(new.raw_user_meta_data ->> 'over_16', '') <> 'true' then
+    raise exception 'You need to be at least 16 to make an account.' using errcode = '22023';
+  end if;
   base := lower(coalesce(
     nullif(new.raw_user_meta_data ->> 'username', ''),
     nullif(split_part(coalesce(new.email, ''), '@', 1), ''),

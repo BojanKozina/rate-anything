@@ -5,7 +5,6 @@ export const MODES = ['login', 'signup', 'confirm', 'confirmed', 'forgot', 'code
 export type Mode = (typeof MODES)[number];
 
 export const EMAIL_RE = /^\S+@\S+\.\S+$/;
-export const USER_RE = /^[A-Za-z0-9_]{3,20}$/;
 export const CODE_LEN = 6;
 export const EMPTY_CODE = Array<string>(CODE_LEN).fill('');
 
