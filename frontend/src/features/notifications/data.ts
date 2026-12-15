@@ -19,7 +19,7 @@ export type Person = {
   colour: string | null;
 };
 
-export type Kind = 'request' | 'accepted' | 'rated' | 'picked' | 'streak' | 'streakEnded';
+export type Kind = 'request' | 'accepted' | 'rated' | 'picked' | 'streak' | 'streakEnded' | 'removed';
 
 export type Note = {
   /** Stable name for the event, so read and dismissed survive a reload. */
@@ -38,11 +38,13 @@ export type Note = {
   /** The outline pill under the sentence, when there is one. */
   pill?: string;
   read: boolean;
+  /** A dev removed one of your reviews: why, and the line about what you can do. */
+  removed?: { note: string | null; next: string; canRepost: boolean };
 };
 
 /** What the three switches cover. There is no fourth: this app has no review likes. */
-export type Prefs = { requests: boolean; ratings: boolean; streak: boolean };
-export const ALL_ON: Prefs = { requests: true, ratings: true, streak: true };
+export type Prefs = { requests: boolean; ratings: boolean; streak: boolean; /** Settings → Pause all notifications. */ paused: boolean };
+export const ALL_ON: Prefs = { requests: true, ratings: true, streak: true, paused: false };
 export const SWITCHES: [keyof Prefs, string][] = [
   ['requests', 'Friend requests'],
   ['ratings', 'Friends rating things I have'],
@@ -55,7 +57,9 @@ export const keyOf = {
   rated: (who: string, media: number) => `rat:${who}:${media}`,
   picked: (who: string, media: number) => `pick:${who}:${media}`,
   streak: (dayKey: string) => `streak:${dayKey}`,
-  streakEnded: (dayKey: string) => `streakend:${dayKey}`
+  streakEnded: (dayKey: string) => `streakend:${dayKey}`,
+  // the time is in it: removed again after a repost is a new notice
+  removed: (review: number, at: string) => `removed:${review}:${at}`
 };
 
 /** ★ 4.5 reads as "4.5", ★ 5 as "5": a trailing .0 looks like a typo. */
@@ -203,3 +207,22 @@ export const badgeCount = (notes: readonly Note[]) =>
 
 export const countFor = (tab: 'all' | 'requests' | 'activity', notes: readonly Note[]) =>
   badgeCount(tab === 'all' ? notes : notes.filter(n => (tab === 'requests' ? n.tab === 'requests' : n.tab === 'activity')));
+
+/** "…was suspended because it had spoilers without a warning." */
+const BECAUSE: Record<string, string> = {
+  'Spoilers without a warning': 'it had spoilers without a warning',
+  'Harassment or hate': 'it was harassing or hateful',
+  Spam: 'it was spam',
+  'Illegal content': 'it had illegal content in it',
+  Copyright: 'it broke copyright',
+  'Pretending to be someone else': 'it pretended to be someone else',
+  'Breaking the community guidelines': 'it broke the community guidelines'
+};
+export const removedBecause = (reason: string) => BECAUSE[reason] ?? `of: ${reason.toLowerCase()}`;
+/** What they can do next, worded for the reason. Suspended twice, there's no next. */
+export const removedNext = (reason: string, canRepost = true) =>
+  !canRepost
+    ? 'You already reposted it once, so this time it stays hidden. Your rating is still there.'
+    : reason === 'Spoilers without a warning'
+    ? 'Your rating is still there. You can post the review again with “Contains spoilers” turned on.'
+    : 'Your rating is still there. You can edit the review and post it again.';

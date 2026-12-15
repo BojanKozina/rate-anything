@@ -4,6 +4,7 @@
  * Flat throughout: no glow, no gradients, no tinted fills.
  * Coral is kept for the buttons, the unread dot and the counts, and nothing else.
  */
+import { CONTACT } from '@/features/settings/docs';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Close, Flame, Gear, Star } from '@/components/icons';
 import { Cover, CORAL, GHOST, ICON, TOAST, UNDO } from '@/components/controls';
@@ -41,6 +42,15 @@ function Badge({ kind }: { kind: Note['kind'] }) {
 }
 
 function Face({ note }: { note: Note }) {
+  if (note.kind === 'removed') {
+    return (
+      <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-[#FF9A9A]/12 text-[#FF9A9A]">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
+          <path d="M12 7v6M12 17v.5" /><circle cx="12" cy="12" r="9" />
+        </svg>
+      </span>
+    );
+  }
   if (!note.who) {
     return (
       <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px] bg-white/8 text-[#FF9A9A]">
@@ -57,11 +67,13 @@ function Face({ note }: { note: Note }) {
 }
 
 export function Row({
-  note, onOpen, onDismiss
+  note, onOpen, onDismiss, onRepost
 }: {
   note: Note;
   onOpen: () => void;
   onDismiss: () => void;
+  /** A removed review's "Edit and repost". */
+  onRepost?: () => void;
 }) {
   return (
     <div className={`group relative flex items-start gap-3.5 rounded-card p-3.5 ${note.read ? '' : 'bg-white/4'}`}>
@@ -69,18 +81,31 @@ export function Row({
       {!note.read && <span aria-hidden className="absolute left-0 top-6.5 h-1.75 w-1.75 rounded-full bg-coral" />}
       <Face note={note} />
 
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
       <button
         type="button"
         onClick={onOpen}
-        className={`flex min-w-0 flex-1 cursor-pointer flex-col items-start gap-1 text-left ${note.read ? 'text-white/70' : 'text-white/88'}`}
+        className={`flex w-full min-w-0 cursor-pointer flex-col items-start gap-1 text-left ${note.read ? 'text-white/70' : 'text-white/88'}`}
       >
         <span className="text-body leading-relaxed">
           <strong className="font-extrabold text-white">{note.lead}</strong>
           {note.rest}
         </span>
+        {note.removed?.note && <span className="text-meta italic leading-relaxed text-white/75">“{note.removed.note}”</span>}
+        {note.removed && <span className="text-meta leading-relaxed text-white/65">{note.removed.next}</span>}
         <span className="text-meta text-white/55">{when(note.at)}</span>
         {note.pill && <span className={`${GHOST} mt-1 inline-flex h-7.5 items-center text-micro`}>{note.pill}</span>}
       </button>
+      {note.removed && note.media && (
+        <span className="mt-1 flex gap-4.5 text-meta font-bold">
+          {note.removed.canRepost && (
+            <button type="button" onClick={onRepost} className="cursor-pointer text-white underline underline-offset-4 hover:decoration-coral">Edit and repost</button>
+          )}
+          <a href={`mailto:${CONTACT}?subject=${encodeURIComponent(`Review suspended: ${note.media.title}`)}`}
+             className="text-white/70 underline underline-offset-4 hover:text-white">Appeal</a>
+        </span>
+      )}
+      </div>
 
       {note.media && (
         <Cover src={note.media.cover} alt={note.media.title} className="aspect-3/4 w-9 shrink-0 rounded-[4px]" />
@@ -220,12 +245,12 @@ export const SettingsButton = ({ onClick }: { onClick: () => void }) => (
 
 export function Empty({ title, body }: { title: string; body: string }) {
   return (
-    <div className="mt-16 flex flex-col items-center gap-3 text-center">
+    <div className="my-auto flex flex-col items-center gap-3 py-12 text-center">
       <span className="flex h-14 w-14 items-center justify-center rounded-full bg-white/7 text-mint">
         <Check size={22} />
       </span>
       <p className="text-lead font-extrabold">{title}</p>
-      <p className="max-w-95 text-meta leading-relaxed text-white/60">{body}</p>
+      <p className="max-w-80 text-meta leading-relaxed text-white/60">{body}</p>
     </div>
   );
 }

@@ -10,11 +10,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { GHOST } from '@/components/controls';
 import { useDialog } from '@/components/overlay';
-import AddSheet from '@/features/library/AddSheet';
-import { cachedLibrary, errText } from '@/features/library/api';
-import type { LibraryItem } from '@/features/library/api';
+import { openAdd } from '@/app/layout/LiquidAdd';
+import { errText } from '@/features/library/api';
 import { acceptFriend, dropFriend } from '@/features/profile/api';
-import { cachedFeed, clearFeedCache, dismiss, fetchFeed, markRead, restore, savePrefs } from './api';
+import { cachedFeed, clearFeedCache, dismiss, dismissAll, fetchFeed, markRead, restore, restoreAll, savePrefs } from './api';
 import type { Feed } from './api';
 import { ALL_ON, group } from './data';
 import type { Note, Prefs } from './data';
@@ -24,6 +23,7 @@ import type { Tab } from './parts';
 /** How long Undo lasts: longer for a decline than for a dismiss. */
 const DECLINE_MS = 5000;
 const DISMISS_MS = 4500;
+const HEAD_BTN = 'h-8 cursor-pointer rounded-control border border-white/16 px-3 text-meta font-bold text-white/85 hover:border-white/30 hover:bg-white/6';
 
 /**
  * Notifications as a panel over whatever screen you are on, opened from the dock's
@@ -37,7 +37,8 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab>('all');
   const [gear, setGear] = useState(false);
-  const [sheet, setSheet] = useState(false);
+  /** Asking before Clear all: it takes every notice on screen with it. */
+  const [clearing, setClearing] = useState(false);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   /** What the buttons have done to a request since the page loaded. */
   const [answered, setAnswered] = useState<Record<string, 'accepted' | 'declined'>>({});
@@ -118,7 +119,8 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
     if (!note.read) touch([note.key]);
     if (note.kind === 'accepted' && note.who) return (navigate(`/@${note.who.username}`), onClose());
     if (note.media) return (navigate(`/${note.media.type}s/${note.media.id}`), onClose());
-    setSheet(true);
+    onClose();
+    openAdd();
   };
 
   const hide = (note: Note) => {
@@ -173,6 +175,19 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
       const next = { ...a };
       delete next[note.key];
       return next;
+    });
+  };
+
+  /** Friend requests stay: they wait on an answer, not on being read. */
+  const clearAll = () => {
+    const keys = settled.map(n => n.key);
+    setClearing(false);
+    setGone(g => new Set([...g, ...keys]));
+    void dismissAll(me, keys).then(clearFeedCache).catch(() => {});
+    say(`${keys.length} ${keys.length === 1 ? 'notification' : 'notifications'} cleared`, DISMISS_MS, () => {
+      setGone(g => new Set([...g].filter(k => !keys.includes(k))));
+      void restoreAll(me, keys).then(clearFeedCache).catch(() => {});
+      setToast(null);
     });
   };
 
@@ -231,7 +246,12 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
           <section key={bucket} className="flex flex-col gap-1">
             <h2 className="mb-1 text-lead font-extrabold">{bucket}</h2>
             {notes.map(n => (
-              <Row key={n.key} note={n} onOpen={() => open(n)} onDismiss={() => hide(n)} />
+              <Row key={n.key} note={n} onOpen={() => open(n)} onDismiss={() => hide(n)}
+                   onRepost={() => {
+                     if (!n.read) touch([n.key]);
+                     if (n.media) navigate(`/${n.media.type}s/${n.media.id}`, { state: { repost: true } });
+                     onClose();
+                   }} />
             ))}
           </section>
         ))}
@@ -253,8 +273,13 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
         <header className="flex items-center gap-2.5 border-b border-white/8 px-5 pb-3.5 pt-4">
           <h2 className="flex-1 text-title font-extrabold">Notifications</h2>
           {unread && (
-            <button type="button" onClick={() => touch(settled.filter(n => !n.read).map(n => n.key))} className={GHOST}>
-              Mark all as read
+            <button type="button" onClick={() => touch(settled.filter(n => !n.read).map(n => n.key))} className={HEAD_BTN}>
+              Mark all read
+            </button>
+          )}
+          {settled.length > 0 && (
+            <button type="button" onClick={() => setClearing(true)} aria-expanded={clearing} className={HEAD_BTN}>
+              Clear all
             </button>
           )}
           <span className="relative">
@@ -262,6 +287,20 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
             {gear && <Settings prefs={prefs} onChange={change} onClose={() => setGear(false)} />}
           </span>
         </header>
+        {clearing && (
+          <div role="alertdialog" aria-label="Clear all notifications?" className="flex items-center gap-3 border-b border-white/8 bg-white/4 px-5 py-3">
+            <p className="flex-1 text-meta text-white/80">
+              Clear {settled.length} {settled.length === 1 ? 'notification' : 'notifications'}? Friend requests stay.
+            </p>
+            {/* Cancel first, and focused: the safe answer is the default one */}
+            <button type="button" autoFocus onClick={() => setClearing(false)} className={HEAD_BTN}>
+              Cancel
+            </button>
+            <button type="button" onClick={clearAll} className="h-8 cursor-pointer rounded-control bg-coral px-3 text-meta font-bold text-ink-inverse hover:bg-coral-hover">
+              Clear
+            </button>
+          </div>
+        )}
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5 pt-4 scrollbar-thin">
           <Tabs tab={tab} onTab={setTab} counts={counts} />
           {body()}
@@ -269,7 +308,6 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
       </div>
 
       {toast && <Toast text={toast.text} onUndo={toast.undo} onClose={() => setToast(null)} />}
-      <AddSheet open={sheet} preset={null} library={cachedLibrary() as LibraryItem[]} onClose={() => setSheet(false)} />
     </>
   );
 }

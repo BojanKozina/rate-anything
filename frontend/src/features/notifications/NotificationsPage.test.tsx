@@ -41,7 +41,6 @@ vi.mock('@/features/profile/api', () => ({
   acceptFriend: (...a: unknown[]) => acceptFriend(...(a as [])),
   dropFriend: (...a: unknown[]) => dropFriend(...(a as []))
 }));
-vi.mock('@/features/library/AddSheet', () => ({ default: () => null }));
 vi.mock('@/app/layout/AppDock', () => ({ default: () => null }));
 vi.mock('@/features/library/api', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
@@ -68,7 +67,7 @@ const note = (over: Partial<Note>): Note => ({
 const request = (over: Partial<Note> = {}) =>
   note({ key: 'req:u2', kind: 'request', tab: 'requests', media: null, rest: ' wants to be friends.', meta: '2 mutual friends · just now', ...over });
 
-const feed = (notes: Note[]): Feed => ({ me: 'me', notes, prefs: { requests: true, ratings: true, streak: true } });
+const feed = (notes: Note[]): Feed => ({ me: 'me', notes, prefs: { requests: true, ratings: true, streak: true, paused: false } });
 
 let host: HTMLDivElement;
 let root: Root;
@@ -177,9 +176,9 @@ describe('reading and dismissing', () => {
 
   it('clears every dot at once, and then has nothing left to offer', async () => {
     await show(feed([note({ key: 'a' }), note({ key: 'b' })]));
-    await click(button('Mark all as read'));
+    await click(button('Mark all read'));
     expect(markRead).toHaveBeenCalledWith('me', ['a', 'b']);
-    expect(button('Mark all as read')).toBeFalsy();
+    expect(button('Mark all read')).toBeFalsy();
   });
 });
 
@@ -213,7 +212,7 @@ describe('settings', () => {
     await click(byLabel('Notification settings'));
     const toggle = [...host.querySelectorAll('input[type="checkbox"]')][1] as HTMLInputElement;
     await act(async () => void toggle.click());
-    expect(savePrefs).toHaveBeenCalledWith('me', { requests: true, ratings: false, streak: true });
+    expect(savePrefs).toHaveBeenCalledWith('me', { requests: true, ratings: false, streak: true, paused: false });
     // asked again rather than filtered on screen: the server decides what exists
     expect(fetchFeed).toHaveBeenCalledTimes(2);
   });

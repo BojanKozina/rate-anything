@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { FRESH_MS, cachedLibrary, fetchLibrary, libraryOwner } from '@/features/library/api';
-import { ALL_ON, badgeCount, keyOf, requestMeta, stars, streakNotes, yourSide } from './data';
+import { ALL_ON, badgeCount, keyOf, removedBecause, removedNext, requestMeta, stars, streakNotes, yourSide } from './data';
 import type { Note, Person, Prefs } from './data';
 import type { LibraryItem } from '@/features/library/api';
 import type { MediaType } from '@/features/library/labels';
@@ -41,6 +41,7 @@ type HighlightRow = {
 };
 
 type SeenRow = { key: string; read_at: string | null; dismissed_at: string | null };
+type RemovedRow = { review_id: number; at: string; reason: string; note: string | null; media_id: number; title: string; kind: MediaType; can_repost?: boolean };
 
 const who = (r: { who: string; username: string; profile_image_url: string | null; avatar_color: string | null }): Person => ({
   id: r.who,
@@ -61,6 +62,8 @@ export const clearFeedCache = () => {
   window.dispatchEvent(new Event(FEED_CHANGED));
 };
 const FEED_CHANGED = 'ra-feed-changed';
+/** A fresh feed arrived (from the panel or anywhere): the badge counts exactly that. */
+const FEED_LOADED = 'ra-feed-loaded';
 
 export async function fetchFeed(force = false): Promise<Feed> {
   const me = (await supabase.auth.getSession()).data.session?.user.id ?? '';
@@ -78,12 +81,13 @@ export async function fetchFeed(force = false): Promise<Feed> {
 let feedInFlight: { who: string; feed: Promise<Feed> } | null = null;
 
 async function askFeed(me: string): Promise<Feed> {
-  const [news, highlights, seen, profile, items] = await Promise.all([
+  const [news, highlights, seen, profile, items, removed] = await Promise.all([
     supabase.rpc('friend_news'),
     supabase.rpc('friend_highlights'),
     supabase.from('notification_seen').select('key, read_at, dismissed_at').eq('user_id', me),
     supabase.rpc('my_settings').maybeSingle<{ notification_prefs: Partial<Prefs> | null }>(),
-    libraryOwner() === me && cachedLibrary().length ? cachedLibrary() : fetchLibrary(me)
+    libraryOwner() === me && cachedLibrary().length ? cachedLibrary() : fetchLibrary(me),
+    supabase.rpc('my_removed_reviews')
   ]);
   if (news.error) throw news.error;
   if (highlights.error) throw highlights.error;
@@ -98,7 +102,7 @@ async function askFeed(me: string): Promise<Feed> {
   const add = (n: Note) => {
     const s = state.get(n.key);
     // dismissed is final: those never come back
-    if (s?.dismissed_at) return;
+    if (s?.dismissed_at || prefs.paused) return;
     notes.push({ ...n, read: !!s?.read_at });
   };
 
@@ -155,9 +159,30 @@ async function askFeed(me: string): Promise<Feed> {
 
   if (prefs.streak) for (const n of streakNotes(items, now)) add(n);
 
+  // a removed review is always told, paused or not: only dismissing hides it.
+  // An error just means the database is older than this feature.
+  for (const r of (removed.error ? [] : removed.data ?? []) as RemovedRow[]) {
+    const key = keyOf.removed(r.review_id, r.at);
+    const s = state.get(key);
+    if (s?.dismissed_at) continue;
+    notes.push({
+      key,
+      kind: 'removed',
+      tab: 'activity',
+      at: r.at,
+      who: null,
+      media: { id: r.media_id, title: r.title, type: r.kind, cover: null },
+      lead: `Your review of ${r.title} was suspended`,
+      rest: ` because ${removedBecause(r.reason)}.`,
+      removed: { note: r.note, next: removedNext(r.reason, r.can_repost !== false), canRepost: r.can_repost !== false },
+      read: !!s?.read_at
+    });
+  }
+
   notes.sort((a, b) => b.at.localeCompare(a.at));
   const value: Feed = { me, notes, prefs };
   kept = { who: me, at: Date.now(), value };
+  window.dispatchEvent(new CustomEvent<Feed>(FEED_LOADED, { detail: value }));
   return value;
 }
 
@@ -177,6 +202,9 @@ export const markRead = (me: string, keys: readonly string[]) =>
 export const dismiss = (me: string, key: string) =>
   mark(me, [key], { dismissed_at: new Date().toISOString() });
 export const restore = (me: string, key: string) => mark(me, [key], { dismissed_at: null });
+export const dismissAll = (me: string, keys: readonly string[]) =>
+  mark(me, keys, { dismissed_at: new Date().toISOString() });
+export const restoreAll = (me: string, keys: readonly string[]) => mark(me, keys, { dismissed_at: null });
 
 export async function savePrefs(me: string, prefs: Prefs) {
   const { error } = await supabase.from('profiles').update({ notification_prefs: prefs }).eq('id', me);
@@ -198,11 +226,15 @@ export function useBadge(): number {
       fetchFeed()
         .then(f => alive && setN(badgeCount(f.notes)))
         .catch(() => {}); // a badge that cannot load is a missing number, not an error
+    // the panel force-loads its own copy; without this the bell kept counting an older one
+    const loaded = (e: Event) => alive && setN(badgeCount((e as CustomEvent<Feed>).detail.notes));
     void ask();
     window.addEventListener(FEED_CHANGED, ask);
+    window.addEventListener(FEED_LOADED, loaded);
     return () => {
       alive = false;
       window.removeEventListener(FEED_CHANGED, ask);
+      window.removeEventListener(FEED_LOADED, loaded);
     };
   }, []);
   return n;

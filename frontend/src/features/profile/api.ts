@@ -20,6 +20,24 @@ export type Header = {
   photo: string | null;
   colour: string | null;
   isPublic: boolean;
+  /** Who sees the diary, reviews and shelves. Only known for your own profile;
+   *  for anyone else it is read off isPublic. */
+  visibility: Visibility;
+  /** You blocked them: their page shows that and nothing else. */
+  blocked: boolean;
+  /** You muted them: their activity is left out of your feeds. */
+  muted: boolean;
+};
+
+export type Visibility = 'public' | 'friends' | 'private';
+
+/** One of the profile's own shelves, items in shelf order. */
+export type Shelf = {
+  id: number;
+  name: string;
+  description: string;
+  private: boolean;
+  items: { mediaId: number; title: string; type: MediaType; cover: string | null }[];
 };
 
 /** Where the friendship stands, from the signed-in user's side. */
@@ -38,6 +56,22 @@ export type Profile = {
   items: LibraryItem[];
   reviews: OwnReview[];
   favourites: Fav[];
+  shelves: Shelf[];
+  /** Their private shelves, which are not loaded: only counted. */
+  hiddenShelves: number;
+  /** The first page of their friends (alphabetical), and how many there are in all. */
+  friends: Person[];
+  friendTotal: number;
+};
+
+/** Someone in the friends drawer, as seen from the signed-in user's side. */
+export type Person = {
+  id: string;
+  username: string;
+  colour: string | null;
+  photo: string | null;
+  mutual: number;
+  tie: 'me' | 'friends' | 'sent' | 'received' | 'none';
 };
 
 /** Thrown for a handle nobody has, so the page can say so rather than spin. */
@@ -71,7 +105,7 @@ async function header(username: string | null, me: string): Promise<Header> {
     // own profile, reached through /profile: the row is readable because it is ours
     const { data, error } = await supabase
       .from('profiles')
-      .select('id, username, profile_bio, profile_image_url, avatar_color, public')
+      .select('id, username, profile_bio, profile_image_url, avatar_color, public, visibility')
       .eq('id', me)
       .maybeSingle();
     if (error) throw error;
@@ -80,7 +114,10 @@ async function header(username: string | null, me: string): Promise<Header> {
       id: data.id, username: data.username, bio: data.profile_bio ?? '',
       photo: data.profile_image_url ?? null,
       colour: (data as { avatar_color?: string | null }).avatar_color ?? null,
-      isPublic: !!data.public
+      isPublic: !!data.public,
+      visibility: ((data as { visibility?: Visibility }).visibility ?? (data.public ? 'public' : 'friends')),
+      blocked: false,
+      muted: false
     };
   }
   const { data, error } = await supabase.rpc('profile_header', { name: username });
@@ -93,7 +130,10 @@ async function header(username: string | null, me: string): Promise<Header> {
     bio: (row.profile_bio as string | null) ?? '',
     photo: (row.profile_image_url as string | null) ?? null,
     colour: (row.avatar_color as string | null) ?? null,
-    isPublic: !!row.is_public
+    isPublic: !!row.is_public,
+    visibility: row.is_public ? 'public' : 'friends',
+    blocked: !!row.blocked,
+    muted: !!row.muted
   };
 }
 
@@ -142,7 +182,7 @@ async function resolve(ids: number[], known: Map<number, LibraryItem>) {
 
 /** The three reads that are only allowed once privacy has been settled. */
 async function contents(id: string, mine: boolean) {
-  const [items, revRows, favRows] = await Promise.all([
+  const [items, revRows, favRows, shelfRows, hidden, friendPage] = await Promise.all([
     // My own shelves are usually already in hand — the home renders out of that
     // same cache, and every write keeps it honest — so coming here from the home
     // costs no library round trip at all. Anyone else's must never touch it.
@@ -153,14 +193,23 @@ async function contents(id: string, mine: boolean) {
       : loadLibrary(id),
     supabase.from('reviews').select('media_id, rating, body, created_at').eq('user_id', id)
       .order('created_at', { ascending: false }),
-    supabase.from('profile_favourites').select('kind, slot, media_id').eq('user_id', id).order('slot')
+    supabase.from('profile_favourites').select('kind, slot, media_id').eq('user_id', id).order('slot'),
+    // RLS leaves out someone else's private shelves; the count says they exist
+    supabase.from('shelves').select('id, name, description, private, shelf_items(media_id, position)').eq('user_id', id).order('position'),
+    mine ? Promise.resolve({ data: 0, error: null }) : supabase.rpc('private_shelf_count', { target: id }),
+    fetchFriends(id)
   ]);
+  if (shelfRows.error) throw shelfRows.error;
   if (revRows.error) throw revRows.error;
   if (favRows.error) throw favRows.error;
 
   const known = new Map(items.map(i => [i.mediaId, i]));
   const named = await resolve(
-    [...new Set([...(revRows.data ?? []).map(r => r.media_id), ...(favRows.data ?? []).map(f => f.media_id)])],
+    [...new Set([
+      ...(revRows.data ?? []).map(r => r.media_id),
+      ...(favRows.data ?? []).map(f => f.media_id),
+      ...(shelfRows.data ?? []).flatMap(s => (s.shelf_items ?? []).map(i => i.media_id as number))
+    ])],
     known
   );
   const unknown = { title: 'Unknown', type: 'game' as MediaType, cover: null };
@@ -177,7 +226,22 @@ async function contents(id: string, mine: boolean) {
     favourites: (favRows.data ?? []).map(f => {
       const what = named.get(f.media_id) ?? unknown;
       return { kind: f.kind as MediaType, slot: f.slot as number, mediaId: f.media_id, title: what.title, cover: what.cover };
-    })
+    }),
+    shelves: (shelfRows.data ?? []).map(s => ({
+      id: s.id as number,
+      name: s.name as string,
+      description: (s.description as string | null) ?? '',
+      private: !!s.private,
+      items: [...(s.shelf_items ?? [])]
+        .sort((a, b) => (a.position as number) - (b.position as number))
+        .map(i => {
+          const what = named.get(i.media_id as number) ?? unknown;
+          return { mediaId: i.media_id as number, title: what.title, type: what.type, cover: what.cover };
+        })
+    })),
+    hiddenShelves: Number(hidden.data ?? 0),
+    friends: friendPage.people,
+    friendTotal: friendPage.total
   };
 }
 
@@ -205,7 +269,7 @@ export async function fetchProfile(username: string | null): Promise<Profile> {
   if (!mine && !head.isPublic) {
     const tie = await tieTo(me, head.id);
     if (tie !== 'friends') {
-      return keep(username, { header: head, me, mine, tie, locked: true, items: [], reviews: [], favourites: [] });
+      return keep(username, { header: head, me, mine, tie, locked: true, items: [], reviews: [], favourites: [], shelves: [], hiddenShelves: 0, friends: [], friendTotal: 0 });
     }
     return keep(username, { header: head, me, mine, tie, locked: false, ...(await contents(head.id, mine)) });
   }
@@ -257,7 +321,7 @@ export type ProfilePatch = {
   avatar_color?: string | null;
   /** Only ever null from here: there is no upload yet, only Remove photo. */
   profile_image_url?: string | null;
-  public?: boolean;
+  visibility?: Visibility;
 };
 
 export async function saveProfile(me: string, patch: ProfilePatch) {
@@ -274,5 +338,94 @@ export async function saveProfile(me: string, patch: ProfilePatch) {
 export async function saveFavourites(favs: { kind: MediaType; slot: number; mediaId: number }[]) {
   // one call, one transaction: a failed insert cannot leave the Top 4 empty
   const { error } = await supabase.rpc('save_favourites', { favs });
+  if (error) throw error;
+}
+
+// ---------------------------------------------------------------------- shelves
+
+/** Creates (id null) or rewrites a shelf, items in the order given. The database
+ *  checks the same rules as the editor (save_shelf). Returns the shelf's id. */
+export async function saveShelf(s: { id: number | null; name: string; description: string; private: boolean; items: number[] }) {
+  const { data, error } = await supabase.rpc('save_shelf', {
+    shelf: s.id, name: s.name, description: s.description, is_private: s.private, items: s.items
+  });
+  if (error) throw error;
+  return data as number;
+}
+
+export async function deleteShelf(id: number) {
+  const { error } = await supabase.rpc('delete_shelf', { shelf: id });
+  if (error) throw error;
+}
+
+export const PHOTO_MAX = 2 * 1024 * 1024;
+export const PHOTO_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
+/** Why this file can't be a profile photo, or '' when it can. The bucket refuses the same. */
+export const photoProblem = (f: File) =>
+  !PHOTO_TYPES.includes(f.type) ? 'Use a JPG, PNG, WebP or GIF.' : f.size > PHOTO_MAX ? 'Keep it under 2 MB.' : '';
+
+/** Uploads into your own avatars folder and returns its public URL. */
+export async function uploadPhoto(me: string, f: File) {
+  const why = photoProblem(f);
+  if (why) throw new Error(why);
+  const path = `${me}/${Date.now()}.${f.type.split('/')[1]}`;
+  const { error } = await supabase.storage.from('avatars').upload(path, f, { contentType: f.type });
+  if (error) throw error;
+  return supabase.storage.from('avatars').getPublicUrl(path).data.publicUrl;
+}
+
+// ---------------------------------------------------------------------- friends
+
+const person = (r: Record<string, unknown>): Person => ({
+  id: r.id as string,
+  username: r.username as string,
+  colour: (r.avatar_color as string | null) ?? null,
+  photo: (r.profile_image_url as string | null) ?? null,
+  mutual: Number(r.mutual ?? 0),
+  tie: r.tie as Person['tie']
+});
+
+export const FRIEND_PAGE = 50;
+
+/** One page of someone's friends, alphabetical, after the username `after`. */
+export async function fetchFriends(target: string, after: string | null = null, lim = FRIEND_PAGE) {
+  const { data, error } = await supabase.rpc('friends_of', { target, after, lim });
+  if (error) throw error;
+  const rows = (data ?? []) as Record<string, unknown>[];
+  return { people: rows.map(person), total: Number(rows[0]?.total ?? 0) };
+}
+
+/** Every friend, page after page: for searching a list longer than the first page. */
+export async function fetchAllFriends(target: string) {
+  const out: Person[] = [];
+  for (;;) {
+    const { people } = await fetchFriends(target, out.at(-1)?.username ?? null, 200);
+    out.push(...people);
+    if (people.length < 200) return out;
+  }
+}
+
+/** The same limits as find_people: 2–20 characters, else no search. */
+export const SEARCH_MIN = 2;
+export const SEARCH_MAX = 20;
+
+export async function findPeople(q: string): Promise<Person[]> {
+  const needle = q.trim().toLowerCase();
+  if (needle.length < SEARCH_MIN) return [];
+  const { data, error } = await supabase.rpc('find_people', { q: needle.slice(0, SEARCH_MAX) });
+  if (error) throw error;
+  return ((data ?? []) as Record<string, unknown>[]).map(person);
+}
+
+export async function fetchSuggestions(): Promise<Person[]> {
+  const { data, error } = await supabase.rpc('friend_suggestions', { lim: 3 });
+  if (error) throw error;
+  return ((data ?? []) as Record<string, unknown>[]).map(person);
+}
+
+/** Hides a suggestion for good. */
+export async function dismissSuggestion(target: string) {
+  const { error } = await supabase.from('suggestion_dismissals').insert({ target_id: target });
   if (error) throw error;
 }

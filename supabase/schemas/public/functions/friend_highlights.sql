@@ -26,6 +26,9 @@ create or replace function public.friend_highlights(
                   else f.follower_id end as id
       from public.follows f
       where f.accepted and (select id from me) in (f.follower_id, f.followee_id)
+        -- friends who turned off "Show my activity to friends" stay out of the feed
+        and coalesce((select p.share_activity from public.profiles p
+                      where p.id = case when f.follower_id = (select id from me) then f.followee_id else f.follower_id end), true)
     ),
     mine as (
       select um.media_id, um.rating, um.status

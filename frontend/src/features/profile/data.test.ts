@@ -1,18 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { STATUS } from '@/features/library/shelf';
 import type { Logged } from '@/features/home/widgets/stats';
-import { checkName, cleanName, feed, profileStats, shelves, splitLine, swatchOf } from './data';
-import type { OwnReview } from './data';
+import { bestOf, checkName, cleanName, diary, diaryYears, sideStats, swatchOf } from './data';
+import type { LibraryItem } from '@/features/library/api';
 
 const item = (p: Partial<Logged> & { mediaId: number }): Logged => ({
   title: `Item ${p.mediaId}`, type: 'game', cover: null, status: STATUS.notStarted,
   rating: 0, favourited: false, addedAt: '2026-12-01T10:00:00Z', finishedAt: null, ratedAt: null,
   ...p
-});
-
-const review = (p: Partial<OwnReview> & { mediaId: number }): OwnReview => ({
-  rating: 4, body: 'Good', createdAt: '2026-12-05T10:00:00Z',
-  title: `Item ${p.mediaId}`, type: 'game', cover: null, ...p
 });
 
 describe('cleanName', () => {
@@ -24,14 +19,14 @@ describe('cleanName', () => {
 
 describe('checkName', () => {
   it('says nothing about an unchanged name, and allows the save', () => {
-    expect(checkName('sam', 'sam')).toMatchObject({ msg: '', ok: true });
+    expect(checkName('sam', 'sam')).toMatchObject({ msg: 'rateanything.app/@sam', ok: true });
   });
 
   it('refuses the shapes the server refuses', () => {
-    expect(checkName('ab', 'sam').msg).toBe('At least 3 characters');
+    expect(checkName('ab', 'sam').msg).toBe('At least 3 characters.');
     expect(checkName('_sam', 'sam').msg).toMatch(/start or end/);
     expect(checkName('sam.', 'sam').msg).toMatch(/start or end/);
-    expect(checkName('Sam!', 'sam').msg).toMatch(/lowercase/);
+    expect(checkName('Sam!', 'sam').msg).toMatch(/Lowercase/);
     for (const n of ['ab', '_sam', 'sam.', 'Sam!']) expect(checkName(n, 'sam').ok).toBe(false);
   });
 
@@ -41,7 +36,7 @@ describe('checkName', () => {
 
   it('waits for the lookup before letting a free-looking name save', () => {
     expect(checkName('noor', 'sam', null)).toMatchObject({ ok: false, askServer: true });
-    expect(checkName('noor', 'sam', true)).toMatchObject({ msg: '@noor is already taken', ok: false });
+    expect(checkName('noor', 'sam', true)).toMatchObject({ msg: '@noor is taken.', ok: false });
     expect(checkName('noor', 'sam', false)).toMatchObject({ ok: true, tone: 'good' });
   });
 });
@@ -57,82 +52,34 @@ describe('swatchOf', () => {
   });
 });
 
-describe('profileStats', () => {
-  const items = [
-    item({ mediaId: 1, status: STATUS.finished, rating: 5, ratedAt: '2026-12-01T10:00:00Z' }),
-    item({ mediaId: 2, status: STATUS.finished, rating: 4, ratedAt: '2026-12-01T10:00:00Z' }),
-    item({ mediaId: 3, status: STATUS.notStarted })
-  ];
+describe('diary', () => {
+  const it0 = (id: number, at: string, rating = 0, type: 'game' | 'movie' = 'game') =>
+    ({ mediaId: id, title: `t${id}`, type, cover: null, status: STATUS.finished, rating, finishedAt: at, addedAt: at, ratedAt: null }) as unknown as LibraryItem;
+  const items = [it0(1, '2026-03-02T12:00:00Z', 4), it0(2, '2026-03-20T12:00:00Z', 5, 'movie'), it0(3, '2026-11-01T12:00:00Z', 5), it0(4, '2025-05-01T12:00:00Z', 5)];
 
-  // the streak counts yesterday: heatmap gives today's grace day, and so does this
-  it('counts rated, finished, backlog, reviews and the streak', () => {
-    const s = profileStats(items, 7, new Date('2026-12-02T10:00:00Z'));
-    expect(s.map(x => `${x.n} ${x.label}`)).toEqual([
-      '2 rated', '2 finished', '4.5 average ★', '7 reviews', '1 in backlog', '1 day streak'
-    ]);
+  it('groups a year by month, newest first, and filters by type', () => {
+    const d = diary(items, 2026, 'all');
+    expect(d.total).toBe(3);
+    expect(d.months.map(m => m.month)).toEqual([10, 2]);
+    expect(d.months[1].items.map(i => i.mediaId)).toEqual([2, 1]);
+    expect(diary(items, 2026, 'movie').total).toBe(1);
   });
-
-  it('leaves out a streak nobody is on, and counts one review as one', () => {
-    const cold = profileStats(items, 1, new Date('2027-06-02T10:00:00Z'));
-    expect(cold.map(x => x.label)).not.toContain('day streak');
-    expect(cold.map(x => x.label)).toContain('review');
+  it('shows the reviewed 5★ things, or every 5★ thing when none is reviewed', () => {
+    const rev = [{ mediaId: 2, rating: 5, body: 'Loved it. More words.', createdAt: '', title: '', type: 'movie' as const, cover: null }];
+    expect(bestOf(items, rev, 2026)).toMatchObject([{ item: { mediaId: 2 }, quote: 'Loved it.' }]);
+    expect(bestOf(items, [], 2026).map(b => b.item.mediaId)).toEqual([3, 2]); // newest finished first
+    expect(bestOf([items[0]], [], 2026).map(b => b.item.mediaId)).toEqual([1]); // no 5★: the top one
+    expect(bestOf(items, [], 2024)).toEqual([]);
   });
-
-  it('shows a dash for an average nobody has earned', () => {
-    expect(profileStats([item({ mediaId: 1 })], 0)[2].n).toBe('–');
+  it('lists years with something finished', () => {
+    expect(diaryYears(items, new Date('2026-12-14'))).toEqual([2026, 2025]);
   });
 });
 
-describe('shelves', () => {
-  it('splits each shelf by media and totals the whole library', () => {
-    const list = shelves([
-      item({ mediaId: 1, status: STATUS.finished, type: 'game' }),
-      item({ mediaId: 2, status: STATUS.finished, type: 'movie' }),
-      item({ mediaId: 3, status: STATUS.notStarted })
-    ]);
-    expect(list.reduce((a, s) => a + s.n, 0)).toBe(3);
-    const done = list.find(s => s.status === STATUS.finished)!;
-    expect(done.parts.map(p => p.n)).toEqual([1, 1, 0]);
-    expect(splitLine(done)).toBe('1 game · 1 movie');
-  });
-
-  it('carries the whole shelf, not just the four on the card', () => {
-    const many = [1, 2, 3, 4, 5].map(mediaId => item({ mediaId, status: STATUS.finished }));
-    const done = shelves(many).find(s => s.status === STATUS.finished)!;
-    expect(done.n).toBe(5);
-    expect(done.items).toHaveLength(5);
-  });
-
-  it('has one card per shelf the app offers, however empty', () => {
-    const list = shelves([]);
-    expect(list).toHaveLength(5);
-    expect(list.every(s => !s.n && !s.items.length)).toBe(true);
-  });
-});
-
-describe('feed', () => {
-  it('merges shelf events and reviews, newest first', () => {
-    const events = feed(
-      [item({ mediaId: 1, type: 'movie', addedAt: '2026-12-01T10:00:00Z', finishedAt: '2026-12-03T10:00:00Z' })],
-      [review({ mediaId: 1, createdAt: '2026-12-04T10:00:00Z' })]
-    );
-    expect(events.map(e => e.verb)).toEqual(['reviewed', 'watched', 'added']);
-  });
-
-  it('does not report a rating and a review of the same thing on the same day twice', () => {
-    const shelf = [item({ mediaId: 1, rating: 4, ratedAt: '2026-12-05T11:00:00Z' })];
-    expect(feed(shelf, [review({ mediaId: 1, createdAt: '2026-12-05T10:00:00Z' })]).map(e => e.verb))
-      .toEqual(['reviewed', 'added']);
-    // a re-rate on another day is its own event
-    expect(feed(shelf, [review({ mediaId: 1, createdAt: '2026-12-06T10:00:00Z' })]).map(e => e.verb))
-      .toEqual(['reviewed', 'rated', 'added']);
-  });
-
-  it('keys every event uniquely, so one row can carry four of them', () => {
-    const events = feed(
-      [item({ mediaId: 1, addedAt: '2026-12-01T10:00:00Z', finishedAt: '2026-12-02T10:00:00Z', rating: 3, ratedAt: '2026-12-03T10:00:00Z' })],
-      [review({ mediaId: 1, createdAt: '2026-12-04T10:00:00Z' })]
-    );
-    expect(new Set(events.map(e => e.key)).size).toBe(4);
+describe('sideStats', () => {
+  it('counts ratings, finishes and the list, and says whose list', () => {
+    const rows = sideStats([item({ mediaId: 1, rating: 4, status: STATUS.finished }), item({ mediaId: 2 })], false);
+    expect(rows).toEqual([['Ratings', '1'], ['Average', '★ 4.0'], ['Finished', '1'], ['On their list', '1']]);
+    expect(sideStats([], true)[1]).toEqual(['Average', '–']);
   });
 });

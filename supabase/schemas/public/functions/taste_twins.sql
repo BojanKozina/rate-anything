@@ -34,6 +34,10 @@ create or replace function public.taste_twins (
                   else f.follower_id end as id
       from public.follows f
       where f.accepted and auth.uid() in (f.follower_id, f.followee_id)
+        -- a muted friend is still a friend, but never your taste twin
+        and not exists (select 1 from public.mutes mu
+                         where mu.user_id = auth.uid()
+                           and mu.target_id = case when f.follower_id = auth.uid() then f.followee_id else f.follower_id end)
     ),
     agreement as (
       select mates.id,
