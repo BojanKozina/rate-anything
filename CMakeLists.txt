@@ -60,7 +60,7 @@ if(WIN32)
     add_custom_command(TARGET RateAnything POST_BUILD
         COMMAND ${CMAKE_COMMAND} -E copy_if_different
             "${velopack_SOURCE_DIR}/lib/velopack_libc_win_x64_msvc.dll"
-            "$<TARGET_FILE_DIR:RateAnything>/velopack_libc_win_x64_msvc.dll"
+            "$<TARGET_FILE_DIR:RateAnything>/velopack_libc.dll"
     )
 endif()
 
