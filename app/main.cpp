@@ -5,6 +5,11 @@
 #include <saucer/embedded/all.hpp>
 #endif
 
+#ifdef _WIN32
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+
 coco::stray start(saucer::application *app)
 {
     auto window  = saucer::window::create(app).value();
@@ -13,19 +18,48 @@ coco::stray start(saucer::application *app)
     const saucer::color background_color{0x0B, 0x09, 0x09, 0xFF};
     const saucer::size  min_window_size{800, 600};
 
+    window->set_title("RateAnything");
     window->set_min_size(min_window_size);
     window->set_decorations(saucer::window::decoration::partial);
     window->set_background(background_color);
     webview->set_background(background_color);
 
+    webview->inject({
+        .code = R"js(
+            (() => {
+                const KEY = 'ra:zoom';
+                const MIN = 0.7, MAX = 1.6, STEP = 0.1;
+                let zoom = parseFloat(localStorage.getItem(KEY) || '1');
+
+                const apply = (val) => {
+                    zoom = Math.min(MAX, Math.max(MIN, Math.round(val * 100) / 100));
+                    document.documentElement.style.zoom = String(zoom);
+                    localStorage.setItem(KEY, String(zoom));
+                };
+
+                if (zoom !== 1) apply(zoom);
+
+                window.addEventListener('keydown', (e) => {
+                    if (!(e.ctrlKey || e.metaKey)) return;
+                    if (e.key === '=' || e.key === '+') { e.preventDefault(); apply(zoom + STEP); }
+                    else if (e.key === '-') { e.preventDefault(); apply(zoom - STEP); }
+                    else if (e.key === '0') { e.preventDefault(); apply(1); }
+                }, { passive: false });
+
+                window.addEventListener('wheel', (e) => {
+                    if (!(e.ctrlKey || e.metaKey)) return;
+                    e.preventDefault();
+                    apply(zoom + (e.deltaY < 0 ? STEP : -STEP));
+                }, { passive: false });
+            })();
+        )js",
+        .run_at = saucer::script::time::ready,
+    });
+
 #ifdef RA_EMBED_FRONTEND
-    // Configured with -DRA_EMBED_FRONTEND=ON: frontend/dist is compiled into the
-    // binary, so the app runs with no dev server and nothing of ours hosted anywhere.
-    // Dev tools stay off here; this is the build that gets handed to someone else.
     webview->embed(saucer::embedded::all());
     webview->serve("/index.html");
 #else
-    // Default build: the Vite dev server, with dev tools, for working on the frontend.
     webview->set_dev_tools(true);
     webview->set_url("http://localhost:5173/");
 #endif
@@ -37,5 +71,33 @@ coco::stray start(saucer::application *app)
 
 int main()
 {
-    return saucer::application::create({.id = "rate-anything"})->run(start);
+#ifdef _WIN32
+    HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\RateAnythingSingleInstanceMutex");
+    if (mutex && GetLastError() == ERROR_ALREADY_EXISTS)
+    {
+        HWND existing = FindWindowW(nullptr, L"RateAnything");
+        if (existing)
+        {
+            if (IsIconic(existing))
+            {
+                ShowWindow(existing, SW_RESTORE);
+            }
+            SetForegroundWindow(existing);
+        }
+        CloseHandle(mutex);
+        return 0;
+    }
+#endif
+
+    const int result = saucer::application::create({.id = "rate-anything"})->run(start);
+
+#ifdef _WIN32
+    if (mutex)
+    {
+        ReleaseMutex(mutex);
+        CloseHandle(mutex);
+    }
+#endif
+
+    return result;
 }
