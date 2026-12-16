@@ -53,21 +53,21 @@ const ABOUT: [DocKey, string, string][] = [
   ['privacy', 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', ''],
   ['guide', 'M4 6h16M4 12h16M4 18h10', '']
 ];
-const STR: [string, string][] = [['', 'rgba(255,255,255,.4)'], ['Weak', '#FF9A9A'], ['Okay', '#F5C451'], ['Good', '#9CC3FF'], ['Strong', '#7BDCA0']];
+const STR: [string, string][] = [['', 'rgba(255,255,255,.4)'], ['Weak', 'var(--color-coral-soft)'], ['Okay', 'var(--color-gold)'], ['Good', 'var(--color-games-tint)'], ['Strong', 'var(--color-mint)']];
 const DEV_ICON = { desktop: 'M3 5h18v11H3zM8 20h8M12 16v4', phone: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1zM11 18h2' };
 
 // the handoff's st-* pieces
-const CARD = 'overflow-hidden rounded-[14px] border border-white/7 bg-[#141012]';
+const CARD = 'overflow-hidden rounded-panel border border-white/7 bg-panel';
 const ROW = 'flex w-full items-center gap-3.5 border-t border-white/6 px-4.5 py-4 text-left first:border-t-0';
-const RT = 'text-[15px] font-bold';
-const RD = 'text-[13px] leading-[1.45] text-white/55';
-const BTN = 'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.75 whitespace-nowrap rounded-[9px] border border-white/18 px-3.5 text-[13px] font-bold transition-colors hover:border-white/32 hover:bg-white/6 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
-const MAIN = 'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-[9px] bg-coral px-3.5 text-[13px] font-bold text-[#1A0B0B] hover:bg-coral-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white';
+const RT = 'text-body font-bold';
+const RD = 'text-meta text-ink-muted';
+const BTN = 'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.75 whitespace-nowrap rounded-control border border-white/18 px-3.5 text-meta font-bold transition-colors hover:border-white/32 hover:bg-white/6';
+const MAIN = 'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-control bg-coral px-3.5 text-meta font-bold text-ink-inverse hover:bg-coral-hover';
 const OFF = 'cursor-default opacity-45 hover:bg-coral';
-const IN = 'h-10.5 rounded-[9px] border border-white/16 bg-[#0F0C0D] px-3 text-[15px] font-normal text-white outline-none focus:border-white/45';
-const LBL = 'flex flex-col gap-1.5 text-[13px] font-bold text-white/60';
-const H = 'm-0 mb-4 text-[22px] font-extrabold tracking-[-0.01em]';
-const SUB = 'mt-1.5 px-1 text-[12px] font-extrabold uppercase tracking-[.06em] text-white/45';
+const IN = 'h-10.5 rounded-control border border-white/16 bg-sunk px-3 text-body font-normal text-ink outline-none focus:border-coral focus:shadow-ring';
+const LBL = 'flex flex-col gap-1.5 text-meta font-bold text-ink-muted';
+const H = 'm-0 mb-4 text-title font-extrabold';
+const SUB = 'mt-1.5 px-1 text-meta font-bold text-ink-muted';
 const IN_ANIM = 'animate-[stIn_.2s_ease-out_both] motion-reduce:animate-none';
 
 const I = ({ d, size = 18 }: { d: string; size?: number }) => (
@@ -81,8 +81,8 @@ const Text = ({ t, d }: { t: string; d: React.ReactNode }) => (
 function Switch({ on, label, onFlip }: { on: boolean; label: string; onFlip: () => void }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={onFlip}
-            className={`relative h-6.5 w-11 shrink-0 cursor-pointer rounded-[13px] transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white ${on ? 'bg-coral' : 'bg-white/14'}`}>
-      <span className="absolute left-0.75 top-0.75 h-5 w-5 rounded-full bg-white shadow-[0_1px_3px_rgba(0,0,0,.4)] transition-transform duration-220 ease-[cubic-bezier(.34,1.4,.64,1)] motion-reduce:transition-none"
+            className={`relative h-6.5 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${on ? 'bg-coral' : 'bg-white/14'}`}>
+      <span className="absolute left-0.75 top-0.75 h-5 w-5 rounded-full bg-white shadow-card transition-transform duration-200 ease-out motion-reduce:transition-none"
             style={{ transform: on ? 'translateX(18px)' : 'none' }} />
     </button>
   );
@@ -92,11 +92,11 @@ function Seg<T extends string>({ label, value, options, onPick, role = 'radio' }
   label: string; value: T; options: [T, string][]; onPick: (v: T) => void; role?: 'radio' | 'tab';
 }) {
   return (
-    <div role={role === 'radio' ? 'radiogroup' : 'tablist'} aria-label={label} className="flex w-fit shrink-0 gap-0.5 rounded-[9px] bg-white/6 p-0.75">
+    <div role={role === 'radio' ? 'radiogroup' : 'tablist'} aria-label={label} className="flex w-fit shrink-0 gap-0.5 rounded-control bg-white/6 p-0.75">
       {options.map(([v, l]) => (
         <button key={v} type="button" role={role} aria-checked={role === 'radio' ? value === v : undefined} aria-selected={role === 'tab' ? value === v : undefined}
                 onClick={() => onPick(v)}
-                className={`h-7.5 cursor-pointer rounded-[7px] px-3 text-[13px] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-white ${value === v ? 'bg-white text-[#0B0909]' : 'text-white/75 hover:text-white'}`}>
+                className={`h-7.5 cursor-pointer rounded-control px-3 text-meta font-bold transition-colors ${value === v ? 'bg-white text-ground' : 'text-white/75 hover:text-ink'}`}>
           {l}
         </button>
       ))}
@@ -307,9 +307,9 @@ export default function SettingsPage() {
                   {step === 'new' ? <>Enter the 6-digit code we sent to <b className="text-white">{pending}</b></>
                     : <>One more: enter the code we sent to your current address, <b className="text-white">{me?.email}</b></>}
                 </span>
-                <CodeBoxes code={code} setCode={setCode} focusWhen={!!pending && step !== null} className="h-13 rounded-[9px] bg-[#0F0C0D] text-[20px]" />
+                <CodeBoxes code={code} setCode={setCode} focusWhen={!!pending && step !== null} className="h-13 rounded-control bg-sunk text-title" />
               </div>
-              {codeErr && <p role="alert" className="m-0 text-[13px] font-bold text-[#FF9A9A]">{codeErr}</p>}
+              {codeErr && <p role="alert" className="m-0 text-meta font-bold text-coral-soft">{codeErr}</p>}
               <span className={RD}>Your email doesn’t change until you enter it. The code expires in an hour.</span>
               <div className="flex justify-end gap-2">
                 <button type="button" className={BTN} onClick={() => { setPending(''); setStep('new'); setCode(EMPTY_CODE); }}>Cancel</button>
@@ -334,10 +334,10 @@ export default function SettingsPage() {
                 <span aria-live="polite" className={`${RD} min-w-17.5 text-right`} style={{ color: STR[str][1] }}>{pwNew && pwNew.length < 8 ? 'Too short' : STR[str][0]}</span>
               </div>
               <label className={LBL}>Confirm new password
-                <input className={`${IN} ${pwMismatch ? 'border-[#FF9A9A]' : ''}`} type="password" autoComplete="new-password" aria-invalid={pwMismatch}
+                <input className={`${IN} ${pwMismatch ? 'border-coral-soft' : ''}`} type="password" autoComplete="new-password" aria-invalid={pwMismatch}
                        aria-describedby={pwMismatch ? 'pw-mismatch' : undefined} value={pwAgain} onChange={e => setPwAgain(e.target.value)} />
               </label>
-              {pwMismatch && <p id="pw-mismatch" role="alert" className="m-0 text-[13px] font-bold text-[#FF9A9A]">The passwords don’t match.</p>}
+              {pwMismatch && <p id="pw-mismatch" role="alert" className="m-0 text-meta font-bold text-coral-soft">The passwords don’t match.</p>}
               <span className={RD}>At least 8 characters. Changing it signs you out everywhere else.</span>
               <div className="flex justify-end gap-2">
                 <button type="button" className={BTN} onClick={() => setPwOpen(false)}>Cancel</button>
@@ -355,16 +355,16 @@ export default function SettingsPage() {
           {devices === null && <div className={ROW}><span className={RD}>Loading…</span></div>}
           {devices?.map(d => (
             <div key={d.id} className={ROW}>
-              <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-white/6 text-white/80"><I d={DEV_ICON[d.kind]} size={20} /></span>
-              <Text t={d.name} d={<span style={{ color: d.current ? '#7BDCA0' : undefined }}>{d.current ? 'Active now' : ago(d.lastUsed)}</span>} />
+              <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-card bg-white/6 text-white/80"><I d={DEV_ICON[d.kind]} size={20} /></span>
+              <Text t={d.name} d={<span className={d.current ? 'text-mint' : undefined}>{d.current ? 'Active now' : ago(d.lastUsed)}</span>} />
               {d.current
-                ? <span className={`${RD} font-bold text-[#7BDCA0]`}>This device</span>
+                ? <span className={`${RD} font-bold text-mint`}>This device</span>
                 : <button type="button" className={BTN} onClick={() => ask({ kind: 'device', dev: d })}>Log out</button>}
             </div>
           ))}
           {others.length > 0 && (
             <div className={`${ROW} justify-end`}>
-              <button type="button" className={`${BTN} border-[rgba(255,113,113,.45)] text-[#FF9A9A] hover:border-[rgba(255,113,113,.7)] hover:bg-[rgba(255,113,113,.08)]`} onClick={() => ask({ kind: 'others' })}>
+              <button type="button" className={`${BTN} border-coral/45 text-coral-soft hover:border-coral/70 hover:bg-coral/8`} onClick={() => ask({ kind: 'others' })}>
                 Log out all other devices
               </button>
             </div>
@@ -385,8 +385,8 @@ export default function SettingsPage() {
                  onPick={v => void patch({ visibility: v }, () => saveProfile(me.id, { visibility: v }))} />
           </div>
           {me.visibility === 'private' && (
-            <div role="note" className={`mx-4.5 mb-4 flex items-start gap-2.5 rounded-[10px] border border-[rgba(245,196,81,.22)] bg-[rgba(245,196,81,.07)] px-3.5 py-3 text-[13px] leading-normal text-white/80 ${IN_ANIM}`}>
-              <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F5C451" strokeWidth="2" strokeLinecap="round" className="mt-px shrink-0"><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5h.01" /></svg>
+            <div role="note" className={`mx-4.5 mb-4 flex items-start gap-2.5 rounded-card border border-gold/25 bg-gold/8 px-3.5 py-3 text-meta text-white/80 ${IN_ANIM}`}>
+              <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--color-gold)" strokeWidth="2" strokeLinecap="round" className="mt-px shrink-0"><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5h.01" /></svg>
               <span>Your friends won’t be able to see you anymore. Your diary, reviews and shelves disappear for everyone, and you won’t show up in their feeds.</span>
             </div>
           )}
@@ -401,7 +401,7 @@ export default function SettingsPage() {
           </div>
         </div>
         <div className={CARD}>
-          <button type="button" className={`${ROW} cursor-pointer transition-colors hover:bg-white/3.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white`} onClick={() => go('privacy', 'blocked')}>
+          <button type="button" className={`${ROW} cursor-pointer transition-colors hover:bg-white/3.5`} onClick={() => go('privacy', 'blocked')}>
             <Text t="Blocked & muted" d="People you’ve hidden, and how to undo it." />
             <Chevron />
           </button>
@@ -471,7 +471,7 @@ export default function SettingsPage() {
         <div className={CARD}>
           <div className={ROW}>
             <Text t="Delete your account" d="Deletes everything straight away: ratings, reviews, shelves, diary and friends. This can’t be undone." />
-            <button type="button" className={`${BTN} text-[#FF9A9A]`} onClick={() => ask({ kind: 'delete' })}>Delete account…</button>
+            <button type="button" className={`${BTN} text-coral-soft`} onClick={() => ask({ kind: 'delete' })}>Delete account…</button>
           </div>
         </div>
       </div>
@@ -491,8 +491,8 @@ export default function SettingsPage() {
         <div className={CARD}>
           {ABOUT.map(([k, icon, meta]) => (
             <button key={k} type="button" onClick={() => go('about', k)}
-                    className={`${ROW} cursor-pointer transition-colors hover:bg-white/3.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-white`}>
-              <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] bg-white/6 text-white/80"><I d={icon} /></span>
+                    className={`${ROW} cursor-pointer transition-colors hover:bg-white/3.5`}>
+              <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-card bg-white/6 text-white/80"><I d={icon} /></span>
               <span className={`${RT} flex-1`}>{DOCS[k].title}</span>
               <span className={RD}>{meta || DOCS[k].meta.replace('Last updated', 'Updated')}</span>
               <Chevron />
@@ -504,7 +504,7 @@ export default function SettingsPage() {
     </>
   );
 
-  const body = loadErr ? <p className="text-[15px] text-[#FF9A9A]">{loadErr}</p>
+  const body = loadErr ? <p className="text-body text-coral-soft">{loadErr}</p>
     : sec === 'account' ? account
     : !me ? <p className={RD}>Loading…</p>
     : sec === 'privacy' ? (sub === 'blocked' ? blocked : privacy)
@@ -517,11 +517,11 @@ export default function SettingsPage() {
       <HiddenRail label="Back to profile" onBack={() => (opener === 'profile' ? navigate(-1) : navigate('/profile'))} />
       <div className="grid h-full grid-cols-[240px_minmax(0,1fr)] overflow-y-auto bg-ground text-white scrollbar-thin">
         <nav aria-label="Settings sections" className="sticky top-0 flex h-full flex-col gap-0.5 self-start border-r border-white/7 py-10 pl-8.5 pr-4">
-          <span className="px-3 pb-4.5 text-[24px] font-extrabold">Settings</span>
+          <span className="px-3 pb-4.5 text-title font-extrabold">Settings</span>
           {SECS.map(([k, l, icon]) => (
             <button key={k} type="button" aria-current={sec === k ? 'page' : undefined} onClick={() => go(k)}
-                    className={`flex h-10.5 cursor-pointer items-center gap-3 rounded-[10px] px-3 text-left text-[14px] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-white ${
-                      sec === k ? 'bg-white/8 text-white shadow-[inset_3px_0_0_var(--color-coral)]' : 'text-white/65 hover:bg-white/4 hover:text-white'}`}>
+                    className={`flex h-10.5 cursor-pointer items-center gap-3 rounded-card px-3 text-left text-meta font-bold transition-colors ${
+                      sec === k ? 'bg-white/8 text-ink shadow-[inset_3px_0_0_var(--color-coral)]' : 'text-white/65 hover:bg-white/4 hover:text-ink'}`}>
               <I d={icon} /> {l}
             </button>
           ))}
@@ -568,25 +568,25 @@ function Confirm({ modal, email, newEmail, others, username, delName, setDelName
 
   return (
     <div className="fixed inset-0 z-60 flex items-center justify-center p-4">
-      <div aria-hidden className="absolute inset-0 animate-[stFade_.15s_ease-out_both] bg-[rgba(5,4,4,.7)] motion-reduce:animate-none" onClick={onClose} />
+      <div aria-hidden className="absolute inset-0 animate-[stFade_.15s_ease-out_both] bg-scrim/70 motion-reduce:animate-none" onClick={onClose} />
       <div ref={panel} role="alertdialog" aria-modal="true" aria-labelledby="st-mt"
-           className="relative flex w-full flex-col gap-3.5 rounded-2xl border border-white/12 bg-[#161214] p-6 text-white shadow-[0_30px_80px_rgba(0,0,0,.7)] animate-[stIn_.18s_ease-out_both] motion-reduce:animate-none"
+           className="relative flex w-full flex-col gap-3.5 rounded-panel border border-white/12 bg-raised p-6 text-ink shadow-lifted animate-[stIn_.18s_ease-out_both] motion-reduce:animate-none"
            style={{ maxWidth: c.l.length ? 460 : 420 }}>
-        <h3 id="st-mt" className="m-0 text-[20px] font-extrabold">{c.t}</h3>
+        <h3 id="st-mt" className="m-0 text-title font-extrabold">{c.t}</h3>
         {c.l.length > 0 && (
-          <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[14px] leading-[1.45] text-white/75">
+          <ul className="m-0 flex list-none flex-col gap-2 p-0 text-meta leading-[1.45] text-white/75">
             {c.l.map(t => <li key={t} className="flex gap-2.5"><span aria-hidden className="mt-2 h-1.25 w-1.25 shrink-0 rounded-[1px] bg-white/40" />{t}</li>)}
           </ul>
         )}
         {modal.kind === 'delete' && (
           <>
-            <label className={LBL}><span>Type <b className="text-white">{username}</b> to confirm</span>
+            <label className={LBL}><span>Type <b className="text-ink">{username}</b> to confirm</span>
               <input className={IN} type="text" autoComplete="off" spellCheck={false} value={delName} onChange={e => setDelName(e.target.value)} />
             </label>
             <label className={LBL}>Password<input className={IN} type="password" autoComplete="current-password" value={delPw} onChange={e => setDelPw(e.target.value)} /></label>
           </>
         )}
-        {error && <p role="alert" className="m-0 text-[13px] font-bold text-[#FF9A9A]">{error}</p>}
+        {error && <p role="alert" className="m-0 text-meta font-bold text-coral-soft">{error}</p>}
         <div className="mt-1 flex justify-end gap-2">
           <button type="button" className={BTN} onClick={onClose}>{c.no ?? 'Cancel'}</button>
           <button type="button" aria-disabled={blocked} className={`${MAIN} ${blocked ? OFF : ''}`} onClick={() => !blocked && onConfirm()}>

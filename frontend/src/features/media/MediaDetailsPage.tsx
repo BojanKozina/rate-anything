@@ -153,9 +153,10 @@ function Details({ type }: { type: MediaType }) {
   // for when nobody said.
   const page = from ?? CATS.indexOf(`${type}s` as (typeof CATS)[number]) + 1;
   const backTo = fromProfile ? 'profile' : page === 0 ? 'home' : CATS[page - 1];
-  const back = () => (fromProfile ? navigate(`/@${fromProfile}`) : navigate('/home', { state: { page } }));
+  const back = () => (fromProfile ? navigate(-1) : navigate('/home', { state: { page } }));
 
   const [userId, setUserId] = useState('');
+  const [muted, setMuted] = useState<ReadonlySet<string>>(new Set());
   const [game, setGame] = useState<GameDetail | null>(null);
   const [err, setErr] = useState('');
   const [saveErr, setSaveErr] = useState('');
@@ -237,6 +238,10 @@ function Details({ type }: { type: MediaType }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownReview]);
 
+  useEffect(() => {
+    mutedIds().then(setMuted).catch(() => {});
+  }, []);
+
   if (err === MISSING) return <NotFound />;
   if (err && !game) return <ServerError onRetry={async () => !!userId && !!(await load(userId))} />;
   // An empty box for the second the fetch takes reads as a page that has broken, not
@@ -271,15 +276,17 @@ function Details({ type }: { type: MediaType }) {
   const untouched = !game.mine?.status || game.mine.status === STATUS.notStarted;
   const tooLong = !!over(draft.title, TITLE_MAX) || !!over(draft.body, BODY_MAX);
 
-  const recent = [...game.reviews].sort(mineFirst(userId)).slice(0, 4);
+  // exclude muted reviewers from the summary average, histogram, and recent cards
+  const shownReviews = game.reviews.filter(r => r.user_id === userId || !muted.has(r.user_id));
+  const recent = [...shownReviews].sort(mineFirst(userId)).slice(0, 4);
   // a trailer whose URL carries no YouTube id would render an empty black player
   const playable = game.trailers.filter(t => ytId(t.path));
 
   const counts = [5, 4, 3, 2, 1].map(
-    n => game.reviews.filter(r => Math.round(r.rating) === n).length
+    n => shownReviews.filter(r => Math.round(r.rating) === n).length
   );
-  const avg = game.reviews.length
-    ? game.reviews.reduce((sum, r) => sum + r.rating, 0) / game.reviews.length
+  const avg = shownReviews.length
+    ? shownReviews.reduce((sum, r) => sum + r.rating, 0) / shownReviews.length
     : 0;
 
   const openCompose = () => {
@@ -715,14 +722,14 @@ function Details({ type }: { type: MediaType }) {
           <div className="flex items-baseline justify-between gap-3">
             <h2 className={HEAD}>Recent reviews</h2>
             <span className="text-body text-ink-muted">
-              {game.reviews.length} {game.reviews.length === 1 ? 'review' : 'reviews'}
+              {shownReviews.length} {shownReviews.length === 1 ? 'review' : 'reviews'}
             </span>
           </div>
 
-          {game.reviews.length > 0 && (
+          {shownReviews.length > 0 && (
             <div className="flex flex-col gap-1.5">
               {[5, 4, 3, 2, 1].map((n, i) => {
-                const pct = Math.round((counts[i] / game.reviews.length) * 100);
+                const pct = Math.round((counts[i] / shownReviews.length) * 100);
                 return (
                   <div
                     key={n}
@@ -739,7 +746,7 @@ function Details({ type }: { type: MediaType }) {
             </div>
           )}
 
-          {game.reviews.length === 0 && !composing && (
+          {shownReviews.length === 0 && !composing && (
             <div className="flex flex-col items-center gap-2 rounded-control border-[1.5px] border-dashed border-white/16 bg-panel/50 px-5 py-8 text-center">
               <span className="text-body font-bold">No reviews yet</span>
               <span className="text-pretty text-body text-ink-muted">

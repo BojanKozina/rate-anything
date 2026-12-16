@@ -408,41 +408,42 @@ export function TasteTwin({ ctx, media, onMedia }: WidgetProps) {
     }
 
     return (
-      <div className="flex min-h-0 flex-1 flex-col gap-2.5">
-        <div className="flex items-center gap-3">
-          <span
-            role="img"
-            aria-label={`${twin.match}% match`}
-            className="flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full"
-            style={{ background: `conic-gradient(#FF7171 ${twin.match}%, rgba(255,255,255,.1) 0)` }}
-          >
+      <div className="twin-card flex min-h-0 flex-1 flex-col items-center gap-2 text-center">
+        <div className="my-auto flex w-full flex-col items-center gap-2 pt-2">
+          <div className="twin-orbit">
+            <span className="twin-halo" aria-hidden="true" />
             <span
-              className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border-[3px] border-[#161214] bg-coral text-body font-extrabold"
-              aria-hidden="true"
+              role="img"
+              aria-label={`${twin.match}% match`}
+              className="twin-ring flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full"
+              style={{ background: `conic-gradient(#FF7171 ${twin.match}%, rgba(255,255,255,.1) 0)` }}
             >
-              {twin.avatar ? (
-                <img src={twin.avatar} alt="" className="h-full w-full object-cover" />
-              ) : (
-                twin.username.slice(0, 1).toUpperCase()
-              )}
+              <span
+                className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border-[3px] border-[#161214] bg-coral text-body font-extrabold"
+                aria-hidden="true"
+              >
+                {twin.avatar ? (
+                  <img src={twin.avatar} alt="" className="h-full w-full object-cover" />
+                ) : (
+                  twin.username.slice(0, 1).toUpperCase()
+                )}
+              </span>
             </span>
-          </span>
-
-          <span className="flex min-w-0 flex-col">
+          </div>
+          <div className="flex flex-col items-center">
             <span className="flex items-baseline gap-2">
-              <span className="min-w-0 truncate text-body font-extrabold">{twin.username}</span>
-              <span className="shrink-0 text-title font-extrabold" style={{ color: '#FF9A9A' }}>
+              <span className="truncate text-body font-extrabold">{twin.username}</span>
+              <span className="text-title font-extrabold tabular-nums" style={{ color: '#FF9A9A' }}>
                 {twin.match}%
               </span>
             </span>
             <span className="truncate text-meta text-white/65">
               You agree on {twin.agree} of {twin.shared} {shared}
             </span>
-          </span>
+          </div>
         </div>
-
         {twin.pick && (
-          <div className="mt-auto flex items-center gap-2.5 rounded-card bg-white/4 p-2">
+          <div className="flex w-full shrink-0 items-center gap-2.5 rounded-card bg-white/4 p-2 text-left">
             <button
               type="button"
               onClick={() => open(twin.pick!.type, twin.pick!.mediaId)}

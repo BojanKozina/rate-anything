@@ -314,11 +314,19 @@ function HomeContent({
           {!editing && <Banner />}
           {!editing && (
             <header className="text-center">
-              <h1 className="text-display font-bold">
+              <h1 className="text-hero font-extrabold tracking-tight">
                 {greeting()}{username && `, ${username}`}
               </h1>
-              <p className="mt-2 text-lead text-white/70">
-                {!known ? ' ' : empty ? 'Let’s build your shelves.' : unlocked ? 'What are we rating today?' : 'Nice start. Keep going.'}
+              <p className="mt-3 text-lead text-white/75">
+                {!known
+                  ? '\u00A0'
+                  : empty
+                    ? 'Let’s build your shelves.'
+                    : items.some(i => i.status === 'in_progress')
+                      ? `${items.filter(i => i.status === 'in_progress').length} in progress right now. What are we rating today?`
+                      : unlocked
+                        ? `${items.length} titles logged so far. What’s next?`
+                        : 'Nice start. Keep going.'}
               </p>
             </header>
           )}

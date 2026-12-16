@@ -51,7 +51,9 @@ export default function AppLoader({
   // Depending on the callbacks restarts the animation on every parent re-render —
   // which is what made the boot flash.
   const live = useRef({ ready, onDone, onReveal });
-  live.current = { ready, onDone, onReveal };
+  useEffect(() => {
+    live.current = { ready, onDone, onReveal };
+  }, [ready, onDone, onReveal]);
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {

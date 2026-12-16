@@ -24,6 +24,16 @@ CPMAddPackage(
     GIT_REPOSITORY "https://github.com/saucer/saucer"
 )
 
+if(WIN32)
+    include(FetchContent)
+    FetchContent_Declare(
+        velopack
+        URL https://github.com/velopack/velopack/releases/download/1.2.161/velopack_libc_1.2.161.zip
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+    )
+    FetchContent_MakeAvailable(velopack)
+endif()
+
 # ------------------------------------------------------------
 # Executable
 # ------------------------------------------------------------
@@ -43,6 +53,16 @@ target_compile_features(RateAnything PRIVATE cxx_std_23)
 set_target_properties(RateAnything PROPERTIES CXX_STANDARD 23 CXX_STANDARD_REQUIRED ON)
 
 target_link_libraries(RateAnything PRIVATE saucer::saucer)
+
+if(WIN32)
+    target_include_directories(RateAnything PRIVATE "${velopack_SOURCE_DIR}/include")
+    target_link_libraries(RateAnything PRIVATE "${velopack_SOURCE_DIR}/lib/velopack_libc_win_x64_msvc.dll.lib")
+    add_custom_command(TARGET RateAnything POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            "${velopack_SOURCE_DIR}/lib/velopack_libc_win_x64_msvc.dll"
+            "$<TARGET_FILE_DIR:RateAnything>/velopack_libc_win_x64_msvc.dll"
+    )
+endif()
 
 # ------------------------------------------------------------
 # Frontend

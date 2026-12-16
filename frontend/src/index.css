@@ -320,3 +320,23 @@ body {
 @keyframes bnDown { from { opacity: 0; transform: translateY(-10px); } to { opacity: 1; transform: none; } }
 @keyframes bnUp { to { opacity: 0; transform: translateY(-10px); } }
 @keyframes dvSlide { from { transform: translateX(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* Taste twin widget */
+@keyframes twinOrbit { to { transform: rotate(360deg); } }
+@keyframes twinRise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+.twin-card { animation: twinRise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.twin-orbit { position: relative; display: flex; align-items: center; justify-content: center; }
+.twin-halo {
+  position: absolute;
+  inset: -6px;
+  border-radius: 9999px;
+  border: 1.5px dashed rgba(255, 113, 113, 0.45);
+  animation: twinOrbit 14s linear infinite;
+  pointer-events: none;
+}
+.twin-ring { transition: transform 0.25s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.twin-card:hover .twin-ring { transform: scale(1.06); }
+@media (prefers-reduced-motion: reduce) {
+  .twin-card, .twin-halo { animation: none; }
+  .twin-ring { transition: none; }
+}

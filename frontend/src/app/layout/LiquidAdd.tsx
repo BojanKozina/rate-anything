@@ -304,7 +304,7 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
 
       {inSearch && (
         <div
-          className="lq-up fixed z-46 flex max-h-95 flex-col overflow-hidden rounded-xl border border-white/12 bg-[#161214] shadow-[0_24px_60px_rgba(0,0,0,.6)]"
+          className="lq-up fixed z-46 flex max-h-95 flex-col overflow-hidden rounded-panel border border-white/12 bg-raised shadow-lifted"
           style={{ left: at.x - bar / 2, bottom: window.innerHeight - at.y + 39 + LIFT, width: bar }}
         >
           {err && <p className="px-4.5 pt-3 text-meta text-coral-soft">{err}</p>}
@@ -432,12 +432,12 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
             tabIndex={isOpen ? 0 : -1}
             aria-hidden={!isOpen}
             aria-label={`Add a ${k}`}
-            className="lq-blob absolute -left-7 -top-7 flex h-14 w-14 cursor-pointer items-center justify-center rounded-full text-[#1A0B0B]"
+            className="lq-blob absolute -left-7 -top-7 flex h-14 w-14 cursor-pointer items-center justify-center rounded-full text-ink-inverse"
             style={{ ...blob(k, i), opacity: isOpen ? 1 : 0, pointerEvents: isOpen ? 'auto' : 'none' }}
           >
             <Glyph d={ICON[k]} />
             <span
-              className="pointer-events-none absolute left-1/2 -top-5.5 -translate-x-1/2 whitespace-nowrap text-[12px] font-extrabold tracking-[.02em] text-white [text-shadow:0_1px_6px_rgba(0,0,0,.9)]"
+              className="pointer-events-none absolute left-1/2 -top-5.5 -translate-x-1/2 whitespace-nowrap text-micro font-extrabold text-ink"
               style={{ opacity: isOpen ? 1 : 0, transition: `opacity .2s ${isOpen ? 0.3 + i * 0.05 : 0}s` }}
             >
               {NAME[k]}
@@ -451,7 +451,7 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
             onClick={() => close(phase)}
             aria-label={isOpen ? 'Close' : 'Add something'}
             aria-expanded={isOpen}
-            className="absolute flex cursor-pointer items-center justify-center rounded-xl text-[#1A0B0B]"
+            className="absolute flex cursor-pointer items-center justify-center rounded-card text-ink-inverse"
             style={{ left: -at.w / 2, top: -at.h / 2, width: at.w, height: at.h, opacity: base ? 1 : 0, pointerEvents: base ? 'auto' : 'none' }}
           >
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"
@@ -491,7 +491,7 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
               type="button"
               onClick={() => close('search')}
               aria-label="Close"
-              className="flex h-7.5 w-7.5 shrink-0 cursor-pointer items-center justify-center rounded-lg text-[#1A0B0B]"
+              className="flex h-7.5 w-7.5 shrink-0 cursor-pointer items-center justify-center rounded-control text-ink-inverse"
               style={{ background: CORAL }}
             >
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.8" strokeLinecap="round" aria-hidden="true">

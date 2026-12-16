@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { useScrollMemory } from '@/components/scrollMemory';
 import OfflineBanner from '@/components/errors/OfflineBanner';
-import { Maintenance, Suspended, TooMany } from '@/components/errors/pages';
+import { Maintenance, Suspended, TooMany, UpdateRequired } from '@/components/errors/pages';
 import { useSession } from '@/features/auth/useSession';
 import { CONTACT } from '@/features/settings/docs';
 import { refreshStatus, useAppStatus } from '@/lib/appStatus';
 import { clearLimited, useNet } from '@/lib/netStatus';
 import { reachable, supabase } from '@/lib/supabaseClient';
+import { APP_VERSION, isOlder, RELEASE_URL } from '@/lib/version';
+import { recordRoute } from '@/lib/lastRoute';
 import TitleBar from './TitleBar';
 
 const OPEN = new Set(['terms', 'privacy', 'credits', 'guidelines', 'suspended']);
@@ -16,6 +18,9 @@ export default function AppLayout() {
   // Every page that scrolls here keeps its place. The home does not scroll in this
   // box — it fills it and scrolls inside itself — so it remembers its own.
   const path = useLocation().pathname;
+  useEffect(() => {
+    recordRoute(path);
+  }, [path]);
   const scroller = useScrollMemory<HTMLDivElement>(path);
   const net = useNet();
   const navigate = useNavigate();
@@ -30,12 +35,16 @@ export default function AppLayout() {
   // bumped by 429's Try again: remounting the page re-runs its requests
   const [round, setRound] = useState(0);
 
+  const outdated = Boolean(status?.min_version && isOlder(APP_VERSION, status.min_version));
+
   const page = net.down ? (
     <Maintenance until={net.down.until} onCheck={reachable} />
   ) : path === '/suspended' ? (
     <Suspended info={null} contact={CONTACT} onLogout={() => navigate('/', { replace: true })} />
   ) : status?.suspended && signedIn ? (
     <Suspended info={status.suspended} contact={CONTACT} onLogout={() => void logOut()} />
+  ) : outdated && !status?.dev && signedIn && !open ? (
+    <UpdateRequired current={APP_VERSION} minVersion={status!.min_version} releaseUrl={RELEASE_URL} />
   ) : status?.maintenance && !status.dev && signedIn && !open ? (
     <Maintenance until={null} message={status.message} onCheck={async () => !(await refreshStatus())?.maintenance} />
   ) : net.limited != null ? (

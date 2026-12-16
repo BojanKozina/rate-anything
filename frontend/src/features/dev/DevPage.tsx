@@ -7,6 +7,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { NotFound } from '@/components/errors/pages';
+import { HiddenRail } from '@/components/HiddenRail';
+import { getPreviousRoute, routeLabel } from '@/lib/lastRoute';
 import { Toast } from '@/features/notifications/parts';
 import { refreshStatus, useAppStatus } from '@/lib/appStatus';
 import type { BannerTone } from '@/lib/appStatus';
@@ -19,27 +21,27 @@ import {
 import type { Ping, ReasonKey, Review, Settings, Stats, UserDetail, UserRow } from './api';
 
 const REFRESH_MS = 30_000;
-const KC = { game: '#5B9BFF', movie: '#FF8A3D', book: '#B57BFF' } as const;
+const KC = { game: 'var(--color-games)', movie: 'var(--color-movies)', book: 'var(--color-books)' } as const;
 const KIND = { game: 'Game', movie: 'Movie', book: 'Book' } as const;
-const MINT = '#7BDCA0', GOLD = '#F5C451', RED = '#FF9A9A';
+const MINT = 'var(--color-mint)', GOLD = 'var(--color-gold)', RED = 'var(--color-coral-soft)';
 const TONES: [BannerTone, string, string, string][] = [
-  ['info', 'Info', 'rgba(91,155,255,.13)', '#9CC2FF'],
-  ['warning', 'Warning', 'rgba(245,196,81,.13)', GOLD],
-  ['release', 'Release', 'rgba(123,220,160,.12)', MINT]
+  ['info', 'Info', 'color-mix(in oklab, var(--color-games) 13%, transparent)', 'var(--color-games-tint)'],
+  ['warning', 'Warning', 'color-mix(in oklab, var(--color-gold) 13%, transparent)', GOLD],
+  ['release', 'Release', 'color-mix(in oklab, var(--color-mint) 12%, transparent)', MINT]
 ];
 
-const H2 = 'm-0 text-[20px] font-extrabold tracking-[-0.01em]';
-const SUB = 'text-[14px] text-white/55';
-const LBL = 'text-[13px] font-bold text-white/60';
+const H2 = 'm-0 text-title font-extrabold';
+const SUB = 'text-meta text-ink-muted';
+const LBL = 'text-meta font-bold text-ink-muted';
 const SEC = 'flex flex-col gap-5 border-t border-white/7 py-8.5';
 const LI = 'flex items-center gap-3.5 border-t border-white/6 py-3.5';
-const BTN = 'inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white aria-disabled:cursor-default aria-disabled:opacity-45';
-const MD = 'h-10 rounded-[9px] px-4 text-[14px]';
-const SM = 'h-8 rounded-[7px] px-3 text-[13px]';
-const MAIN = `${BTN} bg-coral text-[#1A0B0B] hover:bg-[#FF8585]`;
-const GHOST = `${BTN} border border-white/18 text-white hover:border-white/32 hover:bg-white/6`;
-const FIELD = 'w-full rounded-[9px] border border-white/16 bg-[#141012] px-3.25 text-[15px] font-medium text-white outline-none focus:border-white/45';
-const OPEN = 'flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 rounded-lg text-left focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white [&:hover_.nm]:underline [&:hover_.nm]:decoration-white/40 [&:hover_.nm]:underline-offset-4';
+const BTN = 'inline-flex cursor-pointer items-center justify-center gap-2 whitespace-nowrap font-bold aria-disabled:cursor-default aria-disabled:opacity-45';
+const MD = 'h-10 rounded-control px-4 text-meta';
+const SM = 'h-8 rounded-control px-3 text-meta';
+const MAIN = `${BTN} bg-coral text-ink-inverse hover:bg-coral-hover`;
+const GHOST = `${BTN} border border-white/18 text-ink hover:border-white/32 hover:bg-white/6`;
+const FIELD = 'w-full rounded-control border border-white/16 bg-sunk px-3.25 text-body font-medium text-ink outline-none focus:border-coral focus:shadow-ring';
+const OPEN = 'flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 rounded-card text-left [&:hover_.nm]:underline [&:hover_.nm]:decoration-white/40 [&:hover_.nm]:underline-offset-4';
 
 export default function DevPage() {
   const status = useAppStatus();
@@ -163,18 +165,21 @@ function Console() {
     });
   };
 
+  const prev = getPreviousRoute();
+  const hasPrev = Boolean(prev && prev !== '/dev');
+
   return (
     <div className="min-h-full bg-ground text-white">
+      <HiddenRail
+        label={hasPrev ? `Back to ${routeLabel(prev)}` : 'Back to home'}
+        onBack={() => (hasPrev ? navigate(-1) : navigate('/home'))}
+      />
       <div className="mx-auto flex max-w-295 flex-col px-11 pb-30 pt-10">
         <header className="flex items-end justify-between gap-4 pb-7">
           <div className="flex flex-col gap-2">
-            <h1 className="m-0 text-[32px] font-extrabold tracking-[-0.02em]">Dev Console</h1>
+            <h1 className="m-0 text-section font-extrabold">Dev Console</h1>
             <span className={SUB}>Signed in as @{me || '…'} · /dev</span>
           </div>
-          <button type="button" onClick={() => navigate('/home')}
-                  className="cursor-pointer text-[14px] font-bold underline decoration-white/35 underline-offset-4 hover:decoration-coral focus-visible:outline-2 focus-visible:outline-white">
-            ← Back to app
-          </button>
         </header>
 
         <Apis>{apis => <StatsRow stats={stats} apis={apis} />}</Apis>
@@ -185,7 +190,7 @@ function Console() {
           <h2 className={H2} id="dv-md">Users and reviews</h2>
           <div className="grid grid-cols-2 items-start gap-14">
             <div className="flex min-w-0 flex-col gap-3">
-              <span className="text-[16px] font-extrabold">Find a user</span>
+              <span className="text-body font-extrabold">Find a user</span>
               <input className={`${FIELD} h-10.5`} placeholder="Search by @username or email…" aria-label="Search by username or email"
                      value={q} onChange={e => setQ(e.target.value)} />
               <div className="flex flex-col">
@@ -194,13 +199,13 @@ function Console() {
                     <button type="button" className={OPEN} onClick={() => setDrawer({ kind: 'user', id: u.id })} aria-label={`Open @${u.username}`}>
                       <Av name={u.username} avatar={u.avatar} color={u.color} />
                       <span className="flex min-w-0 flex-1 flex-col gap-0.75">
-                        <span className="nm flex items-center gap-2 text-[15px] font-extrabold">
+                        <span className="nm flex items-center gap-2 text-body font-extrabold">
                           @{u.username}
                           {u.suspended && <Tag red>Suspended</Tag>}
                           {u.dev && <Tag>Dev</Tag>}
                         </span>
-                        <span className="truncate text-[13px] text-white/55">Joined {month(u.joined)} · {u.shelf_items} shelf {u.shelf_items === 1 ? 'item' : 'items'}</span>
-                        <span className="truncate text-[12px] text-white/40">{u.email}</span>
+                        <span className="truncate text-meta text-ink-muted">Joined {month(u.joined)} · {u.shelf_items} shelf {u.shelf_items === 1 ? 'item' : 'items'}</span>
+                        <span className="truncate text-micro text-ink-faint">{u.email}</span>
                       </span>
                     </button>
                     <button type="button" className={`${GHOST} ${SM}`} onClick={() => void reset(u)}>Reset profile</button>
@@ -217,7 +222,7 @@ function Console() {
 
             <div className="flex min-w-0 flex-col gap-3">
               <div className="flex h-5.5 items-center justify-between gap-4">
-                <span className="text-[16px] font-extrabold">Recent public reviews</span>
+                <span className="text-body font-extrabold">Recent public reviews</span>
                 <span className={SUB}>{reviews ? `${reviews.length} newest` : ''}</span>
               </div>
               <div className="mt-13.5 flex flex-col">
@@ -226,17 +231,17 @@ function Console() {
                     <button type="button" className={`${OPEN} items-start`} onClick={() => setDrawer({ kind: 'review', review: r })}
                             aria-label={`Open review of ${r.title} by @${r.username}`}>
                       <span className="flex min-w-0 flex-1 flex-col gap-1.25">
-                        <span className="flex flex-wrap items-center gap-2 text-[14px]">
+                        <span className="flex flex-wrap items-center gap-2 text-meta">
                           <span className="font-extrabold">@{r.username}</span>
                           {r.reposted && <Tag>Reposted</Tag>}
-                          <span className="text-white/45">on</span>
+                          <span className="text-ink-faint">on</span>
                           <span className="nm font-bold">{r.title}</span>
                           <K type={r.type} />
-                          <span className="text-[13px] text-white/55">{KIND[r.type]}</span>
-                          <span className="text-[13px] tracking-[1px]" style={{ color: GOLD }}>{stars(r.rating)}</span>
+                          <span className="text-meta text-ink-muted">{KIND[r.type]}</span>
+                          <span className="text-meta text-gold">{stars(r.rating)}</span>
                         </span>
-                        <span className="truncate text-[14px] leading-normal text-white/75">{snippet(r)}</span>
-                        <span className="text-[12px] text-white/40">{ago(r.at)}</span>
+                        <span className="truncate text-meta text-white/75">{snippet(r)}</span>
+                        <span className="text-micro text-ink-faint">{ago(r.at)}</span>
                       </span>
                     </button>
                     <button type="button" className={`${GHOST} ${SM}`} style={{ color: RED }} onClick={() => void remove(r)}>Suspend</button>
@@ -282,7 +287,7 @@ function StatsRow({ stats, apis }: { stats: Stats | null; apis: { state: ApiStat
     { l: 'Public reviews', v: n(stats?.reviews), s: stats ? `${stats.reviews_week} this week` : ' ' },
     {
       l: 'Search APIs',
-      v: <><span className="h-2 w-2 shrink-0 rounded-full" style={{ background: health[1] }} /><span className="text-[22px]">{health[0]}</span></>,
+      v: <><span className="h-2 w-2 shrink-0 rounded-full" style={{ background: health[1] }} /><span className="text-title">{health[0]}</span></>,
       s: apis.at ? `Checked ${time(apis.at)}` : 'Not checked yet'
     }
   ];
@@ -291,8 +296,8 @@ function StatsRow({ stats, apis }: { stats: Stats | null; apis: { state: ApiStat
       {cols.map((c, i) => (
         <div key={c.l} className={`flex flex-col gap-1.5 px-6 py-1 ${i ? 'border-l border-white/7' : ''}`}>
           <dt className={LBL}>{c.l}</dt>
-          <dd className="m-0 flex h-10 items-center gap-2.5 text-[32px] font-extrabold tracking-[-0.02em] tabular-nums">{c.v}</dd>
-          <span className="text-[13px] font-bold" style={{ color: c.sc ?? 'rgba(255,255,255,.55)' }}>{c.s}</span>
+          <dd className="m-0 flex h-10 items-center gap-2.5 text-section font-extrabold tabular-nums">{c.v}</dd>
+          <span className="text-meta font-bold" style={{ color: c.sc ?? 'var(--color-ink-muted)' }}>{c.s}</span>
         </div>
       ))}
     </dl>
@@ -356,14 +361,14 @@ function Apis({ section, children }: { section?: boolean; children?: (a: ReturnT
           const c = s === 'busy' || !s ? 'rgba(255,255,255,.55)' : !s.ok ? RED : s.ms < 400 ? MINT : GOLD;
           return (
             <div key={p.fn} className={`${LI} py-4`}>
-              <span className="w-35 text-[16px] font-extrabold">{p.name}</span>
-              <span className="flex w-30 items-center gap-2 text-[14px] text-white/65"><K type={p.type} />{KIND[p.type]}s</span>
-              <span className="flex flex-1 items-center gap-2.5 text-[14px] font-bold" style={{ color: c }}>
+              <span className="w-35 text-body font-extrabold">{p.name}</span>
+              <span className="flex w-30 items-center gap-2 text-meta text-white/65"><K type={p.type} />{KIND[p.type]}s</span>
+              <span className="flex flex-1 items-center gap-2.5 text-meta font-bold" style={{ color: c }}>
                 {s === 'busy'
                   ? <><span aria-hidden className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-current border-r-transparent" />Pinging…</>
                   : <><span className="h-2 w-2 shrink-0 rounded-full" style={{ background: c }} />{s ? s.text : 'Not pinged yet'}</>}
               </span>
-              <span className="text-[13px] text-white/45">{p.host}</span>
+              <span className="text-meta text-ink-faint">{p.host}</span>
             </div>
           );
         })}
@@ -412,7 +417,7 @@ function Ops({ say }: { say: Say }) {
           <span className={SUB}>Every app picks these up within about 15 seconds.</span>
         </div>
         <div className="flex items-center gap-3.5">
-          {dirty && <span className="text-[13px] font-bold" style={{ color: GOLD }}>Unsaved changes</span>}
+          {dirty && <span className="text-meta font-bold text-gold">Unsaved changes</span>}
           <button type="button" className={`${MAIN} ${MD}`} aria-disabled={cant} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
@@ -420,13 +425,13 @@ function Ops({ say }: { say: Say }) {
         <div className="flex min-w-0 flex-col gap-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex flex-col gap-0.75">
-              <span className="text-[16px] font-extrabold">Maintenance mode</span>
+              <span className="text-body font-extrabold">Maintenance mode</span>
               <span className={SUB}>Locks the app for everyone except dev accounts.</span>
             </div>
             <Switch on={draft.maintenance} label="Maintenance mode" onChange={v => set({ maintenance: v })} />
           </div>
           {draft.maintenance && !saved.maintenance && (
-            <span className="text-[13px] font-bold" style={{ color: RED }}>On after you save. People using the app will see the maintenance screen.</span>
+            <span className="text-meta font-bold text-coral-soft">On after you save. People using the app will see the maintenance screen.</span>
           )}
           <label className="flex flex-col gap-2">
             <span className={LBL}>Message</span>
@@ -435,10 +440,10 @@ function Ops({ say }: { say: Say }) {
           </label>
           <label className="flex max-w-55 flex-col gap-2">
             <span className={LBL}>Minimum desktop version</span>
-            <input className={`${FIELD} h-10.5 font-mono text-[14px]`} value={draft.min_version} aria-invalid={!verOk} aria-describedby="dv-verh"
+            <input className={`${FIELD} h-10.5 font-mono text-meta`} value={draft.min_version} aria-invalid={!verOk} aria-describedby="dv-verh"
                    onChange={e => set({ min_version: e.target.value })} />
           </label>
-          <span id="dv-verh" className="-mt-2 text-[13px]" style={{ color: verOk ? 'rgba(255,255,255,.5)' : RED }}>
+          <span id="dv-verh" className={`-mt-2 text-meta ${verOk ? 'text-ink-muted' : 'text-coral-soft'}`}>
             {verOk ? 'Older desktop builds are asked to update before they can sign in.' : 'Use three numbers, like 0.4.2.'}
           </span>
         </div>
@@ -446,18 +451,18 @@ function Ops({ say }: { say: Say }) {
         <div className="flex min-w-0 flex-col gap-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex flex-col gap-0.75">
-              <span className="text-[16px] font-extrabold">Global banner</span>
+              <span className="text-body font-extrabold">Global banner</span>
               <span className={SUB}>Shows above Home for everyone until they close it.</span>
             </div>
             <Switch on={draft.banner_on} label="Global banner" onChange={v => set({ banner_on: v })} />
           </div>
           <div className="flex flex-col gap-2">
             <span className={LBL}>Tone</span>
-            <div role="radiogroup" aria-label="Banner tone" className="flex gap-0.5 self-start rounded-lg bg-white/5 p-0.75">
+            <div role="radiogroup" aria-label="Banner tone" className="flex gap-0.5 self-start rounded-control bg-white/5 p-0.75">
               {TONES.map(([k, l, bg, fg]) => (
                 <button key={k} type="button" role="radio" aria-checked={draft.banner_tone === k} onClick={() => set({ banner_tone: k })}
-                        className="h-7.5 cursor-pointer rounded-md px-3.25 text-[13px] font-bold focus-visible:outline-2 focus-visible:outline-white"
-                        style={draft.banner_tone === k ? { background: bg, color: fg } : { color: 'rgba(255,255,255,.6)' }}>
+                        className="h-7.5 cursor-pointer rounded-control px-3.25 text-meta font-bold"
+                        style={draft.banner_tone === k ? { background: bg, color: fg } : { color: 'var(--color-ink-muted)' }}>
                   {l}
                 </button>
               ))}
@@ -469,7 +474,7 @@ function Ops({ say }: { say: Say }) {
           </label>
           <div className="flex flex-col gap-2 transition-opacity" style={{ opacity: draft.banner_on ? 1 : 0.45 }}>
             <span className={LBL}>Preview</span>
-            <div className="flex items-center gap-2.5 rounded-[9px] px-3.5 py-2.5 text-[14px] font-semibold" style={{ background: tone[2], color: tone[3] }}>
+            <div className="flex items-center gap-2.5 rounded-control px-3.5 py-2.5 text-meta font-semibold" style={{ background: tone[2], color: tone[3] }}>
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: tone[3] }} />
               <span className="flex-1 text-white">{draft.banner_text.trim() || 'Write the announcement above.'}</span>
               <span aria-hidden className="opacity-60">✕</span>
@@ -494,13 +499,13 @@ function Panel({ label, title, onClose, children, foot }: { label: string; title
   }, [onClose]);
   return (
     <>
-      <div className="fixed inset-0 z-60 bg-black/55 motion-safe:animate-[stFade_.18s_ease-out_both]" onClick={onClose} />
+      <div className="fixed inset-0 z-60 bg-scrim/60 motion-safe:animate-[stFade_.18s_ease-out_both]" onClick={onClose} />
       <aside ref={box} role="dialog" aria-modal="true" aria-label={title}
-             className="fixed inset-y-0 right-0 z-61 flex w-130 max-w-full flex-col border-l border-white/10 bg-[#0F0C0D] motion-safe:animate-[dvSlide_.26s_cubic-bezier(.2,.8,.2,1)_both]">
+             className="fixed inset-y-0 right-0 z-61 flex w-130 max-w-full flex-col border-l border-white/10 bg-panel motion-safe:animate-[dvSlide_.26s_cubic-bezier(.2,.8,.2,1)_both]">
         <div className="flex items-center justify-between gap-3 border-b border-white/7 px-6.5 py-4.5">
-          <span className="text-[13px] font-extrabold tracking-[.08em] text-white/50">{label}</span>
+          <span className="text-meta font-extrabold text-ink-muted">{label}</span>
           <button type="button" data-close onClick={onClose} aria-label="Close"
-                  className="h-9 w-9 cursor-pointer rounded-lg text-[16px] text-white/70 hover:bg-white/7 hover:text-white focus-visible:outline-2 focus-visible:outline-white">✕</button>
+                  className="h-9 w-9 cursor-pointer rounded-control text-body text-white/70 hover:bg-white/7 hover:text-ink">✕</button>
         </div>
         <div className="flex-1 overflow-y-auto px-6.5 pb-6 pt-1.5 scrollbar-thin [&>*+*]:border-t [&>*+*]:border-white/7">{children}</div>
         <div className="flex gap-2.5 border-t border-white/7 px-6.5 py-4">{foot}</div>
@@ -515,7 +520,7 @@ const DSec = ({ children, row }: { children: ReactNode; row?: boolean }) => (
 
 function Meta({ rows }: { rows: [string, ReactNode, string?][] }) {
   return (
-    <dl className="m-0 grid grid-cols-[150px_1fr] gap-x-4 gap-y-2.5 text-[14px]">
+    <dl className="m-0 grid grid-cols-[150px_1fr] gap-x-4 gap-y-2.5 text-meta">
       {rows.map(([l, v, c]) => (
         <div key={l} className="contents">
           <dt className="text-white/50">{l}</dt>
@@ -686,14 +691,14 @@ function SureDialog({ sure, onCancel, onConfirm }: { sure: Sure; onCancel: () =>
   }, [onCancel]);
   return (
     <>
-      <div className="fixed inset-0 z-70 bg-black/55 motion-safe:animate-[stFade_.18s_ease-out_both]" onClick={onCancel} />
+      <div className="fixed inset-0 z-70 bg-scrim/60 motion-safe:animate-[stFade_.18s_ease-out_both]" onClick={onCancel} />
       <div ref={box} role="alertdialog" aria-modal="true" aria-labelledby="dv-sure-t" aria-describedby="dv-sure-b"
-           className="fixed left-1/2 top-12 z-71 flex w-110 max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col gap-4 rounded-2xl border border-white/12 bg-[#141012] px-7 py-6.5 shadow-[0_30px_80px_rgba(0,0,0,.6)] motion-safe:animate-[stIn_.2s_ease-out_both]">
-        <h2 id="dv-sure-t" className="m-0 text-[22px] font-extrabold">{sure.title}</h2>
-        <p id="dv-sure-b" className="m-0 text-[14px] leading-[1.55] text-white/65">{sure.body}</p>
+           className="fixed left-1/2 top-12 z-71 flex w-110 max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col gap-4 rounded-panel border border-white/12 bg-raised px-7 py-6.5 shadow-lifted motion-safe:animate-[stIn_.2s_ease-out_both]">
+        <h2 id="dv-sure-t" className="m-0 text-title font-extrabold">{sure.title}</h2>
+        <p id="dv-sure-b" className="m-0 text-meta leading-[1.55] text-white/65">{sure.body}</p>
         <div className="flex justify-end gap-2.5">
           <button type="button" data-cancel className={`${GHOST} ${MD}`} onClick={onCancel}>Cancel</button>
-          <button type="button" className={`${BTN} ${MD} bg-[#FF9A9A] text-[#1A0B0B] hover:bg-[#FFB0B0]`} onClick={onConfirm}>{sure.go}</button>
+          <button type="button" className={`${BTN} ${MD} bg-coral-soft text-ink-inverse hover:bg-coral-hover`} onClick={onConfirm}>{sure.go}</button>
         </div>
       </div>
     </>
@@ -724,12 +729,12 @@ function ReasonDialog({ act, onCancel, onConfirm }: { act: Act; onCancel: () => 
 
   return (
     <>
-      <div className="fixed inset-0 z-70 bg-black/55 motion-safe:animate-[stFade_.18s_ease-out_both]" onClick={onCancel} />
+      <div className="fixed inset-0 z-70 bg-scrim/60 motion-safe:animate-[stFade_.18s_ease-out_both]" onClick={onCancel} />
       <div ref={box} role="dialog" aria-modal="true" aria-labelledby="dv-act-t"
-           className="fixed left-1/2 top-12 z-71 flex max-h-[calc(100vh-96px)] w-130 max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col gap-4 overflow-y-auto rounded-2xl border border-white/12 bg-[#141012] px-7 py-6.5 shadow-[0_30px_80px_rgba(0,0,0,.6)] motion-safe:animate-[stIn_.2s_ease-out_both]">
+           className="fixed left-1/2 top-12 z-71 flex max-h-[calc(100vh-96px)] w-130 max-w-[calc(100vw-32px)] -translate-x-1/2 flex-col gap-4 overflow-y-auto rounded-panel border border-white/12 bg-raised px-7 py-6.5 shadow-lifted motion-safe:animate-[stIn_.2s_ease-out_both]">
         <div className="flex flex-col gap-1.5">
-          <h2 id="dv-act-t" className="m-0 text-[22px] font-extrabold">{sus ? `Suspend @${who}?` : 'Suspend this review?'}</h2>
-          <span className="text-[14px] leading-[1.55] text-white/65">
+          <h2 id="dv-act-t" className="m-0 text-title font-extrabold">{sus ? `Suspend @${who}?` : 'Suspend this review?'}</h2>
+          <span className="text-meta leading-[1.55] text-white/65">
             {sus ? 'They’ll be signed out everywhere and can’t sign in until you unsuspend them. Their data is kept.'
               : act.review.reposted
                 ? `@${who} already fixed and reposted this once, so this time it stays hidden. For anything worse, delete it instead.`
@@ -739,7 +744,7 @@ function ReasonDialog({ act, onCancel, onConfirm }: { act: Act; onCancel: () => 
         <div role="radiogroup" aria-label="Reason" className="flex flex-col gap-1.5">
           <div className="flex items-center justify-between gap-4">
             <span className={LBL}>Reason</span>
-            <span className="text-[12px] text-white/50">
+            <span className="text-micro text-ink-muted">
               {!counts ? 'Checking reports…' : n ? `Picked from reports: ${REASON_LABEL[suggested]} (${n} ${n === 1 ? 'report' : 'reports'})` : 'No reports, so it starts on the general reason.'}
             </span>
           </div>
@@ -747,13 +752,13 @@ function ReasonDialog({ act, onCancel, onConfirm }: { act: Act; onCancel: () => 
             const on = reason === k, c = counts?.[k] ?? 0;
             return (
               <button key={k} type="button" role="radio" aria-checked={on} onClick={() => setPicked(k)}
-                      className="flex cursor-pointer items-center gap-3 rounded-[10px] border px-3 py-2.5 text-left text-[14px] font-semibold focus-visible:outline-2 focus-visible:outline-white"
+                      className="flex cursor-pointer items-center gap-3 rounded-card border px-3 py-2.5 text-left text-meta font-semibold"
                       style={{ borderColor: on ? 'rgba(255,255,255,.45)' : 'rgba(255,255,255,.1)', background: on ? 'rgba(255,255,255,.05)' : 'transparent' }}>
-                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2" style={{ borderColor: on ? '#FF7171' : 'rgba(255,255,255,.35)' }}>
-                  <span className="h-1.75 w-1.75 rounded-full" style={{ background: on ? '#FF7171' : 'transparent' }} />
+                <span className="flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2" style={{ borderColor: on ? 'var(--color-coral)' : 'rgba(255,255,255,.35)' }}>
+                  <span className="h-1.75 w-1.75 rounded-full" style={{ background: on ? 'var(--color-coral)' : 'transparent' }} />
                 </span>
                 <span className="flex-1">{l}</span>
-                {c > 0 && <span className="text-[12px] font-bold" style={{ color: GOLD }}>{c} {c === 1 ? 'report' : 'reports'}</span>}
+                {c > 0 && <span className="text-micro font-bold text-gold">{c} {c === 1 ? 'report' : 'reports'}</span>}
               </button>
             );
           })}
@@ -765,7 +770,7 @@ function ReasonDialog({ act, onCancel, onConfirm }: { act: Act; onCancel: () => 
         </label>
         <div className="flex flex-col gap-1">
           <span className={LBL}>They’ll get</span>
-          <span className="text-[13px] leading-[1.55] text-white/70">{message}</span>
+          <span className="text-meta leading-[1.55] text-white/70">{message}</span>
         </div>
         <div className="flex justify-end gap-2.5">
           <button type="button" className={`${GHOST} ${MD}`} onClick={onCancel}>Cancel</button>
@@ -781,17 +786,18 @@ function ReasonDialog({ act, onCancel, onConfirm }: { act: Act; onCancel: () => 
 function Switch({ on, label, onChange }: { on: boolean; label: string; onChange: (v: boolean) => void }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={() => onChange(!on)}
-            className="relative h-6.5 w-11 shrink-0 cursor-pointer rounded-full transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            style={{ background: on ? '#FF7171' : 'rgba(255,255,255,.18)' }}>
-      <span className="absolute top-0.75 h-5 w-5 rounded-full bg-white transition-[left] duration-200" style={{ left: on ? 21 : 3 }} />
+            className="relative h-6.5 w-11 shrink-0 cursor-pointer rounded-full transition-colors"
+            style={{ background: on ? 'var(--color-coral)' : 'rgba(255,255,255,.18)' }}>
+      <span className="absolute left-0.75 top-0.75 h-5 w-5 rounded-full bg-white transition-transform duration-200 ease-out motion-reduce:transition-none"
+            style={{ transform: on ? 'translateX(18px)' : 'none' }} />
     </button>
   );
 }
 
 function Av({ name, avatar, color, size = 38 }: { name: string; avatar: string | null; color: string | null; size?: number }) {
   return (
-    <span aria-hidden className="flex shrink-0 items-center justify-center rounded-full font-extrabold text-[#1A0B0B]"
-          style={{ width: size, height: size, fontSize: size * 0.4, background: avatar ? `url(${avatar}) center/cover no-repeat` : color ?? '#5B9BFF' }}>
+    <span aria-hidden className="flex shrink-0 items-center justify-center rounded-full font-extrabold text-ink-inverse"
+          style={{ width: size, height: size, fontSize: size * 0.4, background: avatar ? `url(${avatar}) center/cover no-repeat` : color ?? 'var(--color-games)' }}>
       {!avatar && name.slice(0, 1).toUpperCase()}
     </span>
   );
@@ -800,7 +806,7 @@ function Av({ name, avatar, color, size = 38 }: { name: string; avatar: string |
 const K = ({ type }: { type: keyof typeof KC }) => <span aria-hidden className="h-1.75 w-1.75 shrink-0 rounded-xs" style={{ background: KC[type] }} />;
 
 const Tag = ({ children, red }: { children: ReactNode; red?: boolean }) => (
-  <span className="rounded bg-white/8 px-1.75 py-0.5 text-[12px] font-extrabold" style={{ color: red ? RED : 'rgba(255,255,255,.75)' }}>{children}</span>
+  <span className="rounded-control bg-white/8 px-1.75 py-0.5 text-micro font-extrabold" style={{ color: red ? RED : 'rgba(255,255,255,.75)' }}>{children}</span>
 );
 
 /** The review's own title in quotes, then its text, on one line. */

@@ -405,3 +405,70 @@ export function Suspended({ info, contact, onLogout }: {
     </ErrorPage>
   );
 }
+
+// ------------------------------------------------------------ update required
+
+type SaucerBridge = {
+  call?: <T = unknown>(name: string, params?: unknown[]) => Promise<T>;
+};
+
+/**
+ * Shown when `APP_VERSION < status.min_version`. Attempts an in-app Velopack
+ * update via the Saucer bridge and falls back to the GitHub Releases page.
+ */
+export function UpdateRequired({ current, minVersion, releaseUrl }: {
+  current: string;
+  minVersion: string;
+  releaseUrl: string;
+}) {
+  const [phase, setPhase] = useState<'idle' | 'updating' | 'up-to-date' | 'error'>('idle');
+  const [detail, setDetail] = useState('');
+
+  const updateNow = async () => {
+    if (phase === 'updating') return;
+    const saucer = (window as Window & { saucer?: SaucerBridge }).saucer;
+    if (!saucer?.call) {
+      window.open(releaseUrl, '_blank', 'noopener,noreferrer');
+      return;
+    }
+    setPhase('updating');
+    setDetail('');
+    try {
+      const res = await saucer.call<string>('check_and_install_update', []);
+      if (res === 'up_to_date') {
+        setPhase('up-to-date');
+        setDetail('No newer release is published on GitHub yet. Try again in a moment.');
+      } else if (res?.startsWith('error:')) {
+        setPhase('error');
+        setDetail(res.slice(6) || 'Could not install the update automatically.');
+      }
+      // When res === 'restarting', Velopack is closing and relaunching the app.
+    } catch (err) {
+      setPhase('error');
+      setDetail(err instanceof Error ? err.message : 'Could not install the update automatically.');
+    }
+  };
+
+  return (
+    <ErrorPage
+      dock={false}
+      title="Update required"
+      line={`RateAnything ${minVersion} or newer is required to continue (you’re on ${current}).`}
+      shelf={<Shelf gap={null} pose={(_b, eyed) => ({ face: eyed ? 'open' : null })} />}
+    >
+      <div className="flex w-full flex-wrap justify-center gap-3">
+        <button type="button" data-main onClick={() => void updateNow()} disabled={phase === 'updating'} className={MAIN}>
+          {phase === 'updating' ? <><Spin /> Updating…</> : 'Update now'}
+        </button>
+        <a href={releaseUrl} target="_blank" rel="noreferrer" className={`${GHOST_BTN} inline-flex h-15 items-center rounded-[14px] px-7 text-[16px] no-underline`}>
+          Download from GitHub
+        </a>
+      </div>
+      {detail && (
+        <span aria-live="polite" className="w-full text-center text-[14px] text-white/55">
+          {detail}
+        </span>
+      )}
+    </ErrorPage>
+  );
+}

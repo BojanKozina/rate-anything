@@ -1477,9 +1477,25 @@ function QuickRate({ ctx, media, onMedia, h }: WidgetProps) {
     </EmptyState>
   );
 
+  const when = item?.finishedAt ? ago(item.finishedAt, ctx.now) : null;
+  const whenText = when === 'now' ? 'just now' : when ? `${when} ago` : 'a while ago';
+
   return (
     <Pad>
       <Head title="Quick rate" media={media} onMedia={onMedia}>
+        {last && (
+          <button
+            type="button"
+            onClick={() => void undo()}
+            title={`${last.stars === null ? 'Skipped' : `Rated ★ ${last.stars}`} ${last.item.title} — click to undo`}
+            className="no-drag flex h-[26px] max-w-45 shrink-0 cursor-pointer items-center gap-1.5 rounded-control bg-white/6 px-2.5 text-micro transition-colors hover:bg-white/12"
+          >
+            <span className="truncate font-semibold text-white/60">
+              {last.stars === null ? `Skipped ${last.item.title}` : `Rated ${last.item.title}`}
+            </span>
+            <span className="shrink-0 font-extrabold text-white underline">Undo</span>
+          </button>
+        )}
       </Head>
 
       {!item ? (
@@ -1492,45 +1508,31 @@ function QuickRate({ ctx, media, onMedia, h }: WidgetProps) {
             className="h-full shrink-0 rounded-card aspect-3/4"
           />
           <div className="flex min-w-0 flex-1 flex-col justify-center gap-1.5">
-            <span className="truncate text-meta text-white/60">
-              {FINISH_VERB[item.type]} {item.finishedAt ? ago(item.finishedAt, ctx.now) : 'a while ago'}
+            <span className="truncate text-meta leading-tight text-white/60">
+              {FINISH_VERB[item.type]} {whenText}
             </span>
-            <span className="truncate text-body font-extrabold">{item.title}</span>
+            <span
+              title={item.title}
+              className="line-clamp-2 break-words text-body font-extrabold leading-[1.2]"
+            >
+              {item.title}
+            </span>
 
             {/* the app rates in halves everywhere else, so this does too */}
-            <span className="no-drag py-0.5">
+            <div className={`no-drag flex items-center ${h === 1 ? 'gap-2.5' : 'flex-col items-start gap-1.5'}`}>
               {/* keyed, or the hover from the last title carries onto the next and a
                   double click rates both */}
               <StarPicker key={item.mediaId} value={0} size={26} onPick={n => void give(item, n)} />
-            </span>
-
-            <button
-              type="button"
-              onClick={() => void skip(item)}
-              className="no-drag w-fit cursor-pointer text-meta font-semibold text-white/55 transition-colors hover:text-white"
-            >
-              Skip
-            </button>
+              <button
+                type="button"
+                onClick={() => void skip(item)}
+                className="no-drag w-fit cursor-pointer text-meta font-semibold text-white/55 transition-colors hover:text-white"
+              >
+                Skip
+              </button>
+            </div>
           </div>
         </div>
-      )}
-
-      {/* A skip is cheap to repeat and a rating is not, so on a one-row tile — which
-          has about 100px for the whole body — only the rating keeps its undo. It was
-          the line that pushed the stars and Skip into the tile's bottom edge. */}
-      {last && !(last.stars === null && h === 1) && (
-        <span className="mt-auto shrink-0 truncate pt-1 text-micro text-white/55">
-          {last.stars === null ? 'Skipped' : 'Rated'} {last.item.title}
-          {last.stars !== null && <span className="text-amber"> ★ {last.stars}</span>}
-          {' · '}
-          <button
-            type="button"
-            onClick={() => void undo()}
-            className="no-drag cursor-pointer font-extrabold text-white underline"
-          >
-            Undo
-          </button>
-        </span>
       )}
     </Pad>
   );

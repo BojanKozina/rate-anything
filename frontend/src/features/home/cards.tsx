@@ -9,11 +9,21 @@ import { STATUS, STATUS_META, finishedLabel, libraryOwner, setShelfState, status
 import { StatusOptions } from '@/features/library/StatusOptions';
 import type { Finish, LibraryItem, Status } from '@/features/library/api';
 
-function Cover({ src, alt, className = '' }: { src: string | null; alt: string; className?: string }) {
+function Cover({
+  src,
+  alt,
+  ratio = 'aspect-3/4',
+  className = ''
+}: {
+  src: string | null;
+  alt: string;
+  ratio?: string;
+  className?: string;
+}) {
   return src ? (
-    <img src={src} alt="" loading="lazy" className={`aspect-3/4 w-full bg-white/6 object-cover ${className}`} />
+    <img src={src} alt="" loading="lazy" className={`${ratio} w-full bg-white/6 object-cover ${className}`} />
   ) : (
-    <div className={`flex aspect-3/4 w-full items-end bg-white/6 p-2 ${className}`}>
+    <div className={`flex ${ratio} w-full items-end bg-white/6 p-2 ${className}`}>
       <span className="line-clamp-2 text-micro font-semibold text-white/55">{alt}</span>
     </div>
   );
@@ -92,7 +102,7 @@ export function ShelfCard({ item, fill, lead }: { item: LibraryItem; fill?: bool
       className={`${fill ? 'w-full' : 'w-49 shrink-0'} group relative isolate ${open ? 'z-30' : ''}`}
     >
       <div className="relative overflow-hidden rounded-card shadow-card ring-1 ring-white/8 transition-transform duration-200 motion-safe:group-hover:-translate-y-1">
-        <Cover src={item.cover} alt={item.title} />
+        <Cover src={item.cover} alt={item.title} ratio={item.type === 'book' ? 'aspect-2/3' : 'aspect-3/4'} />
       </div>
 
       <div className="pt-3">

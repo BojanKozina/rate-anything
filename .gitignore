@@ -28,3 +28,5 @@ supabase/*.sql
 AGENTS.md
 HANDOFF.md
 rateanything.zip
+.agents
+.agent

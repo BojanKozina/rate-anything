@@ -220,7 +220,7 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, onClose, 
           p={p}
           open={menuOpen === p.id}
           setOpen={o => setMenuOpen(o ? p.id : null)}
-          onView={() => { onClose(); navigate(`/@${p.username}`); }}
+          onView={() => { onClose(); navigate(`/@${p.username}`, { state: { from: 'profile' } }); }}
           onRemove={() => remove(p)}
           onMute={() => void muteThem(p)}
           onBlock={() => { setMenuOpen(null); setBlocking(p); }}
@@ -256,7 +256,7 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, onClose, 
       className={`fd-row group relative flex items-center gap-3.5 rounded-[12px] px-2.5 py-2.5 hover:bg-white/4.5 ${folding === p.id ? 'gone' : ''} ${menuOpen === p.id ? 'z-20' : ''}`}
       style={{ animationDelay: folding === p.id ? '0s' : `${Math.min(i, 10) * 0.035}s` }}
     >
-      <button type="button" onClick={() => { onClose(); navigate(`/@${p.username}`); }} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left">
+      <button type="button" onClick={() => { onClose(); navigate(`/@${p.username}`, { state: { from: 'profile' } }); }} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left">
         <span className="transition-transform duration-200 group-hover:-rotate-3 group-hover:scale-106 motion-reduce:transition-none">
           <Face p={p} size={46} />
         </span>

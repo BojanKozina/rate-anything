@@ -1,5 +1,8 @@
 #include <saucer/smartview.hpp>
 #include <saucer/window.hpp>
+#include <memory>
+#include <string>
+#include <thread>
 
 #ifdef RA_EMBED_FRONTEND
 #include <saucer/embedded/all.hpp>
@@ -8,6 +11,7 @@
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
+#include <Velopack.hpp>
 #endif
 
 coco::stray start(saucer::application *app)
@@ -64,6 +68,32 @@ coco::stray start(saucer::application *app)
     webview->set_url("http://localhost:5173/");
 #endif
 
+#ifdef _WIN32
+    webview->expose("check_and_install_update", [app](saucer::executor<std::string> exec) {
+        std::thread([app, exec = std::move(exec)]() mutable {
+            try
+            {
+                auto source = std::make_unique<Velopack::GithubSource>("https://github.com/BojanKozina/rate-anything");
+                Velopack::UpdateManager manager(std::move(source));
+                auto update = manager.CheckForUpdates();
+                if (!update)
+                {
+                    exec.resolve("up_to_date");
+                    return;
+                }
+                manager.DownloadUpdates(*update);
+                manager.WaitExitThenApplyUpdates(*update, true, true);
+                exec.resolve("restarting");
+                app->quit();
+            }
+            catch (const std::exception &e)
+            {
+                exec.resolve(std::string("error:") + e.what());
+            }
+        }).detach();
+    });
+#endif
+
     webview->on<saucer::webview::event::load>([&](auto) { window->show(); });
 
     co_await app->finish();
@@ -72,6 +102,8 @@ coco::stray start(saucer::application *app)
 int main()
 {
 #ifdef _WIN32
+    Velopack::VelopackApp::Build().Run();
+
     HANDLE mutex = CreateMutexW(nullptr, TRUE, L"Local\\RateAnythingSingleInstanceMutex");
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS)
     {

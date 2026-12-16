@@ -8,6 +8,7 @@ import { useBadge } from '@/features/notifications/api';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { HiddenRail } from '@/components/HiddenRail';
+import { getPreviousRoute, routeLabel } from '@/lib/lastRoute';
 import { PageLoader, Skeleton } from '@/components/Skeleton';
 import AppDock from '@/app/layout/AppDock';
 import { Check, ChevronDown, Clock, Lock, Share as ShareIcon, UserPlus } from '@/components/icons';
@@ -55,7 +56,17 @@ export default function ProfilePage() {
   const location = useLocation();
   const badge = useBadge();
   /** The page this profile was opened from, named on the back rail. */
-  const from = (location.state as { from?: string } | null)?.from ?? '';
+  const prev = getPreviousRoute();
+  const explicitFrom = (location.state as { from?: string } | null)?.from ?? '';
+  // Returning to your profile from a details or settings page should not point
+  // the profile's own back rail back into that sub-page.
+  const isSubPage =
+    prev.startsWith('/games/') ||
+    prev.startsWith('/movies/') ||
+    prev.startsWith('/books/') ||
+    prev.startsWith('/settings');
+  const hasPrev = Boolean(prev && prev !== location.pathname && !isSubPage);
+  const from = explicitFrom || (hasPrev ? routeLabel(prev) : '');
 
   // Painted from the last visit while the refresh is in flight, so coming back to
   // a profile shows it rather than the word "Loading".
@@ -489,7 +500,7 @@ export default function ProfilePage() {
         )}
       </aside>
 
-      <main className="flex min-w-0 flex-col gap-8 px-11 pb-36 pt-9">
+      <main className="flex min-h-[calc(100vh-40px)] min-w-0 flex-col gap-8 px-11 pb-36 pt-9 [overflow-anchor:none]">
         {header.muted && !header.blocked && (
           <div className="flex items-center gap-3 rounded-[10px] border border-white/10 bg-raised px-4 py-3 text-[14px] text-white/75">
             <span className="flex-1">Muted. Their activity won’t show in your feed or notifications.</span>
@@ -605,7 +616,7 @@ function ProfileSkeleton() {
           ))}
         </div>
         <div className="flex gap-7 border-b border-white/10 pb-3">{[56, 64, 58].map(w => <Skeleton key={w} variant="text" w={w} delay={d()} />)}</div>
-        <div className="flex items-center gap-5 rounded-[14px] bg-[#141012] p-4.5">
+        <div className="flex items-center gap-5 rounded-panel bg-panel p-4.5">
           <Skeleton w={96} variant="cover" r={8} delay={d()} />
           <div className="flex flex-1 flex-col gap-3">
             <Skeleton variant="text" w={90} delay={d()} /><Skeleton h={24} w="50%" delay={d()} />
@@ -645,7 +656,7 @@ function FriendsMenu({ who, muted, open, setOpen, onRemove, onMute, onReport, on
           <button type="button" role="menuitem" onClick={onRemove} className={ITEM}>Remove friend</button>
           <button type="button" role="menuitem" onClick={onMute} className={ITEM}>{muted ? 'Unmute' : 'Mute'} {who}</button>
           <button type="button" role="menuitem" onClick={onReport} className={ITEM}>Report</button>
-          <button type="button" role="menuitem" onClick={onBlock} className={`${ITEM} text-[#FF9A9A]`}>Block {who}</button>
+          <button type="button" role="menuitem" onClick={onBlock} className={`${ITEM} text-coral-soft`}>Block {who}</button>
         </div>
       )}
     </>

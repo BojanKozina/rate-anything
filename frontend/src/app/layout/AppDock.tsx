@@ -70,7 +70,7 @@ export default function AppDock({ onHome, onProfile, notifications = 0, here }: 
         <span className="relative flex items-center justify-center">
           {glyph(Notification01Icon)}
           {notifications > 0 && (
-            <span className="absolute -right-2.5 -top-2 flex h-4.25 min-w-4.25 items-center justify-center rounded-full border-2 border-[#0B0909] bg-coral px-1 text-[10px] font-extrabold leading-none text-[#1A0B0B] [font-variant-numeric:tabular-nums]">
+            <span className="absolute -right-2.5 -top-2 flex h-4.25 min-w-4.25 items-center justify-center rounded-full border-2 border-ground bg-coral px-1 text-[10px] font-extrabold leading-none text-ink-inverse [font-variant-numeric:tabular-nums]">
               {notifications > 99 ? '99+' : notifications}
             </span>
           )}

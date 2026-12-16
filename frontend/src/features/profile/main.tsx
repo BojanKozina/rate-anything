@@ -3,8 +3,9 @@
  * reviews. Covers are the real ones; the type dot says what each thing is.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Close, Plus, Star } from '@/components/icons';
-import { Cover } from '@/components/controls';
+import { Check, ChevronDown, Close, Plus, Star } from '@/components/icons';
+import { Cover, MENU } from '@/components/controls';
+import { closeOnFocusOut, useMenu } from '@/components/overlay';
 import type { LibraryItem, MediaType } from '@/features/library/api';
 import { bestOf, diary } from './data';
 import type { OwnReview } from './data';
@@ -163,9 +164,9 @@ export function Diary({ items, reviews, year, years, onYear, onOpen, mine, usern
             <div className="flex flex-wrap gap-3.5">
               {shown.map(i => (
                 <button key={i.mediaId} type="button" onClick={() => onOpen(i.type, i.mediaId)} title={i.title}
-                        className="flex w-23 cursor-pointer flex-col gap-1.5 text-left transition-transform hover:-translate-y-0.75 focus-visible:outline-2 focus-visible:outline-white motion-reduce:transition-none">
+                        className="flex w-23 cursor-pointer flex-col items-center gap-1.5 text-center transition-transform hover:-translate-y-0.75 focus-visible:outline-2 focus-visible:outline-white motion-reduce:transition-none">
                   <Cover src={i.cover} alt={i.title} className="aspect-3/4 w-full rounded-md" />
-                  <span className="flex items-center gap-1.5"><Dot type={i.type} /><StarsOf n={i.rating} size={11} /></span>
+                  <span className="flex w-full items-center justify-center gap-1.5"><Dot type={i.type} /><StarsOf n={i.rating} size={11} /></span>
                 </button>
               ))}
               {rest > 0 && (
@@ -286,18 +287,47 @@ function DiaryEmpty({ items, year, type, fresh, mine, username, onLog }: {
 function YearPicker({ year, years, onYear }: { year: number; years: number[]; onYear: (y: number) => void }) {
   const list = years.includes(year) ? years : [year, ...years].sort((a, b) => b - a);
   const i = list.indexOf(year);
+  const [open, setOpen] = useState(false);
+  const { trigger, menu, onKeyDown } = useMenu(open, () => setOpen(false));
   const ARROW = 'flex h-8 w-8 cursor-pointer items-center justify-center rounded-md text-[18px] text-white/70 hover:bg-white/6 hover:text-white disabled:cursor-default disabled:opacity-30 disabled:hover:bg-transparent';
   return (
     <div className="flex items-center gap-1">
       <button type="button" aria-label="Earlier year" disabled={i >= list.length - 1} onClick={() => onYear(list[i + 1])} className={ARROW}>‹</button>
-      <label className="relative flex items-center">
-        <span className="sr-only">Year</span>
-        <select value={year} onChange={e => onYear(Number(e.target.value))}
-                className="h-8 cursor-pointer appearance-none rounded-md bg-transparent pl-2 pr-6 text-[20px] font-extrabold text-white hover:bg-white/6">
-          {list.map(y => <option key={y} value={y} className="bg-panel text-[14px]">{y}</option>)}
-        </select>
-        <span aria-hidden className="pointer-events-none absolute right-1.5 text-[11px] text-white/60">⌄</span>
-      </label>
+      <div className="relative flex items-center" onBlur={closeOnFocusOut(() => open && setOpen(false))}>
+        <button
+          ref={trigger}
+          type="button"
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-label={`Year: ${year}`}
+          onClick={() => setOpen(o => !o)}
+          className="flex h-8 cursor-pointer items-center gap-1.5 rounded-control px-2.5 text-title font-extrabold tabular-nums text-white transition-colors hover:bg-white/6"
+        >
+          <span>{year}</span>
+          <ChevronDown size={13} className={`shrink-0 text-white/60 transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
+        </button>
+        {open && (
+          <div ref={menu} role="menu" aria-label="Year" onKeyDown={onKeyDown} className={`${MENU} left-1/2 top-9.5 min-w-28 -translate-x-1/2`}>
+            {list.map(y => {
+              const on = y === year;
+              return (
+                <button
+                  key={y}
+                  type="button"
+                  role="menuitemradio"
+                  data-current={on}
+                  aria-checked={on}
+                  onClick={() => { onYear(y); setOpen(false); }}
+                  className="flex h-9 w-full cursor-pointer items-center gap-2.5 px-3 text-left text-meta transition-colors hover:bg-white/6"
+                >
+                  <span className={`font-bold tabular-nums ${on ? 'text-white' : 'text-white/75'}`}>{y}</span>
+                  {on && <Check size={14} className="ml-auto text-coral" />}
+                </button>
+              );
+            })}
+          </div>
+        )}
+      </div>
       <button type="button" aria-label="Later year" disabled={i <= 0} onClick={() => onYear(list[i - 1])} className={ARROW}>›</button>
     </div>
   );

@@ -379,7 +379,9 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
   // Read through a ref so these two can be the same functions for the life of the
   // grid: a tile that is handed a new callback on every render re-renders with it.
   const asItStands = useRef(layout);
-  asItStands.current = layout;
+  useEffect(() => {
+    asItStands.current = layout;
+  }, [layout]);
 
   const setMedia = useCallback(
     (kind: Kind, media: Media) => {

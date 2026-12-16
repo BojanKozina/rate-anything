@@ -2634,15 +2634,13 @@ describe('the four newest widgets', () => {
     expect(text('qrate')).not.toContain('column does not exist');
   });
 
-  it('Quick rate keeps the skip quiet on a one-row tile', async () => {
-    // a one-row tile has about 100px for the whole body, and the undo line was
-    // pushing the stars and Skip into the bottom edge. A skip is cheap to repeat.
+  it('Quick rate offers to undo a skip on a one-row tile', async () => {
     await only('qrate', 6, 1);
     await mount(grid({ items: [finished({ mediaId: 2, title: 'Tunic' })] }));
 
     await click(btn('qrate', 'Skip'));
-    expect(text('qrate')).not.toContain('Skipped Tunic');
-    expect(text('qrate')).not.toContain('Undo');
+    expect(text('qrate')).toContain('Skipped Tunic');
+    expect(btn('qrate', 'Undo')).toBeTruthy();
   });
 
   it('Quick rate still offers to undo a rating on a one-row tile', async () => {
