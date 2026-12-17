@@ -20,7 +20,7 @@ coco::stray start(saucer::application *app)
     auto webview = saucer::smartview::create({.window = window});
 
     const saucer::color background_color{0x0B, 0x09, 0x09, 0xFF};
-    const saucer::size  min_window_size{800, 600};
+    const saucer::size  min_window_size{960, 640};
 
     window->set_title("RateAnything");
     window->set_min_size(min_window_size);

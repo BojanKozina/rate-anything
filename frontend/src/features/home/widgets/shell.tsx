@@ -252,23 +252,21 @@ export function EmptyState({
   action?: { label: string; onClick: () => void };
 }) {
   return (
-    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-2 text-center">
-      <div className="flex max-w-[420px] flex-col items-center gap-2">
-        <div className="flex items-center gap-2.5">
-          <span
-            className="flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-full"
-            style={{ background: tint, color: ink }}
-          >
-            {icon}
-          </span>
-          <span className="text-body font-extrabold">{title}</span>
-        </div>
-        <p className="text-meta leading-[1.4] text-white/65 [text-wrap:pretty]">{children}</p>
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center text-center">
+      <div className="es-empty-inner flex max-w-[320px] flex-col items-center gap-2 pb-1">
+        <span
+          className="es-empty-icon flex h-8 w-8 shrink-0 items-center justify-center rounded-full opacity-85"
+          style={{ background: tint, color: ink }}
+        >
+          {icon}
+        </span>
+        <span className="text-meta font-bold leading-tight text-white/90">{title}</span>
+        <p className="es-empty-desc text-micro leading-[1.45] text-white/50 [text-wrap:pretty]">{children}</p>
         {action && (
           <button
             type="button"
             onClick={action.onClick}
-            className="no-drag mt-0.5 h-7 cursor-pointer rounded-control bg-white px-3.5 text-meta font-extrabold text-ink-inverse transition-colors hover:bg-[#FFE3E3]"
+            className="no-drag mt-0.5 h-7 cursor-pointer rounded-control border border-white/10 bg-white/[0.04] px-3 text-micro font-bold text-white/75 transition-colors hover:bg-white/10 hover:text-white"
           >
             {action.label}
           </button>
@@ -285,13 +283,15 @@ export function EmptyState({
  * a title the user has actually started, finished or rated is not something a widget
  * button should be able to throw away.
  */
-export function BacklogButton({ on, onToggle }: { on: boolean; onToggle: () => void }) {
+export function BacklogButton({ on, onToggle, large }: { on: boolean; onToggle: () => void; large?: boolean }) {
   return (
     <button
       type="button"
       onClick={onToggle}
       aria-pressed={on}
-      className="no-drag mt-auto h-[26px] w-fit cursor-pointer rounded-control border px-2.5 text-micro font-extrabold transition-colors"
+      className={`no-drag mt-auto w-fit cursor-pointer rounded-control border font-extrabold transition-colors ${
+        large ? 'h-8 px-3.5 text-meta' : 'h-[26px] px-2.5 text-micro'
+      }`}
       style={
         on
           ? { borderColor: 'color-mix(in oklab, var(--color-mint) 40%, transparent)', background: 'color-mix(in oklab, var(--color-mint) 14%, transparent)', color: 'var(--color-mint)' }

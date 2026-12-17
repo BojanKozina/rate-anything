@@ -3,7 +3,7 @@
  * reviews. Covers are the real ones; the type dot says what each thing is.
  */
 import { useEffect, useMemo, useState } from 'react';
-import { Check, ChevronDown, Close, Plus, Star } from '@/components/icons';
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Close, Plus, Star } from '@/components/icons';
 import { Cover, MENU } from '@/components/controls';
 import { closeOnFocusOut, useMenu } from '@/components/overlay';
 import type { LibraryItem, MediaType } from '@/features/library/api';
@@ -152,28 +152,47 @@ export function Diary({ items, reviews, year, years, onYear, onOpen, mine, usern
           const shown = long && !open ? m.items.slice(0, MONTH_CAP - 1) : m.items;
           const rest = m.items.length - shown.length;
           return (
-          <section key={m.month} className="flex gap-6 border-t border-white/7 pt-5">
-            <div className="flex w-37.5 shrink-0 flex-col items-start gap-0.5">
-              <h3 className="m-0 text-[17px] font-extrabold">{MONTHS[m.month]}</h3>
-              {long && open && (
-                <button type="button" onClick={() => flip(m.month, false)} className="mt-1.5 cursor-pointer text-[13px] font-bold text-white/70 underline-offset-4 hover:text-white hover:underline">
-                  Show less
+          <section key={m.month} className="diary-month flex flex-col border-t border-white/7">
+            <div className="flex items-baseline justify-between gap-4">
+              <div className="flex items-baseline gap-2.5">
+                <h3 className="m-0 text-[17px] font-extrabold">{MONTHS[m.month]}</h3>
+                <span className="text-micro font-semibold text-white/45 tabular-nums">{m.items.length}</span>
+              </div>
+              {long && (
+                <button
+                  type="button"
+                  onClick={() => flip(m.month, !open)}
+                  className="cursor-pointer text-micro font-bold text-white/60 underline-offset-4 hover:text-white hover:underline"
+                >
+                  {open ? 'Show less' : `Show all ${m.items.length}`}
                 </button>
               )}
             </div>
-            <div className="flex flex-wrap gap-3.5">
+            <div className="diary-month-grid">
               {shown.map(i => (
-                <button key={i.mediaId} type="button" onClick={() => onOpen(i.type, i.mediaId)} title={i.title}
-                        className="flex w-23 cursor-pointer flex-col items-center gap-1.5 text-center transition-transform hover:-translate-y-0.75 focus-visible:outline-2 focus-visible:outline-white motion-reduce:transition-none">
+                <button
+                  key={i.mediaId}
+                  type="button"
+                  onClick={() => onOpen(i.type, i.mediaId)}
+                  title={i.title}
+                  className="flex cursor-pointer flex-col items-center gap-1.5 text-center transition-transform hover:-translate-y-0.75 focus-visible:outline-2 focus-visible:outline-white motion-reduce:transition-none"
+                >
                   <Cover src={i.cover} alt={i.title} className="aspect-3/4 w-full rounded-md" />
-                  <span className="flex w-full items-center justify-center gap-1.5"><Dot type={i.type} /><StarsOf n={i.rating} size={11} /></span>
+                  <span className="flex w-full items-center justify-center gap-1.5">
+                    <Dot type={i.type} />
+                    <StarsOf n={i.rating} size={11} />
+                  </span>
                 </button>
               ))}
               {rest > 0 && (
-                <button type="button" onClick={() => flip(m.month, true)} aria-label={`Show ${rest} more from ${MONTHS[m.month]}`}
-                        className="flex aspect-3/4 w-23 cursor-pointer flex-col items-center justify-center self-start rounded-md border-[1.5px] border-dashed border-white/22 bg-white/2 hover:border-white/50">
-                  <span className="text-[22px] font-extrabold">+{rest}</span>
-                  <span className="text-[12px] text-white/60">more</span>
+                <button
+                  type="button"
+                  onClick={() => flip(m.month, true)}
+                  aria-label={`Show ${rest} more from ${MONTHS[m.month]}`}
+                  className="flex aspect-3/4 w-full cursor-pointer flex-col items-center justify-center rounded-md border-[1.5px] border-dashed border-white/20 bg-white/2 hover:border-white/45"
+                >
+                  <span className="text-[20px] font-extrabold">+{rest}</span>
+                  <span className="text-[12px] text-white/55">more</span>
                 </button>
               )}
             </div>
@@ -206,7 +225,7 @@ function BestOf({ slides, year, onOpen }: { slides: ReturnType<typeof bestOf>; y
              className="relative rounded-[14px] bg-[#141012]">
       <button key={item.mediaId} type="button" onClick={() => onOpen(item.type, item.mediaId)}
               aria-roledescription="slide" aria-label={`${i + 1} of ${n}: ${item.title}`}
-              className="flex w-full cursor-pointer items-center gap-5 rounded-[14px] p-4.5 text-left animate-[stIn_.35s_ease-out_both] focus-visible:outline-2 focus-visible:outline-white motion-reduce:animate-none">
+              className={`flex w-full cursor-pointer items-center gap-5 rounded-[14px] py-4.5 text-left animate-[stIn_.35s_ease-out_both] focus-visible:outline-2 focus-visible:outline-white motion-reduce:animate-none ${n > 1 ? 'pl-13 pr-13' : 'px-4.5'}`}>
         <Cover src={item.cover} alt={item.title} className="aspect-3/4 w-24 shrink-0 rounded-lg" />
         <span className="flex min-w-0 flex-col gap-1.5">
           <span className="text-[11px] font-extrabold tracking-[0.12em] text-white/50">BEST OF {year}</span>
@@ -218,12 +237,32 @@ function BestOf({ slides, year, onOpen }: { slides: ReturnType<typeof bestOf>; y
         </span>
       </button>
       {n > 1 && (
-        <div className="absolute bottom-3.5 right-4 flex items-center gap-1.5">
-          {slides.map((s, k) => (
-            <button key={s.item.mediaId} type="button" onClick={() => setAt(k)} aria-label={`Show ${s.item.title}`} aria-current={k === i}
-                    className={`h-1.5 cursor-pointer rounded-full transition-[width,background-color] duration-300 motion-reduce:transition-none ${k === i ? 'w-4.5 bg-white' : 'w-1.5 bg-white/30 hover:bg-white/60'}`} />
-          ))}
-        </div>
+        <>
+          <button
+            type="button"
+            aria-label="Previous highlight"
+            onClick={() => setAt(k => (k - 1 + n) % n)}
+            className="absolute left-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-control border border-white/14 bg-raised/80 text-white/75 transition-colors hover:bg-white/12 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+          >
+            <ChevronLeft size={14} />
+          </button>
+          <button
+            type="button"
+            aria-label="Next highlight"
+            onClick={() => setAt(k => (k + 1) % n)}
+            className="absolute right-2.5 top-1/2 flex h-8 w-8 -translate-y-1/2 cursor-pointer items-center justify-center rounded-control border border-white/14 bg-raised/80 text-white/75 transition-colors hover:bg-white/12 hover:text-white focus-visible:outline-2 focus-visible:outline-white"
+          >
+            <ChevronRight size={14} />
+          </button>
+          <div className="absolute bottom-2.5 right-3.5 flex items-center">
+            {slides.map((s, k) => (
+              <button key={s.item.mediaId} type="button" onClick={() => setAt(k)} aria-label={`Show ${s.item.title}`} aria-current={k === i}
+                      className="group flex h-6 cursor-pointer items-center justify-center px-1 focus-visible:outline-2 focus-visible:outline-white">
+                <span className={`h-2 rounded-full transition-[width,background-color] duration-300 motion-reduce:transition-none ${k === i ? 'w-6 bg-white' : 'w-2 bg-white/35 group-hover:bg-white/75'}`} />
+              </button>
+            ))}
+          </div>
+        </>
       )}
     </section>
   );

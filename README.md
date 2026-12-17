@@ -36,7 +36,7 @@ Games, films, and books usually live in three separate services with three separ
 1. Download **`RateAnything-win-Setup.exe`** from the [**Latest Release**](https://github.com/BojanKozina/rate-anything/releases/latest).
 2. Run the installer — RateAnything installs per-user and checks for updates automatically when needed.
 
-*Free code signing provided by [SignPath.io](https://signpath.io), certificate by [SignPath Foundation](https://signpath.org).*
+> **Note:** Early releases are not code-signed yet, so Windows SmartScreen may show a warning. Click **More info → Run anyway** to install.
 
 ---
 

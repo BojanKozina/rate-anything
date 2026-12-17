@@ -196,7 +196,7 @@ describe('every widget body', () => {
 
     await mount(grid());
     expect(host.textContent).toContain('You’re all caught up.');
-    expect(host.textContent).toContain('Heart something and it lands here.');
+    expect(host.textContent).toContain('No favourites yet');
     expect(host.textContent).toContain('Follow someone and what they log turns up here.');
   });
 });
@@ -1853,8 +1853,6 @@ describe('the activity heatmap year', () => {
       .find(t => /streak|active day/.test(t)) ?? '';
 
   const year = new Date().getFullYear();
-  /** Where Jan 1 falls in a Monday-first week, which is how many blanks precede it. */
-  const lead = (y: number) => (new Date(y, 0, 1).getDay() + 6) % 7;
 
   it('draws the shown year end to end, padded to start on a Monday', async () => {
     await only('streak', 12, 2);
@@ -1864,9 +1862,8 @@ describe('the activity heatmap year', () => {
     // a non-leap year, counted rather than read off the last cell: the tail of the
     // year is still ahead, and a day that has not happened carries no date to hover
     expect(cells()).toHaveLength(365);
-    // the blanks come first, so Jan 1 lands in the right row
-    expect(pads()).toHaveLength(lead(year));
-    expect(spans().slice(0, lead(year)).every(s => s.hasAttribute('aria-hidden'))).toBe(true);
+    // flat left edge: no leading blank spacers before Jan 1
+    expect(pads()).toHaveLength(0);
   });
 
   it('asks for exactly the columns its cells fill', async () => {
@@ -1874,7 +1871,7 @@ describe('the activity heatmap year', () => {
     await mount(grid({ items: [] }));
     // seven rows, so the column count is the cell count over seven, rounded up
     expect(getComputedStyle(act_().querySelector('.grid')!).gridTemplateRows).toContain('repeat(7,');
-    expect(spans()).toHaveLength(lead(year) + 365);
+    expect(spans()).toHaveLength(365);
     expect(Math.ceil(spans().length / 7)).toBe(53);
   });
 

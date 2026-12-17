@@ -88,7 +88,7 @@ export const LIM: Record<Kind, [number, number, number, number]> = {
   nudge: [3, 8, 1, 1],
   spin: [3, 6, 1, 2],
   hot: [4, 8, 1, 2],
-  because: [6, 12, 1, 2],
+  because: [8, 12, 1, 3],
   twin: [4, 8, 1, 2],
   qrate: [3, 6, 1, 2]
 };

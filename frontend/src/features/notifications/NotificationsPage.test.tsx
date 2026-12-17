@@ -30,6 +30,7 @@ vi.mock('./api', () => ({
   // no cache in a test: each case states the feed it is about
   cachedFeed: () => null,
   clearFeedCache: () => {},
+  FEED_CHANGED: 'ra-feed-changed',
   useBadge: () => 0,
   fetchFeed: (force?: boolean) => fetchFeed(force),
   markRead: (...a: unknown[]) => markRead(...(a as [])),

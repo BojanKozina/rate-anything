@@ -10,6 +10,7 @@ import { clearLimited, useNet } from '@/lib/netStatus';
 import { reachable, supabase } from '@/lib/supabaseClient';
 import { APP_VERSION, isOlder, RELEASE_URL } from '@/lib/version';
 import { recordRoute } from '@/lib/lastRoute';
+import { useRealtimeSocial } from '@/lib/realtimeSocial';
 import TitleBar from './TitleBar';
 
 const OPEN = new Set(['terms', 'privacy', 'credits', 'guidelines', 'suspended']);
@@ -26,6 +27,7 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const status = useAppStatus();
   const signedIn = useSession();
+  useRealtimeSocial(Boolean(signedIn));
   // signing in and the legal pages stay reachable, or a dev could never get past maintenance
   const open = path === '/' || OPEN.has(path.slice(1));
   const logOut = async () => {

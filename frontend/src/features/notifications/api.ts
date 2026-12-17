@@ -15,40 +15,40 @@ import type { MediaType } from '@/features/library/labels';
 
 export type Feed = { me: string; notes: Note[]; prefs: Prefs };
 
-type NewsRow = {
-  kind: string;
-  who: string;
-  username: string;
-  profile_image_url: string | null;
-  avatar_color: string | null;
-  happened: string;
-  mutual: number | null;
-  taste: number | null;
+type NotifRow = {
+  id: number;
+  kind: 'request' | 'accepted' | 'rated' | 'picked';
+  actor_id: string | null;
+  media_id: number | null;
+  rating: number | null;
+  read_at: string | null;
+  dismissed_at: string | null;
+  created_at: string;
 };
 
-type HighlightRow = {
-  who: string;
+type ActorRow = {
+  id: string;
   username: string;
   profile_image_url: string | null;
   avatar_color: string | null;
-  media_id: number;
-  title: string;
-  kind: MediaType;
-  cover: string | null;
-  theirs: number | null;
-  picked: boolean;
-  happened: string;
 };
+
+type MediaRow = { id: number; name: string; media_type: MediaType };
+type CoverRow = { media_id: number; path: string };
 
 type SeenRow = { key: string; read_at: string | null; dismissed_at: string | null };
 type RemovedRow = { review_id: number; at: string; reason: string; note: string | null; media_id: number; title: string; kind: MediaType; can_repost?: boolean };
 
-const who = (r: { who: string; username: string; profile_image_url: string | null; avatar_color: string | null }): Person => ({
-  id: r.who,
-  username: r.username,
-  avatar: r.profile_image_url,
-  colour: r.avatar_color
+const who = (id: string, r?: ActorRow): Person => ({
+  id,
+  username: r?.username ?? 'Someone',
+  avatar: r?.profile_image_url ?? null,
+  colour: r?.avatar_color ?? null
 });
+
+/** Maps client note keys to `public.notifications.id` so markRead/dismiss/restore write to the right row. */
+const notifIdByKey = new Map<string, number>();
+let notifIdOwner = '';
 
 /**
  * The whole feed, cached on the same one-minute window the rest of the app uses, so
@@ -61,12 +61,13 @@ export const clearFeedCache = () => {
   // the dock's badge lives outside this page; tell it to ask again
   window.dispatchEvent(new Event(FEED_CHANGED));
 };
-const FEED_CHANGED = 'ra-feed-changed';
+export const FEED_CHANGED = 'ra-feed-changed';
 /** A fresh feed arrived (from the panel or anywhere): the badge counts exactly that. */
 const FEED_LOADED = 'ra-feed-loaded';
 
 export async function fetchFeed(force = false): Promise<Feed> {
   const me = (await supabase.auth.getSession()).data.session?.user.id ?? '';
+  if (!me) return { me: '', notes: [], prefs: ALL_ON };
   if (!force && kept?.who === me && Date.now() - kept.at < FRESH_MS) return kept.value;
   // every dock badge asks at once; share one round of five queries between them
   if (!force && feedInFlight?.who === me) return feedInFlight.feed;
@@ -81,17 +82,62 @@ export async function fetchFeed(force = false): Promise<Feed> {
 let feedInFlight: { who: string; feed: Promise<Feed> } | null = null;
 
 async function askFeed(me: string): Promise<Feed> {
-  const [news, highlights, seen, profile, items, removed] = await Promise.all([
-    supabase.rpc('friend_news'),
-    supabase.rpc('friend_highlights'),
+  if (notifIdOwner !== me) {
+    notifIdByKey.clear();
+    notifIdOwner = me;
+  }
+  const [notifRes, seen, profile, items, removed] = await Promise.all([
+    supabase
+      .from('notifications')
+      .select('id, kind, actor_id, media_id, rating, read_at, dismissed_at, created_at')
+      .eq('user_id', me)
+      .is('dismissed_at', null)
+      .order('created_at', { ascending: false })
+      .limit(80),
     supabase.from('notification_seen').select('key, read_at, dismissed_at').eq('user_id', me),
     supabase.rpc('my_settings').maybeSingle<{ notification_prefs: Partial<Prefs> | null }>(),
     libraryOwner() === me && cachedLibrary().length ? cachedLibrary() : fetchLibrary(me),
     supabase.rpc('my_removed_reviews')
   ]);
-  if (news.error) throw news.error;
-  if (highlights.error) throw highlights.error;
+  if (notifRes.error) throw notifRes.error;
   if (seen.error) throw seen.error;
+
+  const rows = (notifRes.data ?? []) as NotifRow[];
+  const hasRequests = rows.some(r => r.kind === 'request');
+  const actorIds = [...new Set(rows.map(r => r.actor_id).filter((x): x is string => Boolean(x)))];
+  const mediaIds = [...new Set(rows.map(r => r.media_id).filter((x): x is number => x !== null))];
+
+  const [actorsRes, mediaRes, coversRes, newsRes] = await Promise.all([
+    actorIds.length
+      ? supabase.from('profiles').select('id, username, profile_image_url, avatar_color').in('id', actorIds)
+      : Promise.resolve({ data: [] as ActorRow[], error: null }),
+    mediaIds.length
+      ? supabase.from('media').select('id, name, media_type').in('id', mediaIds)
+      : Promise.resolve({ data: [] as MediaRow[], error: null }),
+    mediaIds.length
+      ? supabase.from('media_assets').select('media_id, path').in('media_id', mediaIds).eq('asset_type', 'cover')
+      : Promise.resolve({ data: [] as CoverRow[], error: null }),
+    hasRequests
+      ? supabase.rpc('friend_news')
+      : Promise.resolve({ data: [] as { kind: string; who: string; mutual: number | null; taste: number | null }[], error: null })
+  ]);
+  if (actorsRes.error) throw actorsRes.error;
+  if (mediaRes.error) throw mediaRes.error;
+  if (coversRes.error) throw coversRes.error;
+
+  const reqStats = new Map<string, { mutual: number; taste: number | null }>();
+  if (!newsRes.error) {
+    for (const n of (newsRes.data ?? []) as { kind: string; who: string; mutual: number | null; taste: number | null }[]) {
+      if (n.kind === 'request') reqStats.set(n.who, { mutual: n.mutual ?? 0, taste: n.taste ?? null });
+    }
+  }
+
+  const actors = new Map(((actorsRes.data ?? []) as ActorRow[]).map(a => [a.id, a]));
+  const mediaMap = new Map(((mediaRes.data ?? []) as MediaRow[]).map(m => [m.id, m]));
+  const coverMap = new Map<number, string>();
+  for (const c of (coversRes.data ?? []) as CoverRow[]) {
+    if (!coverMap.has(c.media_id)) coverMap.set(c.media_id, c.path);
+  }
 
   const state = new Map((seen.data ?? []).map((r: SeenRow) => [r.key, r]));
   const mine = new Map(items.map((i: LibraryItem) => [i.mediaId, i]));
@@ -99,65 +145,75 @@ async function askFeed(me: string): Promise<Feed> {
   const now = new Date();
 
   const notes: Note[] = [];
-  const add = (n: Note) => {
+  const addSeen = (n: Note) => {
     const s = state.get(n.key);
     // dismissed is final: those never come back
     if (s?.dismissed_at || prefs.paused) return;
     notes.push({ ...n, read: !!s?.read_at });
   };
 
-  for (const r of (news.data ?? []) as NewsRow[]) {
+  for (const r of rows) {
+    if (prefs.paused || r.dismissed_at || !r.actor_id) continue;
+    const actor = actors.get(r.actor_id);
+    const person = who(r.actor_id, actor);
+
     if (r.kind === 'request') {
       if (!prefs.requests) continue;
-      add({
-        key: keyOf.request(r.who),
+      const key = keyOf.request(r.actor_id);
+      notifIdByKey.set(key, r.id);
+      const stats = reqStats.get(r.actor_id);
+      notes.push({
+        key,
         kind: 'request',
         tab: 'requests',
-        at: r.happened,
-        who: who(r),
+        at: r.created_at,
+        who: person,
         media: null,
-        lead: r.username,
+        lead: person.username,
         rest: ' wants to be friends.',
-        meta: requestMeta(r.mutual ?? 0, r.taste, r.happened, now),
-        read: false
+        meta: requestMeta(stats?.mutual ?? 0, stats?.taste ?? null, r.created_at, now),
+        read: !!r.read_at
       });
-    } else {
+    } else if (r.kind === 'accepted') {
       if (!prefs.requests) continue;
-      add({
-        key: keyOf.accepted(r.who),
+      const key = keyOf.accepted(r.actor_id);
+      notifIdByKey.set(key, r.id);
+      notes.push({
+        key,
         kind: 'accepted',
         tab: 'requests',
-        at: r.happened,
-        who: who(r),
+        at: r.created_at,
+        who: person,
         media: null,
-        lead: r.username,
+        lead: person.username,
         rest: ' accepted your friend request.',
         pill: 'View profile',
-        read: false
+        read: !!r.read_at
       });
-    }
-  }
-
-  if (prefs.ratings) {
-    for (const r of (highlights.data ?? []) as HighlightRow[]) {
-      const yours = yourSide(mine.get(r.media_id), r.theirs === null ? null : Number(r.theirs));
-      add({
-        key: r.picked ? keyOf.picked(r.who, r.media_id) : keyOf.rated(r.who, r.media_id),
-        kind: r.picked ? 'picked' : 'rated',
+    } else if ((r.kind === 'rated' || r.kind === 'picked') && r.media_id !== null) {
+      if (!prefs.ratings) continue;
+      const m = mediaMap.get(r.media_id);
+      if (!m) continue;
+      const key = r.kind === 'picked' ? keyOf.picked(r.actor_id, r.media_id) : keyOf.rated(r.actor_id, r.media_id);
+      notifIdByKey.set(key, r.id);
+      const yours = yourSide(mine.get(r.media_id), r.rating === null ? null : Number(r.rating));
+      notes.push({
+        key,
+        kind: r.kind,
         tab: 'activity',
-        at: r.happened,
-        who: who(r),
-        media: { id: r.media_id, title: r.title, type: r.kind, cover: r.cover },
-        lead: r.username,
-        rest: r.picked
-          ? ` added ${r.title} to their Top 4.${yours}`
-          : ` rated ${r.title} ★ ${stars(Number(r.theirs ?? 0))}.${yours}`,
-        read: false
+        at: r.created_at,
+        who: person,
+        media: { id: m.id, title: m.name, type: m.media_type, cover: coverMap.get(m.id) ?? null },
+        lead: person.username,
+        rest: r.kind === 'picked'
+          ? ` added ${m.name} to their Top 4.${yours}`
+          : ` rated ${m.name} ★ ${stars(Number(r.rating ?? 0))}.${yours}`,
+        read: !!r.read_at
       });
     }
   }
 
-  if (prefs.streak) for (const n of streakNotes(items, now)) add(n);
+  if (prefs.streak) for (const n of streakNotes(items, now)) addSeen(n);
 
   // a removed review is always told, paused or not: only dismissing hides it.
   // An error just means the database is older than this feature.
@@ -191,10 +247,29 @@ async function askFeed(me: string): Promise<Feed> {
 /** Read and dismissed are the same upsert; only the column differs. */
 async function mark(me: string, keys: readonly string[], patch: { read_at?: string | null; dismissed_at?: string | null }) {
   if (!keys.length) return;
-  const { error } = await supabase
-    .from('notification_seen')
-    .upsert(keys.map(key => ({ user_id: me, key, ...patch })), { onConflict: 'user_id,key' });
-  if (error) throw error;
+  const tableIds = keys.map(k => notifIdByKey.get(k)).filter((id): id is number => id !== undefined);
+  const seenKeys = keys.filter(k => !notifIdByKey.has(k));
+
+  const ops: PromiseLike<unknown>[] = [];
+  if (tableIds.length) {
+    ops.push(
+      supabase
+        .from('notifications')
+        .update(patch)
+        .eq('user_id', me)
+        .in('id', tableIds)
+        .then(({ error }) => { if (error) throw error; })
+    );
+  }
+  if (seenKeys.length) {
+    ops.push(
+      supabase
+        .from('notification_seen')
+        .upsert(seenKeys.map(key => ({ user_id: me, key, ...patch })), { onConflict: 'user_id,key' })
+        .then(({ error }) => { if (error) throw error; })
+    );
+  }
+  await Promise.all(ops);
 }
 
 export const markRead = (me: string, keys: readonly string[]) =>
@@ -222,18 +297,21 @@ export function useBadge(): number {
   const [n, setN] = useState(() => badgeCount(cachedFeed()?.notes ?? []));
   useEffect(() => {
     let alive = true;
-    const ask = () =>
-      fetchFeed()
+    const ask = (force = false) =>
+      fetchFeed(force)
         .then(f => alive && setN(badgeCount(f.notes)))
         .catch(() => {}); // a badge that cannot load is a missing number, not an error
     // the panel force-loads its own copy; without this the bell kept counting an older one
     const loaded = (e: Event) => alive && setN(badgeCount((e as CustomEvent<Feed>).detail.notes));
+    const onChanged = () => void ask(true);
     void ask();
-    window.addEventListener(FEED_CHANGED, ask);
+    const { data: authSub } = supabase.auth.onAuthStateChange(() => void ask(true));
+    window.addEventListener(FEED_CHANGED, onChanged);
     window.addEventListener(FEED_LOADED, loaded);
     return () => {
       alive = false;
-      window.removeEventListener(FEED_CHANGED, ask);
+      authSub.subscription.unsubscribe();
+      window.removeEventListener(FEED_CHANGED, onChanged);
       window.removeEventListener(FEED_LOADED, loaded);
     };
   }, []);

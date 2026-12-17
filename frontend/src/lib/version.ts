@@ -6,7 +6,8 @@ export const LAST_VERSION_KEY = 'ra:last-version';
 
 /** Patch notes shown in the green release banner the first time a user launches a new version. */
 export const PATCH_NOTES: Record<string, string> = {
-  '0.1.0': 'Welcome to RateAnything 0.1.0 — initial desktop release.'
+  '0.1.0': 'Welcome to RateAnything 0.1.0 — initial desktop release.',
+  '0.2.0': 'Updated to 0.2.0 — live Realtime updates, redesigned notifications, and cleaner widgets.'
 };
 
 function parseSemver(version: string): [number, number, number] {
@@ -54,5 +55,38 @@ export function markReleaseSeen(current = APP_VERSION): void {
     localStorage.setItem(LAST_VERSION_KEY, current);
   } catch {
     // ignore storage errors
+  }
+}
+
+type SaucerBridge = {
+  call?: <T = unknown>(name: string, params?: unknown[]) => Promise<T>;
+};
+
+export type UpdateResult =
+  | { kind: 'browser' }
+  | { kind: 'up_to_date' }
+  | { kind: 'restarting' }
+  | { kind: 'error'; message: string };
+
+/**
+ * Shared Velopack updater bridge used by both Settings -> About and the mandatory
+ * UpdateRequired screen; falls back to opening `releaseUrl` in browser builds.
+ */
+export async function checkAndInstallUpdate(releaseUrl = RELEASE_URL): Promise<UpdateResult> {
+  const saucer = (window as Window & { saucer?: SaucerBridge }).saucer;
+  if (!saucer?.call) {
+    window.open(releaseUrl, '_blank', 'noopener,noreferrer');
+    return { kind: 'browser' };
+  }
+  try {
+    const res = await saucer.call<string>('check_and_install_update', []);
+    if (res === 'up_to_date') return { kind: 'up_to_date' };
+    if (res === 'restarting') return { kind: 'restarting' };
+    if (res?.startsWith('error:')) {
+      return { kind: 'error', message: res.slice(6) || 'Could not check for updates.' };
+    }
+    return { kind: 'up_to_date' };
+  } catch (e) {
+    return { kind: 'error', message: e instanceof Error ? e.message : 'Could not check for updates.' };
   }
 }

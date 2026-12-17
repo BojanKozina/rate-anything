@@ -63,8 +63,10 @@ vi.mock('./api', () => ({
 // Both boot a Supabase client at import time, which needs a browser it has not got.
 vi.mock('@/app/layout/LiquidAdd', () => ({ openAdd: vi.fn(), default: () => null }));
 vi.mock('@/features/library/api', () => ({
+  FRESH_MS: 60_000,
   cachedLibrary: () => [],
   fetchLibrary: vi.fn(async () => []),
+  onLibraryChange: () => () => {},
   errText: (_e: unknown, fallback: string) => fallback
 }));
 vi.mock('@/app/layout/AppDock', () => ({ default: () => null }));

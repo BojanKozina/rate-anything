@@ -1,8 +1,8 @@
 /**
  * The app-wide switches from the Dev Console (maintenance, banner, minimum version),
  * plus two things about the signed-in user: are they a dev, are they suspended.
- * Asked for every 15 seconds, whenever the window comes back into focus, and
- * whenever the session changes.
+ * Fetched once on startup, whenever the session changes, and pushed live via
+ * Supabase Realtime on `public.app_settings`.
  */
 import { useSyncExternalStore } from 'react';
 import { supabase } from './supabaseClient';
@@ -29,22 +29,27 @@ const set = (next: AppStatus) => {
 /** Asks now. Resolves to the answer, or to what was known before when it fails. */
 export async function refreshStatus(): Promise<AppStatus | null> {
   const { data, error } = await supabase.rpc('app_status');
-  if (!error && data) set(data as AppStatus);
+  if (!error && data) {
+    set(data as AppStatus);
+  }
   return status;
 }
 
-// one small query; at a minute, switching maintenance on looked like it did nothing
-export const POLL_MS = 15_000;
 let started = false;
 function start() {
   if (started || typeof window === 'undefined') return;
   started = true;
   void refreshStatus();
-  setInterval(() => void refreshStatus(), POLL_MS);
-  window.addEventListener('focus', () => void refreshStatus());
   supabase.auth.onAuthStateChange(event => {
     if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') void refreshStatus();
   });
+  if (typeof supabase.channel === 'function') {
+    supabase
+      .channel('app_settings_changes')
+      .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'app_settings' }, () => void refreshStatus())
+      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'app_settings' }, () => void refreshStatus())
+      .subscribe();
+  }
 }
 
 export function useAppStatus(): AppStatus | null {
