@@ -6,8 +6,9 @@ export const LAST_VERSION_KEY = 'ra:last-version';
 
 /** Patch notes shown in the green release banner the first time a user launches a new version. */
 export const PATCH_NOTES: Record<string, string> = {
-  '0.1.0': 'Welcome to RateAnything 0.1.0 — initial desktop release.',
-  '0.2.0': 'Updated to 0.2.0 — live Realtime updates, redesigned notifications, and cleaner widgets.'
+  '0.1.0': 'Initial desktop release.',
+  '0.2.0': 'Live Realtime updates, redesigned notifications, and cleaner widgets.',
+  '0.2.1': 'Notification and profile fixes, refreshed presets, and smoother home loading.'
 };
 
 function parseSemver(version: string): [number, number, number] {
@@ -43,7 +44,7 @@ export function readUnseenRelease(current = APP_VERSION): { version: string; tex
       return null;
     }
     if (prev === current) return null;
-    const text = PATCH_NOTES[current] ?? `Updated to ${current}.`;
+    const text = PATCH_NOTES[current] ?? 'Bug fixes and improvements.';
     return { version: current, text };
   } catch {
     return null;

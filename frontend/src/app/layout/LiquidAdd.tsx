@@ -278,7 +278,7 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
     return {
       transform: `translate(${x}px,${y}px) scale(${isOpen ? 1 : 0})`,
       transition: isOpen
-        ? `transform .6s cubic-bezier(.34,1.4,.64,1) ${i * 0.05}s, opacity .18s ${0.08 + i * 0.05}s`
+        ? `transform .45s cubic-bezier(.16,1,.3,1) ${i * 0.05}s, opacity .18s ${0.08 + i * 0.05}s`
         : 'transform .28s cubic-bezier(.55,0,.45,1), opacity .18s'
     };
   };
@@ -455,7 +455,7 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
             style={{ left: -at.w / 2, top: -at.h / 2, width: at.w, height: at.h, opacity: base ? 1 : 0, pointerEvents: base ? 'auto' : 'none' }}
           >
             <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" aria-hidden="true"
-              style={{ transform: `rotate(${isOpen ? 135 : 0}deg)`, transition: 'transform .35s cubic-bezier(.34,1.45,.64,1)' }}>
+              style={{ transform: `rotate(${isOpen ? 135 : 0}deg)`, transition: 'transform .3s cubic-bezier(.16,1,.3,1)' }}>
               <path d="M12 5v14M5 12h14" />
             </svg>
           </button>

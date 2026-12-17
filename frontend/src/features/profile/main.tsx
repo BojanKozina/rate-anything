@@ -70,8 +70,9 @@ export function Favourites({ favs, editing, mine, onOpen, onRemove, onPick }: {
   return (
     <section aria-label="Favourites" className="grid max-w-155 grid-cols-4 gap-4">
       {favs.map(f => (
-        <div key={f.mediaId} className="relative flex min-w-0 flex-col gap-2">
-          <button type="button" onClick={() => onOpen(f.kind, f.mediaId)} className="cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-white">
+        <div key={f.mediaId} className="fav-tile relative flex min-w-0 flex-col gap-2">
+          <button type="button" onClick={() => onOpen(f.kind, f.mediaId)} title={f.title}
+                  className="fav-open fav-cover cursor-pointer rounded-lg focus-visible:outline-2 focus-visible:outline-white">
             <Cover src={f.cover} alt={f.title} className="aspect-3/4 w-full rounded-lg" />
           </button>
           {editing && (
@@ -80,9 +81,10 @@ export function Favourites({ favs, editing, mine, onOpen, onRemove, onPick }: {
               <Close size={12} />
             </button>
           )}
-          <span className="flex min-w-0 items-center gap-1.5 text-[13px] font-bold">
+          <button type="button" onClick={() => onOpen(f.kind, f.mediaId)} title={f.title}
+                  className="fav-open fav-title flex min-w-0 cursor-pointer items-center gap-1.5 rounded-control text-left text-[13px] font-bold text-white/90 transition-colors focus-visible:outline-2 focus-visible:outline-white">
             <Dot type={f.kind} /><span className="truncate">{f.title}</span>
-          </span>
+          </button>
         </div>
       ))}
       {Array.from({ length: empty }, (_, i) => (

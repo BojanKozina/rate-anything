@@ -535,7 +535,7 @@ function Year({ ctx, media, onMedia, w }: WidgetProps) {
               opacity: hover === null || hover === 12 ? 1 : 0.45
             }}
           >
-            {/* the same stack as a month, striped: the colours say what, the stripes say "no month" */}
+            {/* the same stack as a month, outlined softly to distinguish undated items */}
             {stats.undatedTypes.map(k =>
               k.count && (media === 'all' || media === k.type) ? (
                 <span
@@ -543,13 +543,15 @@ function Year({ ctx, media, onMedia, w }: WidgetProps) {
                   style={{
                     flexGrow: k.count,
                     flexBasis: 0,
-                    background: `repeating-linear-gradient(135deg, ${MEDIA_META[k.type].colour} 0 3px, color-mix(in oklab, ${MEDIA_META[k.type].colour} 35%, transparent) 3px 6px)`
+                    background: `color-mix(in oklab, ${MEDIA_META[k.type].colour} 55%, transparent)`,
+                    outline: `1px dashed ${MEDIA_META[k.type].colour}`,
+                    outlineOffset: '-1px'
                   }}
                 />
               ) : null
             )}
           </div>
-          <span className="pointer-events-none absolute -bottom-4 inset-x-0 text-center text-micro text-white/40">?</span>
+          <span className="pointer-events-none absolute -bottom-4 inset-x-0 text-center text-micro text-white/60">?</span>
         </div>
       </div>
 
@@ -697,7 +699,7 @@ function Friends({ ctx, media, onMedia }: WidgetProps) {
                     <span className="truncate text-meta text-white/75">
                       {f.verb} <span className="font-bold text-white">{f.title}</span>
                     </span>
-                    <span className="text-micro text-white/50">
+                    <span className="text-micro text-white/60">
                       {TYPE_LABEL[f.type]}
                       {f.rating > 0 && <span className="text-amber"> · ★ {f.rating}</span>} · {ago(f.at, ctx.now)}
                     </span>
@@ -718,7 +720,7 @@ function Friends({ ctx, media, onMedia }: WidgetProps) {
         </div>
       )}
       {hidden > 0 && (
-        <p className="m-0 text-[12px] text-white/45">
+        <p className="m-0 text-[12px] text-white/60">
           {hidden} {hidden === 1 ? 'item' : 'items'} hidden from people you muted or blocked
         </p>
       )}
@@ -1049,14 +1051,15 @@ function Activity({ ctx, media, onMedia, h }: WidgetProps) {
                   }
                 : undefined
             }
-            className="flex items-center justify-center font-extrabold text-white/70"
+            className="flex items-center justify-center font-extrabold text-white/80"
             style={{
-              fontSize: 'calc(var(--cell) * .6)',
+              fontSize: 'max(11px, calc(var(--cell) * .65))',
               cursor: h > 1 && map.undated ? 'pointer' : 'default',
               borderRadius: 'calc(var(--cell) / 4)',
               background: map.undated
-                ? `repeating-linear-gradient(135deg, rgba(${rgb},${level(map.undated, Math.max(map.max, map.undated))}) 0 2px, rgba(${rgb},.15) 2px 4px)`
+                ? `rgba(${rgb},${(level(map.undated, Math.max(map.max, map.undated)) * 0.5).toFixed(2)})`
                 : 'rgba(255,255,255,.06)',
+              border: map.undated ? `1px dashed rgba(${rgb},.75)` : undefined,
               outline: q ? '1.5px solid #fff' : 'none',
               outlineOffset: '1px',
               transform: q ? 'scale(1.3)' : undefined,

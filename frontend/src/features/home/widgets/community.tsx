@@ -242,7 +242,7 @@ function PickCard({
       <div className={`flex min-w-0 flex-1 flex-col ${compact ? 'gap-0.5' : 'gap-1.5'}`}>
         <span className={`truncate font-extrabold ${compact ? 'text-micro' : 'text-meta'}`}>
           <span style={{ color: `rgb(var(--media-${pick.type}, 255 255 255))` }}>{TYPE_LABEL[pick.type]}</span>
-          <span className="text-white/40"> · </span>
+          <span className="text-white/55"> · </span>
           <span style={{ color: 'var(--color-mint)' }}>{pick.match}% match</span>
         </span>
         <button
@@ -256,7 +256,7 @@ function PickCard({
         {compact ? (
           <div className="flex items-center gap-2 pt-0.5">
             <BacklogButton on={shelved} onToggle={onShelve} />
-            <span className="min-w-0 truncate text-micro text-white/55">{pick.reason}</span>
+            <span className="min-w-0 truncate text-micro text-white/65">{pick.reason}</span>
           </div>
         ) : (
           <>
@@ -461,7 +461,7 @@ export function TasteTwin({ ctx, media, onMedia }: WidgetProps) {
                 <span className="truncate text-body font-extrabold group-hover:underline" style={{ color: swatch }}>
                   {twin.username}
                 </span>
-                <span className="truncate text-micro text-white/55">
+                <span className="truncate text-micro text-white/65">
                   You agree on {twin.agree} of {twin.shared} {shared}
                 </span>
               </span>
@@ -477,7 +477,7 @@ export function TasteTwin({ ctx, media, onMedia }: WidgetProps) {
           </div>
         </div>
         {twin.pick && (
-          <div className="flex w-full shrink-0 items-center gap-2.5 rounded-card bg-white/4 p-2 text-left">
+          <div className="flex w-full shrink-0 items-center gap-2.5 border-t border-white/8 pt-2.5 text-left">
             <button
               type="button"
               onClick={() => open(twin.pick!.type, twin.pick!.mediaId)}

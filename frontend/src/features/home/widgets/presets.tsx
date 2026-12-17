@@ -83,7 +83,7 @@ export function Presets({
                       someone who cannot tell the coral border from the white one */}
                   {on && <span className="text-coral"> ✓</span>}
                 </span>
-                <span className="text-micro leading-snug text-white/55">{desc}</span>
+                <span className="text-micro leading-snug text-white/65">{desc}</span>
               </span>
             </button>
           );

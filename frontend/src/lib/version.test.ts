@@ -10,7 +10,7 @@ describe('version', () => {
 
   it('matches the version in package.json', () => {
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toBe('0.2.0');
+    expect(APP_VERSION).toBe('0.2.1');
   });
 
   it('compares semver versions accurately', () => {
@@ -50,7 +50,7 @@ describe('version', () => {
     expect(localStorage.getItem(LAST_VERSION_KEY)).toBe('0.1.0');
 
     const unseen = readUnseenRelease('0.1.1');
-    expect(unseen).toEqual({ version: '0.1.1', text: 'Updated to 0.1.1.' });
+    expect(unseen).toEqual({ version: '0.1.1', text: 'Bug fixes and improvements.' });
 
     markReleaseSeen('0.1.1');
     expect(localStorage.getItem(LAST_VERSION_KEY)).toBe('0.1.1');

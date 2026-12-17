@@ -152,7 +152,7 @@ const ATLAS_TILE = 128;
 const WAVE_UNIT = 520;
 const RIPPLE_CELL = 8;
 const RIPPLE_RATE = 60;
-const PIXEL_BUDGET = 4.5e6;
+const PIXEL_BUDGET = 1.8e6;
 const INTRO_SECONDS = 2;
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), max);
@@ -547,12 +547,18 @@ const PatternWaves = ({
     const container = containerRef.current;
     if (!container) return undefined;
 
-    const renderer = new Renderer({ alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
-    const gl = renderer.gl;
-    if (!renderer.isWebgl2) {
-      gl.getExtension('WEBGL_lose_context')?.loseContext();
-      return undefined;
-    }
+    let cancelled = false;
+    let teardown: (() => void) | undefined;
+
+    const mount = () => {
+      if (cancelled) return;
+
+      const renderer = new Renderer({ alpha: true, premultipliedAlpha: true, antialias: false, depth: false });
+      const gl = renderer.gl;
+      if (!renderer.isWebgl2) {
+        gl.getExtension('WEBGL_lose_context')?.loseContext();
+        return;
+      }
     gl.clearColor(0, 0, 0, 0);
     const canvas = gl.canvas;
     canvas.style.display = 'block';
@@ -680,6 +686,7 @@ const PatternWaves = ({
     let height = 1;
     let raf = 0;
     let last = performance.now();
+    let lastDrawn = 0;
     let time = 0;
     let introClock = 0;
     let visible = true;
@@ -692,7 +699,7 @@ const PatternWaves = ({
     const pointer = { x: 0, y: 0, inside: false, placed: false, lastX: 0, lastY: 0, burst: 0 };
 
     const buildRipple = () => {
-      if (!floatTargets) return;
+      if (!floatTargets || !settingsRef.current?.interactive) return;
       const w = clamp(Math.ceil(width / RIPPLE_CELL), 4, 512);
       const h = clamp(Math.ceil(height / RIPPLE_CELL), 4, 512);
       if (ripple && ripple.width === w && ripple.height === h) return;
@@ -726,11 +733,11 @@ const PatternWaves = ({
     const resize = () => {
       width = Math.max(1, container.clientWidth);
       height = Math.max(1, container.clientHeight);
-      renderer.dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(PIXEL_BUDGET / (width * height)));
+      renderer.dpr = Math.min(window.devicePixelRatio || 1, 1.5, Math.sqrt(PIXEL_BUDGET / (width * height)));
       renderer.setSize(width, height);
       buildRipple();
       dirty = true;
-      renderNow();
+      start();
     };
 
     const stepRipple = (field: RippleField, s: Settings, dt: number) => {
@@ -762,9 +769,15 @@ const PatternWaves = ({
       raf = 0;
       if (!alive) return;
       const s = settingsRef.current;
+      if (!s) return;
+      const ambientOnly = !dirty && introClock >= 1 && now >= rippleUntil;
+      if (ambientOnly && now - lastDrawn < 32) {
+        if (visible) raf = requestAnimationFrame(frame);
+        return;
+      }
+      lastDrawn = now;
       const dt = Math.min(0.05, Math.max(1 / 240, (now - last) / 1000));
       last = now;
-      if (!s) return;
 
       const moving = !s.paused && !reducedMotion && s.speed !== 0;
       if (moving) time += dt * s.speed;
@@ -855,16 +868,6 @@ const PatternWaves = ({
       raf = requestAnimationFrame(frame);
     };
 
-
-    const renderNow = () => {
-      if (!alive || !visible) return;
-      if (raf) {
-        cancelAnimationFrame(raf);   // drop the pending frame, we draw right now instead
-        raf = 0;
-      }
-      frame(performance.now());
-    };
-
     const locate = (e: PointerEvent) => {
       const rect = container.getBoundingClientRect();
       const x = e.clientX - rect.left;
@@ -933,7 +936,7 @@ const PatternWaves = ({
     };
     resize();
 
-    return () => {
+    teardown = () => {
       alive = false;
       visible = false;
       cancelAnimationFrame(raf);
@@ -954,6 +957,18 @@ const PatternWaves = ({
       gl.deleteTexture(atlasTexture.texture);
       gl.getExtension('WEBGL_lose_context')?.loseContext();
       if (canvas.parentNode) canvas.parentNode.removeChild(canvas);
+    };
+    };
+
+    let bootRaf = 0;
+    const bootTimer = setTimeout(() => {
+      if (!cancelled) bootRaf = requestAnimationFrame(mount);
+    }, 160);
+    return () => {
+      cancelled = true;
+      clearTimeout(bootTimer);
+      cancelAnimationFrame(bootRaf);
+      teardown?.();
     };
   }, []);
 

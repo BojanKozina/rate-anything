@@ -48,7 +48,7 @@ export const useOpenItem = () => {
  */
 export function Tile({ children }: { children: React.ReactNode }) {
   return (
-    <div className="relative h-full w-full overflow-hidden rounded-panel border border-white/9 bg-[rgba(18,14,16,.72)] backdrop-blur-[14px] [container-type:size]">
+    <div className="relative h-full w-full overflow-hidden rounded-panel border border-white/9 bg-[rgba(18,14,16,.88)] [container-type:size]">
       {children}
     </div>
   );
@@ -65,7 +65,7 @@ export function Title({ children }: { children: React.ReactNode }) {
 
 /** A count beside the title — "1 of 6", "12 updates". Never shrinks. */
 export function Count({ children }: { children: React.ReactNode }) {
-  return <span className="shrink-0 whitespace-nowrap text-meta text-white/50 tabular-nums">{children}</span>;
+  return <span className="shrink-0 whitespace-nowrap text-meta text-white/60 tabular-nums">{children}</span>;
 }
 
 /**
@@ -261,7 +261,7 @@ export function EmptyState({
           {icon}
         </span>
         <span className="text-meta font-bold leading-tight text-white/90">{title}</span>
-        <p className="es-empty-desc text-micro leading-[1.45] text-white/50 [text-wrap:pretty]">{children}</p>
+        <p className="es-empty-desc text-[12px] leading-[1.45] text-white/65 [text-wrap:pretty]">{children}</p>
         {action && (
           <button
             type="button"

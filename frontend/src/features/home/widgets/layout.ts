@@ -130,10 +130,10 @@ const DEFAULT: [Kind, number, number, number, number][] = [
   ['continue', 0, 0, 8, 2],
   ['year', 8, 0, 4, 2],
   ['taste', 0, 2, 8, 1],
-  ['otd', 8, 2, 4, 1],
+  ['ratings', 8, 2, 4, 1],
   ['friends', 0, 3, 4, 2],
-  ['favs', 4, 3, 8, 1],
-  ['ratings', 4, 4, 4, 1]
+  ['streak', 4, 3, 8, 1],
+  ['because', 4, 4, 8, 1]
 ];
 
 export const defaultLayout = (): Widget[] =>
@@ -150,16 +150,15 @@ export type Rows = [Kind, number, number, number, number][];
  * a preset, watch it apply, and find the default home waiting for them after a reload.
  */
 export const LAYOUTS: [string, string, Rows][] = [
-  ['Balanced', 'Your progress, your stats and your friends, in equal parts.', DEFAULT],
-  ['Catch up', 'Leads with what you’re playing, watching and reading, then your backlog.', [
+  ['Balanced', 'Your progress, activity, taste picks and friends, without gaps.', DEFAULT],
+  ['Catch up', 'Leads with what you’re on, then backlog nudges, quick rates and picks.', [
     ['continue', 0, 0, 12, 2],
     ['nudge', 0, 2, 4, 1],
     ['spin', 4, 2, 4, 1],
     ['otd', 8, 2, 4, 1],
     // finished but unrated is the other thing waiting on you, and what to start next
     ['qrate', 0, 3, 4, 1],
-    ['because', 4, 3, 8, 1],
-    ['favs', 0, 4, 12, 1]
+    ['because', 4, 3, 8, 1]
   ]],
   ['Stats', 'Your year in numbers: the activity grid, totals and how you rate.', [
     ['streak', 0, 0, 12, 2],
@@ -171,16 +170,13 @@ export const LAYOUTS: [string, string, Rows][] = [
     ['hot', 0, 4, 8, 1],
     ['qrate', 8, 4, 4, 1]
   ]],
-  ['Social', 'Leads with what friends just finished, then your taste twin and the hot takes.', [
+  ['Social', 'Leads with friends, picks for you, your taste twin and hot takes.', [
     ['friends', 0, 0, 4, 3],
     ['continue', 4, 0, 8, 2],
-    ['favs', 4, 2, 8, 1],
-    // the two that are about people you have never met
+    ['because', 4, 2, 8, 1],
     ['twin', 0, 3, 4, 1],
-    ['hot', 4, 3, 8, 1],
-    ['otd', 0, 4, 4, 1],
-    ['nudge', 4, 4, 4, 1],
-    ['spin', 8, 4, 4, 1]
+    ['hot', 4, 3, 4, 1],
+    ['favs', 8, 3, 4, 1]
   ]],
   ['Minimal', 'Just what you’re on and your activity grid, nothing else.', [
     ['continue', 0, 0, 12, 2],

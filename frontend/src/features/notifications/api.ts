@@ -103,11 +103,10 @@ async function askFeed(me: string): Promise<Feed> {
   if (seen.error) throw seen.error;
 
   const rows = (notifRes.data ?? []) as NotifRow[];
-  const hasRequests = rows.some(r => r.kind === 'request');
   const actorIds = [...new Set(rows.map(r => r.actor_id).filter((x): x is string => Boolean(x)))];
   const mediaIds = [...new Set(rows.map(r => r.media_id).filter((x): x is number => x !== null))];
 
-  const [actorsRes, mediaRes, coversRes, newsRes] = await Promise.all([
+  const [actorsRes, mediaRes, coversRes] = await Promise.all([
     actorIds.length
       ? supabase.from('profiles').select('id, username, profile_image_url, avatar_color').in('id', actorIds)
       : Promise.resolve({ data: [] as ActorRow[], error: null }),
@@ -116,21 +115,11 @@ async function askFeed(me: string): Promise<Feed> {
       : Promise.resolve({ data: [] as MediaRow[], error: null }),
     mediaIds.length
       ? supabase.from('media_assets').select('media_id, path').in('media_id', mediaIds).eq('asset_type', 'cover')
-      : Promise.resolve({ data: [] as CoverRow[], error: null }),
-    hasRequests
-      ? supabase.rpc('friend_news')
-      : Promise.resolve({ data: [] as { kind: string; who: string; mutual: number | null; taste: number | null }[], error: null })
+      : Promise.resolve({ data: [] as CoverRow[], error: null })
   ]);
   if (actorsRes.error) throw actorsRes.error;
   if (mediaRes.error) throw mediaRes.error;
   if (coversRes.error) throw coversRes.error;
-
-  const reqStats = new Map<string, { mutual: number; taste: number | null }>();
-  if (!newsRes.error) {
-    for (const n of (newsRes.data ?? []) as { kind: string; who: string; mutual: number | null; taste: number | null }[]) {
-      if (n.kind === 'request') reqStats.set(n.who, { mutual: n.mutual ?? 0, taste: n.taste ?? null });
-    }
-  }
 
   const actors = new Map(((actorsRes.data ?? []) as ActorRow[]).map(a => [a.id, a]));
   const mediaMap = new Map(((mediaRes.data ?? []) as MediaRow[]).map(m => [m.id, m]));
@@ -161,7 +150,6 @@ async function askFeed(me: string): Promise<Feed> {
       if (!prefs.requests) continue;
       const key = keyOf.request(r.actor_id);
       notifIdByKey.set(key, r.id);
-      const stats = reqStats.get(r.actor_id);
       notes.push({
         key,
         kind: 'request',
@@ -171,7 +159,7 @@ async function askFeed(me: string): Promise<Feed> {
         media: null,
         lead: person.username,
         rest: ' wants to be friends.',
-        meta: requestMeta(stats?.mutual ?? 0, stats?.taste ?? null, r.created_at, now),
+        meta: requestMeta(0, null, r.created_at, now),
         read: !!r.read_at
       });
     } else if (r.kind === 'accepted') {

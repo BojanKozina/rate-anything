@@ -73,8 +73,7 @@ export function FinishRate({
       aria-label={`Rate ${item.title}`}
       className="absolute inset-0 z-[4] flex items-center justify-center px-[clamp(20px,5cqw,56px)] py-[clamp(14px,4cqh,26px)] backdrop-blur-[8px]"
       style={{
-        background:
-          'radial-gradient(80% 90% at 30% 50%, rgba(255,113,113,.16), transparent 70%), rgba(12,9,11,.86)',
+        background: 'rgba(18, 14, 16, .92)',
         ...(reduced
           ? {}
           : {

@@ -336,6 +336,10 @@ export async function saveProfile(me: string, patch: ProfilePatch) {
   if (!Object.keys(patch).length) return;
   const { error } = await supabase.from('profiles').update(patch).eq('id', me);
   if (error) throw error;
+  if (patch.username) {
+    await supabase.auth.updateUser({ data: { username: patch.username } }).catch(() => {});
+  }
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('ra-friends-changed'));
 }
 
 /**

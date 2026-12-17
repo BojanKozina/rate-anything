@@ -333,8 +333,8 @@ const press = async (el: Element, key: string, shiftKey = false) => {
 };
 
 /** A sheet card, by the size group it holds — the card itself is the drag handle. */
-const cardFor = (kind: 'streak' | 'friends' | 'spin' | 'nudge' | 'year') => {
-  const label = { streak: 'Activity', friends: 'Friends', spin: 'Can’t pick?', nudge: 'Backlog check', year: 'Year so far' }[kind];
+const cardFor = (kind: 'favs' | 'streak' | 'friends' | 'spin' | 'nudge' | 'year') => {
+  const label = { favs: 'Favourites', streak: 'Activity', friends: 'Friends', spin: 'Can’t pick?', nudge: 'Backlog check', year: 'Year so far' }[kind];
   return [...host.querySelectorAll('[role="dialog"] [role="button"]')].find(
     c => c.querySelector(`[aria-label="${label} size"]`)
   )!;
@@ -692,49 +692,49 @@ describe('rearranging', () => {
     await mount(grid({ editing: true }));
     const before = defaultLayout().length;
 
-    await click(host.querySelector('[aria-label="Remove Favourites"]'));
+    await click(host.querySelector('[aria-label="Remove Your ratings"]'));
     expect(host.querySelectorAll('[data-tile]')).toHaveLength(before - 1);
-    expect(host.textContent).not.toContain('Favourites removed');
+    expect(host.textContent).not.toContain('Your ratings removed');
 
     // nothing is lost: it goes straight back into the sheet to be dragged out again
     await openSheet();
-    expect(host.querySelector('[role="dialog"]')!.textContent).toContain('Favourites');
+    expect(host.querySelector('[role="dialog"]')!.textContent).toContain('Your ratings');
   });
 
   it('saves the removal rather than waiting on an undo window', async () => {
     await mount(grid({ editing: true }));
-    await click(host.querySelector('[aria-label="Remove Favourites"]'));
+    await click(host.querySelector('[aria-label="Remove Your ratings"]'));
     await act(async () => void (await new Promise(r => setTimeout(r, 900))));
-    expect(saved.mock.calls.at(-1)![1]).not.toContainEqual(expect.objectContaining({ kind: 'favs' }));
+    expect(saved.mock.calls.at(-1)![1]).not.toContainEqual(expect.objectContaining({ kind: 'ratings' }));
   });
 
   it('adds a widget from the sheet at its default size', async () => {
     await mount(grid({ editing: true }));
-    expect(host.querySelector('[data-tile="streak"]')).toBeNull();
+    expect(host.querySelector('[data-tile="favs"]')).toBeNull();
 
     await openSheet();
     // Enter on the card is the keyboard route now the Add button is gone
-    await press(cardFor('streak'), 'Enter');
+    await press(cardFor('favs'), 'Enter');
 
-    expect(host.querySelector('[data-tile="streak"]')).not.toBeNull();
+    expect(host.querySelector('[data-tile="favs"]')).not.toBeNull();
     // and it is gone from the sheet, because it is on the home now
     await openSheet();
-    expect(host.querySelector('[role="dialog"]')!.textContent).not.toContain('Activity');
+    expect(host.querySelector('[role="dialog"]')!.textContent).not.toContain('Favourites');
   });
 
   it('pre-selects a widget’s default size, not the smallest it allows', async () => {
-    // Activity is [6,12,1,2] and defaults to 8x1; sizeOptions is ordered by area, so
-    // the first button is 6x1 and taking it would place every widget undersized
+    // Favourites is [4,12,1,2] and defaults to 8x1; sizeOptions is ordered by area, so
+    // the first button is 4x1 and taking it would place every widget undersized
     await mount(grid({ editing: true }));
     await openSheet();
-    const sizes = host.querySelector('[aria-label="Activity size"]')!;
+    const sizes = host.querySelector('[aria-label="Favourites size"]')!;
     const on = [...sizes.querySelectorAll('[role="radio"]')].find(b => b.getAttribute('aria-checked') === 'true');
     expect(on!.textContent).toBe('8×1');
 
-    await press(cardFor('streak'), 'Enter');
+    await press(cardFor('favs'), 'Enter');
     await act(async () => void (await new Promise(r => setTimeout(r, 900))));
     expect(saved.mock.calls.at(-1)![1])
-      .toContainEqual(expect.objectContaining({ kind: 'streak', w: 8, h: 1 }));
+      .toContainEqual(expect.objectContaining({ kind: 'favs', w: 8, h: 1 }));
   });
 
   it('moves a focused tile with the arrow keys and announces it', async () => {
@@ -742,7 +742,7 @@ describe('rearranging', () => {
     const tile = host.querySelector('[data-tile="continue"]')!;
 
     await press(tile, 'ArrowRight');
-    expect(host.querySelector('[aria-live="polite"]')!.textContent)
+    expect(host.querySelector('p.sr-only[aria-live="polite"]')!.textContent)
       .toBe('Continue moved to column 2, row 1');
   });
 
@@ -752,7 +752,7 @@ describe('rearranging', () => {
     const tile = host.querySelector('[data-tile="otd"]')!;
 
     await press(tile, 'ArrowRight', true);
-    expect(host.querySelector('[aria-live="polite"]')!.textContent)
+    expect(host.querySelector('p.sr-only[aria-live="polite"]')!.textContent)
       .toBe('On this day resized to 6 by 1, Half');
   });
 
@@ -763,7 +763,7 @@ describe('rearranging', () => {
 
     for (let i = 0; i < 20; i++) await press(tile, 'ArrowRight');
     // 12 columns, 4 wide: the furthest left edge is column 9
-    expect(host.querySelector('[aria-live="polite"]')!.textContent)
+    expect(host.querySelector('p.sr-only[aria-live="polite"]')!.textContent)
       .toBe('On this day moved to column 9, row 1');
   });
 
@@ -1037,14 +1037,14 @@ describe('double-clicking away from the grid', () => {
     await mount(grid({ editing: true, onEditing }));
 
     // change something, then leave inside the debounce window
-    await click(host.querySelector('[data-tile="otd"] [aria-label^="Filter"]'));
+    await click(host.querySelector('[data-tile="ratings"] [aria-label^="Filter"]'));
     await click([...host.querySelectorAll('[role="menuitemradio"]')].find(b => b.textContent === 'Books')!);
     await dbl(document.body);
     // the page reacts to onEditing(false) by re-rendering with editing off
     await mount(grid({ editing: false, onEditing }));
 
     expect(saved).toHaveBeenCalledWith('me', expect.arrayContaining([
-      expect.objectContaining({ kind: 'otd', media: 'book' })
+      expect.objectContaining({ kind: 'ratings', media: 'book' })
     ]));
   });
 });
@@ -1189,7 +1189,7 @@ describe('press and hold to edit', () => {
 });
 
 describe('dragging a widget out of the sheet', () => {
-  const openWith = async (kind: 'streak' = 'streak') => {
+  const openWith = async (kind: 'favs' = 'favs') => {
     await mount(grid({ editing: true }));
     stubGrid();
     await openSheet();
@@ -1231,7 +1231,7 @@ describe('dragging a widget out of the sheet', () => {
     const card = await openWith();
     await grab(card);
     await pointer('pointermove', 430, 880);
-    // Activity defaults to 8x1, and Continue in the default layout is also 8 wide,
+    // Favourites defaults to 8x1, and Continue in the default layout is also 8 wide,
     // so the ghost has to measure exactly the same as a real tile of that span
     const eightWide = box(host.querySelector('[data-tile="continue"]')!.closest('.react-grid-item')!).width;
     expect(Math.round(parseFloat(ghostEl()!.style.width))).toBe(eightWide);
@@ -1255,7 +1255,7 @@ describe('dragging a widget out of the sheet', () => {
 
     // the incoming tile is in the grid already, so the neighbours have moved aside
     expect(host.querySelectorAll('[data-tile]')).toHaveLength(before + 1);
-    expect(host.querySelector('[data-tile="streak"]')).not.toBeNull();
+    expect(host.querySelector('[data-tile="favs"]')).not.toBeNull();
     // but nothing is saved until it is dropped
     expect(saved).not.toHaveBeenCalled();
   });
@@ -1270,10 +1270,10 @@ describe('dragging a widget out of the sheet', () => {
     await act(async () => void (await new Promise(r => setTimeout(r, 900))));
 
     const placed = saved.mock.calls.at(-1)![1] as { kind: string; x: number; y: number }[];
-    const streak = placed.find(w => w.kind === 'streak')!;
-    expect(streak).toMatchObject({ w: 8, h: 1 });
+    const favs = placed.find(w => w.kind === 'favs')!;
+    expect(favs).toMatchObject({ w: 8, h: 1 });
     // dropped low and right, so not the top-left hole firstFree would have picked
-    expect(streak.y).toBeGreaterThan(0);
+    expect(favs.y).toBeGreaterThan(0);
   });
 
   it('throws it away when released over the cancel strip', async () => {
@@ -1281,10 +1281,10 @@ describe('dragging a widget out of the sheet', () => {
     await grab(card);
     await pointer('pointermove', 430, 880);
     await pointer('pointermove', 400, 200); // over the grid first
-    expect(host.querySelector('[data-tile="streak"]')).not.toBeNull();
+    expect(host.querySelector('[data-tile="favs"]')).not.toBeNull();
 
     await pointer('pointermove', 400, window.innerHeight - 20);
-    expect(host.querySelector('[data-tile="streak"]')).toBeNull();
+    expect(host.querySelector('[data-tile="favs"]')).toBeNull();
 
     await pointer('pointerup', 400, window.innerHeight - 20);
     expect(ghostEl()).toBeNull();
@@ -1300,7 +1300,7 @@ describe('dragging a widget out of the sheet', () => {
     // off the right-hand edge, past the 80px the target zone reaches out
     await pointer('pointermove', 1400, 400);
     await pointer('pointerup', 1400, 400);
-    expect(host.querySelector('[data-tile="streak"]')).toBeNull();
+    expect(host.querySelector('[data-tile="favs"]')).toBeNull();
     expect(saved).not.toHaveBeenCalled();
   });
 
@@ -1314,7 +1314,7 @@ describe('dragging a widget out of the sheet', () => {
       window.dispatchEvent(new window.KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
     });
     expect(ghostEl()).toBeNull();
-    expect(host.querySelector('[data-tile="streak"]')).toBeNull();
+    expect(host.querySelector('[data-tile="favs"]')).toBeNull();
     expect(host.querySelector('[role="dialog"]')!.hasAttribute('inert')).toBe(false);
   });
 
@@ -1355,7 +1355,7 @@ describe('the cancel rail', () => {
     await mount(grid({ editing: true }));
     stubGrid();
     await openSheet();
-    const card = cardFor('streak');
+    const card = cardFor('favs');
     await grab(card);
     await pointer('pointermove', 430, 880);
     await pointer('pointermove', 400, 200);
@@ -1379,7 +1379,7 @@ describe('the cancel rail', () => {
     expect(plus()).not.toBeNull();
 
     await openSheet();
-    await grab(cardFor('streak'));
+    await grab(cardFor('favs'));
     await pointer('pointermove', 430, 880);
     expect(plus()).toBeNull();
 
@@ -1395,7 +1395,7 @@ describe('the drag ghost', () => {
     await mount(grid({ editing: true }));
     stubGrid();
     await openSheet();
-    await grab(cardFor('streak'), 400, 900);
+    await grab(cardFor('favs'), 400, 900);
     await pointer('pointermove', 430, 880);
 
     const t = ghostEl()!.style.transform;
@@ -1413,7 +1413,7 @@ describe('the drag ghost', () => {
     await mount(grid({ editing: true }));
     stubGrid();
     await openSheet();
-    await grab(cardFor('streak'), 400, 900);
+    await grab(cardFor('favs'), 400, 900);
     await pointer('pointermove', 430, 880);
     await pointer('pointermove', 600, 300, 40);
     expect(ghostEl()!.style.transform).toMatch(/^translate\([-\d.]+px, [-\d.]+px\)$/);
@@ -1427,7 +1427,7 @@ describe('the drag ghost', () => {
     await mount(grid({ editing: true }));
     stubGrid();
     await openSheet();
-    await grab(cardFor('streak'), 400, 900);
+    await grab(cardFor('favs'), 400, 900);
     await pointer('pointermove', 430, 880);
     await pointer('pointermove', 600, 300);
     const overGridT = ghostEl()!.style.transform;
@@ -1463,7 +1463,7 @@ describe('moving the page while holding a widget', () => {
     stubGrid();
     scrollable();
     await openSheet();
-    await grab(cardFor('streak'), 400, 900);
+    await grab(cardFor('favs'), 400, 900);
     await pointer('pointermove', 430, 880);
   };
 
@@ -1517,7 +1517,7 @@ describe('room to place into', () => {
 
     const before = host.querySelectorAll('.border-dashed.absolute').length;
     await openSheet();
-    await grab(cardFor('streak'), 400, 900);
+    await grab(cardFor('favs'), 400, 900);
     await pointer('pointermove', 430, 880);
     await pointer('pointermove', 400, 300);
 
@@ -1555,7 +1555,7 @@ describe('room to place into', () => {
     stubGrid();
     scrollable();
     await openSheet();
-    await grab(cardFor('streak'), 400, 900);
+    await grab(cardFor('favs'), 400, 900);
     await pointer('pointermove', 430, 880);
     // parked near the bottom edge for plenty of frames: the page must not scroll
     await pointer('pointermove', 430, window.innerHeight - 100);
@@ -1568,7 +1568,7 @@ describe('room to place into', () => {
     await mount(grid({ editing: true }));
     stubGrid();
     await openSheet();
-    await grab(cardFor('streak'), 400, 900);
+    await grab(cardFor('favs'), 400, 900);
     await pointer('pointermove', 430, 880);
 
     // row 2: past the end of the layout, and nowhere near the rail
@@ -1577,9 +1577,9 @@ describe('room to place into', () => {
     await act(async () => void (await new Promise(r => setTimeout(r, 900))));
 
     const placed = saved.mock.calls.at(-1)![1] as { kind: string; y: number }[];
-    expect(placed.map(w => w.kind)).toContain('streak');
+    expect(placed.map(w => w.kind)).toContain('favs');
     // the grid compacts, so it settles under the tile that was already there
-    expect(placed.find(w => w.kind === 'streak')!.y).toBe(1);
+    expect(placed.find(w => w.kind === 'favs')!.y).toBe(1);
   });
 });
 
@@ -1596,14 +1596,14 @@ describe('an empty home', () => {
 
     stubGrid();
     await openSheet();
-    await grab(cardFor('streak'), 400, 900);
+    await grab(cardFor('favs'), 400, 900);
     await pointer('pointermove', 430, 880);
     await pointer('pointermove', 100, 20);
     await pointer('pointerup', 100, 20);
     await act(async () => void (await new Promise(r => setTimeout(r, 900))));
 
     const placed = saved.mock.calls.at(-1)![1] as { kind: string }[];
-    expect(placed.map(w => w.kind)).toEqual(['streak']);
+    expect(placed.map(w => w.kind)).toEqual(['favs']);
   });
 
   it('still says so when it is not being edited', async () => {
@@ -1619,7 +1619,7 @@ describe('a drag that ends without a release', () => {
     await mount(grid({ editing: true }));
     stubGrid();
     await openSheet();
-    await grab(cardFor('streak'), 400, 900);
+    await grab(cardFor('favs'), 400, 900);
     await pointer('pointermove', 430, 880);
     await pointer('pointermove', 100, 20);
     expect(ghostEl()).not.toBeNull();
@@ -1636,7 +1636,7 @@ describe('a drag that ends without a release', () => {
     await act(async () => void window.dispatchEvent(new window.Event('blur')));
     await act(async () => void (await new Promise(r => setTimeout(r, 900))));
     const placed = (saved.mock.calls.at(-1)?.[1] ?? []) as { kind: string }[];
-    expect(placed.map(w => w.kind)).not.toContain('streak');
+    expect(placed.map(w => w.kind)).not.toContain('favs');
   });
 });
 
@@ -1645,12 +1645,12 @@ describe('the landing spot', () => {
     await mount(grid({ editing: true }));
     stubGrid();
     await openSheet();
-    await grab(cardFor('streak'), 400, 900);
+    await grab(cardFor('favs'), 400, 900);
     await pointer('pointermove', 430, 880);
     await pointer('pointermove', 400, 200);
 
     const landing = host.querySelector('[data-landing]')!;
-    expect(landing.getAttribute('data-tile')).toBe('streak');
+    expect(landing.getAttribute('data-tile')).toBe('favs');
     // the ghost under the pointer is the widget; the grid only shows where it goes
     expect(landing.textContent).toBe('');
     expect(landing.querySelector('.border-dashed')).not.toBeNull();
@@ -1660,13 +1660,13 @@ describe('the landing spot', () => {
     await mount(grid({ editing: true }));
     stubGrid();
     await openSheet();
-    await grab(cardFor('streak'), 400, 900);
+    await grab(cardFor('favs'), 400, 900);
     await pointer('pointermove', 430, 880);
     await pointer('pointermove', 400, 200);
     await pointer('pointerup', 400, 200);
 
     expect(host.querySelector('[data-landing]')).toBeNull();
-    expect(host.querySelector('[data-tile="streak"]')!.textContent).toContain('Activity');
+    expect(host.querySelector('[data-tile="favs"]')!.textContent).toContain('Favourites');
   });
 });
 
@@ -1675,7 +1675,7 @@ describe('releasing on the rail', () => {
     await mount(grid({ editing: true }));
     stubGrid();
     await openSheet();
-    await grab(cardFor('streak'), 400, 900);
+    await grab(cardFor('favs'), 400, 900);
     await pointer('pointermove', 430, 880);
     // over the grid first, so a slot is picked, then down onto the rail
     await pointer('pointermove', 400, 200);
@@ -1683,9 +1683,9 @@ describe('releasing on the rail', () => {
     await pointer('pointerup', 400, window.innerHeight - 20);
     await act(async () => void (await new Promise(r => setTimeout(r, 900))));
 
-    expect(host.querySelector('[data-tile="streak"]')).toBeNull();
+    expect(host.querySelector('[data-tile="favs"]')).toBeNull();
     const placed = (saved.mock.calls.at(-1)?.[1] ?? []) as { kind: string }[];
-    expect(placed.map(w => w.kind)).not.toContain('streak');
+    expect(placed.map(w => w.kind)).not.toContain('favs');
   });
 
   it('does not add it when the release is the only thing that reached the rail', async () => {
@@ -1695,15 +1695,15 @@ describe('releasing on the rail', () => {
     await mount(grid({ editing: true }));
     stubGrid();
     await openSheet();
-    await grab(cardFor('streak'), 400, 900);
+    await grab(cardFor('favs'), 400, 900);
     await pointer('pointermove', 430, 880);
     await pointer('pointermove', 400, 200);
     await pointer('pointerup', 400, window.innerHeight - 20);
     await act(async () => void (await new Promise(r => setTimeout(r, 900))));
 
-    expect(host.querySelector('[data-tile="streak"]')).toBeNull();
+    expect(host.querySelector('[data-tile="favs"]')).toBeNull();
     const placed = (saved.mock.calls.at(-1)?.[1] ?? []) as { kind: string }[];
-    expect(placed.map(w => w.kind)).not.toContain('streak');
+    expect(placed.map(w => w.kind)).not.toContain('favs');
   });
 });
 
@@ -1826,7 +1826,7 @@ describe('getting the save out safely', () => {
     scrollable();
     await openSheet();
 
-    await grab(cardFor('streak'), 400, 900);
+    await grab(cardFor('favs'), 400, 900);
     await pointer('pointermove', 430, 880);
     // a second finger on a second card, with the first never released. Without ending
     // the first drag, its six window listeners are unreachable for ever and both of

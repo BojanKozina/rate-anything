@@ -27,6 +27,8 @@ const PILL =
 // document, and the loader must not replay mid-session. Signing out clears it.
 const PLAYED = 'loaderPlayed';
 const played = () => sessionStorage.getItem(PLAYED) === '1';
+let lastUser = '';
+let lastUsername = '';
 export default function HomePage() {
   const navigate = useNavigate();
   const badge = useBadge();
@@ -46,7 +48,7 @@ export default function HomePage() {
   const [seen, setSeen] = useState<ReadonlySet<number>>(() => new Set([landing]));
   const [dir, setDir] = useState(1);
   const [phase, setPhase] = useState<'idle' | 'start' | 'run'>('idle');
-  const [username, setUsername] = useState('');
+  const [username, setUsername] = useState(() => (libraryOwner() && lastUser === libraryOwner() ? lastUsername : ''));
   // Whose shelves are already in hand, so a remount knows who it is before the auth
   // round trip answers — everything cached for this page is stamped with the user id,
   // and an empty one matches none of it.
@@ -61,8 +63,9 @@ export default function HomePage() {
 
   const reload = useCallback(async (uid: string) => {
     try {
-      setItems(await fetchLibrary(uid));
-      setLoadError('');
+      const next = await fetchLibrary(uid);
+      setItems(prev => (prev === next ? prev : next));
+      setLoadError(prev => (prev ? '' : prev));
     } catch (e) {
       setLoadError(errText(e, 'Could not load your shelves.'));
     } finally {
@@ -71,14 +74,44 @@ export default function HomePage() {
   }, []);
 
   useEffect(() => {
+    let alive = true;
+    const loadName = (userId: string) => {
+      void supabase
+        .from('profiles')
+        .select('username')
+        .eq('id', userId)
+        .maybeSingle<{ username: string }>()
+        .then(({ data }) => {
+          if (!alive || !data?.username) return;
+          lastUser = userId;
+          lastUsername = data.username;
+          setUsername(prev => (prev === data.username ? prev : data.username));
+        });
+    };
+
     supabase.auth.getSession().then(({ data }) => {
       const u = data.session?.user;
       if (!u) return setShelvesReady(true);
       session.current = u.id;
-      setUid(u.id);
-      setUsername(u.user_metadata?.username ?? u.email ?? '');
+      setUid(prev => (prev === u.id ? prev : u.id));
+      const fallbackName = lastUser === u.id && lastUsername ? lastUsername : (u.user_metadata?.username ?? u.email ?? '');
+      if (fallbackName) {
+        lastUser = u.id;
+        lastUsername = fallbackName;
+        setUsername(prev => (prev === fallbackName ? prev : fallbackName));
+      }
+      loadName(u.id);
       reload(u.id);
     });
+
+    const onProfile = () => {
+      if (session.current) loadName(session.current);
+    };
+    window.addEventListener('ra-friends-changed', onProfile);
+    return () => {
+      alive = false;
+      window.removeEventListener('ra-friends-changed', onProfile);
+    };
   }, [reload]);
 
   // a card writes its own shelf row, so the shelves have to re-sort around it
@@ -294,7 +327,7 @@ function HomeContent({
   return (
     <>
       <div className="absolute inset-0 overflow-hidden">
-        <PatternWaves color="#5A96D7" backgroundColor="#0B0909" markSize={0.55} speed={0.3} cursorStrength={0.02} paused={!live} />
+        <PatternWaves color="#5A96D7" backgroundColor="#0B0909" markSize={0.55} speed={0.3} interactive={false} paused={!live} />
       </div>
       {/* the wave field is busy behind text, so the same scrim the category pages use */}
       <div
@@ -373,7 +406,7 @@ function DiscoverRow() {
       </span>
       {/* Not a button: there is no Discover screen behind it yet, and a white pill
           that does nothing when pressed reads as broken. */}
-      <span className="shrink-0 text-meta font-semibold text-white/50">Coming soon</span>
+      <span className="shrink-0 text-meta font-semibold text-white/65">Coming soon</span>
     </div>
   );
 }
@@ -385,11 +418,11 @@ function DiscoverLocked({ count }: { count: number }) {
       className="flex items-center justify-between gap-8 rounded-panel border-[1.5px] border-dashed border-white/16 bg-panel px-8 py-5"
     >
       <div className="min-w-0">
-        <p className="flex items-center gap-2.5 text-title font-extrabold text-white/75">
-          <Lock size={22} className="shrink-0 text-white/45" />
+        <p className="flex items-center gap-2.5 text-title font-extrabold text-white/80">
+          <Lock size={22} className="shrink-0 text-white/60" />
           Discover
         </p>
-        <p className="mt-1 max-w-150 text-body leading-relaxed text-white/55">
+        <p className="mt-1 max-w-150 text-body leading-relaxed text-white/65">
           Add {left} more thing{left === 1 ? '' : 's'} to your shelves and we’ll start suggesting what to play, watch and read next.
         </p>
       </div>

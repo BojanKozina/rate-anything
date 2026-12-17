@@ -7,7 +7,7 @@
 import { CONTACT } from '@/features/settings/docs';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Close, Flame, Gear, Star } from '@/components/icons';
-import { Cover, GHOST, ICON, TOAST, UNDO } from '@/components/controls';
+import { Cover, ICON, TOAST, UNDO } from '@/components/controls';
 import { Avatar } from '@/features/profile/parts';
 import { SWITCHES, when } from './data';
 import type { Note, Person, Prefs } from './data';
@@ -16,7 +16,7 @@ import type { Note, Person, Prefs } from './data';
 export function Count({ n }: { n: number }) {
   if (!n) return null;
   return (
-    <span className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-coral px-1 text-[10px] font-extrabold text-ink-inverse [font-variant-numeric:tabular-nums]">
+    <span className="flex h-4.5 min-w-4.5 items-center justify-center rounded-full bg-coral px-1 text-micro font-extrabold text-ink-inverse [font-variant-numeric:tabular-nums]">
       {n > 99 ? '99+' : n}
     </span>
   );
@@ -82,8 +82,40 @@ export function Row({
       : null;
   const yours = (ratedMatch?.[3] ?? pickedMatch?.[2] ?? '').trim();
 
+  const messageBody = ratedMatch ? (
+    <span className="flex w-full min-w-0 items-baseline gap-1 text-meta leading-snug">
+      <strong className="shrink-0 font-extrabold text-white">{note.lead}</strong>
+      <span className="min-w-0 truncate" title={ratedMatch[1]}>
+        rated <span className="font-bold text-white">{ratedMatch[1]}</span>
+      </span>
+      <span className="shrink-0 whitespace-nowrap font-bold text-amber">★ {ratedMatch[2]}</span>
+    </span>
+  ) : pickedMatch ? (
+    <span className="flex w-full min-w-0 items-baseline gap-1 text-meta leading-snug">
+      <strong className="shrink-0 font-extrabold text-white">{note.lead}</strong>
+      <span className="min-w-0 truncate" title={pickedMatch[1]}>
+        added <span className="font-bold text-white">{pickedMatch[1]}</span> to Top 4
+      </span>
+    </span>
+  ) : (
+    <span className="text-meta leading-snug">
+      <strong className="font-extrabold text-white">{note.lead}</strong>
+      {note.rest}
+    </span>
+  );
+
+  const removedActions = note.removed && note.media && (
+    <span className="mt-1 flex gap-4 text-micro font-bold">
+      {note.removed.canRepost && (
+        <button type="button" onClick={onRepost} className="cursor-pointer text-white underline underline-offset-4 hover:decoration-coral">Edit and repost</button>
+      )}
+      <a href={`mailto:${CONTACT}?subject=${encodeURIComponent(`Review suspended: ${note.media.title}`)}`}
+         className="text-white/70 underline underline-offset-4 hover:text-white">Appeal</a>
+    </span>
+  );
+
   return (
-    <div className={`group relative flex items-start gap-3 rounded-card border p-3 transition-colors hover:bg-white/[0.05] ${note.read ? 'border-white/6 bg-white/[0.02]' : 'border-white/10 bg-white/[0.045]'}`}>
+    <div className={`group relative flex items-center gap-[11.5px] rounded-card border px-[11.5px] py-[10.5px] transition-colors hover:bg-white/[0.05] ${note.read ? 'border-white/6 bg-white/[0.02]' : 'border-white/10 bg-white/[0.045]'}`}>
       <Face note={note} />
       <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
         <button
@@ -92,27 +124,7 @@ export function Row({
           title={note.media?.title}
           className={`flex w-full min-w-0 cursor-pointer flex-col items-start gap-0.5 text-left ${note.read ? 'text-white/70' : 'text-white/90'}`}
         >
-          {ratedMatch ? (
-            <span className="flex w-full min-w-0 items-baseline gap-1 text-meta leading-snug">
-              <strong className="shrink-0 font-extrabold text-white">{note.lead}</strong>
-              <span className="min-w-0 truncate" title={ratedMatch[1]}>
-                rated <span className="font-bold text-white">{ratedMatch[1]}</span>
-              </span>
-              <span className="shrink-0 whitespace-nowrap font-bold text-amber">★ {ratedMatch[2]}</span>
-            </span>
-          ) : pickedMatch ? (
-            <span className="flex w-full min-w-0 items-baseline gap-1 text-meta leading-snug">
-              <strong className="shrink-0 font-extrabold text-white">{note.lead}</strong>
-              <span className="min-w-0 truncate" title={pickedMatch[1]}>
-                added <span className="font-bold text-white">{pickedMatch[1]}</span> to Top 4
-              </span>
-            </span>
-          ) : (
-            <span className="text-meta leading-snug">
-              <strong className="font-extrabold text-white">{note.lead}</strong>
-              {note.rest}
-            </span>
-          )}
+          {messageBody}
           {yours && <span className="text-micro font-medium text-mint/85">{yours}</span>}
           {note.removed?.note && <span className="text-micro italic leading-snug text-white/75">“{note.removed.note}”</span>}
           {note.removed && <span className="text-micro leading-snug text-white/65">{note.removed.next}</span>}
@@ -120,18 +132,18 @@ export function Row({
             {!note.read && <span className="font-bold text-coral">New</span>}
             <span>{when(note.at)}</span>
           </span>
-          {note.pill && <span className={`${GHOST} mt-1 inline-flex h-7 items-center text-micro`}>{note.pill}</span>}
         </button>
-        {note.removed && note.media && (
-          <span className="mt-1 flex gap-4 text-micro font-bold">
-            {note.removed.canRepost && (
-              <button type="button" onClick={onRepost} className="cursor-pointer text-white underline underline-offset-4 hover:decoration-coral">Edit and repost</button>
-            )}
-            <a href={`mailto:${CONTACT}?subject=${encodeURIComponent(`Review suspended: ${note.media.title}`)}`}
-               className="text-white/70 underline underline-offset-4 hover:text-white">Appeal</a>
-          </span>
-        )}
+        {removedActions}
       </div>
+      {note.pill && (
+        <button
+          type="button"
+          onClick={onOpen}
+          className="shrink-0 cursor-pointer whitespace-nowrap rounded-control border border-white/18 px-[10.5px] py-[4.75px] text-micro font-semibold text-white/85 transition-colors hover:border-white/35 hover:bg-white/[0.06] hover:text-white"
+        >
+          {note.pill}
+        </button>
+      )}
       {note.media && (
         <button type="button" onClick={onOpen} className="shrink-0 cursor-pointer">
           <Cover src={note.media.cover} alt={note.media.title} className="aspect-3/4 w-9 shrink-0 rounded-[4px]" />
