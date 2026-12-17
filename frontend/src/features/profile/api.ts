@@ -283,10 +283,16 @@ export async function fetchProfile(username: string | null): Promise<Profile> {
 
 // ------------------------------------------------------------------- friendship
 
+const notifyFriendsChanged = () => {
+  clearProfileCache();
+  if (typeof window !== 'undefined') window.dispatchEvent(new Event('ra-friends-changed'));
+};
+
 /** The trigger on follows decides `accepted`: a new row is always a request. */
 export async function askFriend(me: string, them: string) {
   const { error } = await supabase.from('follows').insert({ follower_id: me, followee_id: them });
   if (error) throw error;
+  notifyFriendsChanged();
 }
 
 export async function acceptFriend(me: string, them: string) {
@@ -295,6 +301,7 @@ export async function acceptFriend(me: string, them: string) {
     .from('follows').update({ accepted: true })
     .eq('follower_id', them).eq('followee_id', me);
   if (error) throw error;
+  notifyFriendsChanged();
 }
 
 /** Cancelling a request and removing a friend are the same delete, either way round. */
@@ -303,6 +310,7 @@ export async function dropFriend(me: string, them: string) {
     .from('follows').delete()
     .or(`and(follower_id.eq.${me},followee_id.eq.${them}),and(follower_id.eq.${them},followee_id.eq.${me})`);
   if (error) throw error;
+  notifyFriendsChanged();
 }
 
 // ----------------------------------------------------------------------- saving

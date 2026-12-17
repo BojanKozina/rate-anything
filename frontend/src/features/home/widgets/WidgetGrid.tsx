@@ -197,11 +197,18 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
   useEffect(() => {
     if (!userId) return;
     let alive = true;
-    fetchFriendFeed(userId)
-      .then(f => alive && setFriends(f))
-      .catch(e => alive && setFriendsError(errText(e, 'Could not load your friends’ activity.')));
+    const refresh = () => {
+      fetchFriendFeed(userId)
+        .then(f => alive && setFriends(f))
+        .catch(e => alive && setFriendsError(errText(e, 'Could not load your friends’ activity.')));
+    };
+    refresh();
+    window.addEventListener('ra-friends-changed', refresh);
+    window.addEventListener('ra-friends-activity', refresh);
     return () => {
       alive = false;
+      window.removeEventListener('ra-friends-changed', refresh);
+      window.removeEventListener('ra-friends-activity', refresh);
     };
   }, [userId]);
 

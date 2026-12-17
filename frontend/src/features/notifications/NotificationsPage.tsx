@@ -13,7 +13,7 @@ import { useDialog } from '@/components/overlay';
 import { openAdd } from '@/app/layout/LiquidAdd';
 import { errText } from '@/features/library/api';
 import { acceptFriend, dropFriend } from '@/features/profile/api';
-import { cachedFeed, clearFeedCache, dismiss, dismissAll, fetchFeed, markRead, restore, restoreAll, savePrefs } from './api';
+import { cachedFeed, clearFeedCache, dismiss, dismissAll, FEED_CHANGED, fetchFeed, markRead, restore, restoreAll, savePrefs } from './api';
 import type { Feed } from './api';
 import { ALL_ON, group } from './data';
 import type { Note, Prefs } from './data';
@@ -85,6 +85,13 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
     fetched.current = true;
     void load(!!feed);
   }, [load, feed]);
+
+  // Keep an open Notifications dialog synced when Realtime events arrive.
+  useEffect(() => {
+    const onFeedChanged = () => void load(true);
+    window.addEventListener(FEED_CHANGED, onFeedChanged);
+    return () => window.removeEventListener(FEED_CHANGED, onFeedChanged);
+  }, [load]);
 
   const me = feed?.me ?? '';
   const prefs = feed?.prefs ?? ALL_ON;
@@ -268,9 +275,9 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
         role="dialog"
         aria-modal="true"
         aria-label="Notifications"
-        className="fixed bottom-24 left-1/2 z-50 flex max-h-[min(640px,calc(100vh-150px))] w-[min(460px,calc(100vw-48px))] -translate-x-1/2 flex-col rounded-panel border border-white/12 bg-panel text-white shadow-panel"
+        className="fixed bottom-24 left-1/2 z-50 flex h-[min(540px,calc(100vh-150px))] w-[min(460px,calc(100vw-48px))] -translate-x-1/2 flex-col rounded-panel border border-white/12 bg-panel text-white shadow-panel"
       >
-        <header className="flex items-center gap-2.5 border-b border-white/8 px-5 pb-3.5 pt-4">
+        <header className="flex shrink-0 items-center gap-2.5 border-b border-white/8 px-5 pb-3 pt-4">
           <h2 className="flex-1 text-title font-extrabold">Notifications</h2>
           {unread && (
             <button type="button" onClick={() => touch(settled.filter(n => !n.read).map(n => n.key))} className={HEAD_BTN}>
@@ -287,12 +294,14 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
             {gear && <Settings prefs={prefs} onChange={change} onClose={() => setGear(false)} />}
           </span>
         </header>
+        <div className="shrink-0 border-b border-white/6 px-5 py-3">
+          <Tabs tab={tab} onTab={setTab} counts={counts} />
+        </div>
         {clearing && (
-          <div role="alertdialog" aria-label="Clear all notifications?" className="flex items-center gap-3 border-b border-white/8 bg-white/4 px-5 py-3">
+          <div role="alertdialog" aria-label="Clear all notifications?" className="flex shrink-0 items-center gap-3 border-b border-white/8 bg-white/4 px-5 py-3">
             <p className="flex-1 text-meta text-white/80">
               Clear {settled.length} {settled.length === 1 ? 'notification' : 'notifications'}? Friend requests stay.
             </p>
-            {/* Cancel first, and focused: the safe answer is the default one */}
             <button type="button" autoFocus onClick={() => setClearing(false)} className={HEAD_BTN}>
               Cancel
             </button>
@@ -301,8 +310,7 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
             </button>
           </div>
         )}
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-5 pb-5 pt-4 scrollbar-thin">
-          <Tabs tab={tab} onTab={setTab} counts={counts} />
+        <div className="np-body flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-5 py-4 scrollbar-thin">
           {body()}
         </div>
       </div>

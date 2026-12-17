@@ -7,13 +7,10 @@
 import { CONTACT } from '@/features/settings/docs';
 import { useEffect, useRef, useState } from 'react';
 import { Check, Close, Flame, Gear, Star } from '@/components/icons';
-import { Cover, CORAL, GHOST, ICON, TOAST, UNDO } from '@/components/controls';
+import { Cover, GHOST, ICON, TOAST, UNDO } from '@/components/controls';
 import { Avatar } from '@/features/profile/parts';
 import { SWITCHES, when } from './data';
 import type { Note, Person, Prefs } from './data';
-
-/** The outline pill the header and the rows share. */
-const PILL = GHOST;
 
 /** A coral count. Hidden at zero rather than shown as a nought. */
 export function Count({ n }: { n: number }) {
@@ -75,47 +72,76 @@ export function Row({
   /** A removed review's "Edit and repost". */
   onRepost?: () => void;
 }) {
+  const ratedMatch =
+    note.kind === 'rated'
+      ? /^ rated (.+?) ★ ([0-9.]+)\.(.*)$/.exec(note.rest)
+      : null;
+  const pickedMatch =
+    note.kind === 'picked'
+      ? /^ added (.+?) to their Top 4\.(.*)$/.exec(note.rest)
+      : null;
+  const yours = (ratedMatch?.[3] ?? pickedMatch?.[2] ?? '').trim();
+
   return (
-    <div className={`group relative flex items-start gap-3.5 rounded-card p-3.5 ${note.read ? '' : 'bg-white/4'}`}>
-      {/* on the first line rather than centred on the row: a two-line note would put it adrift */}
-      {!note.read && <span aria-hidden className="absolute left-0 top-6.5 h-1.75 w-1.75 rounded-full bg-coral" />}
+    <div className={`group relative flex items-start gap-3 rounded-card border p-3 transition-colors hover:bg-white/[0.05] ${note.read ? 'border-white/6 bg-white/[0.02]' : 'border-white/10 bg-white/[0.045]'}`}>
       <Face note={note} />
-
       <div className="flex min-w-0 flex-1 flex-col items-start gap-1">
-      <button
-        type="button"
-        onClick={onOpen}
-        className={`flex w-full min-w-0 cursor-pointer flex-col items-start gap-1 text-left ${note.read ? 'text-white/70' : 'text-white/88'}`}
-      >
-        <span className="text-body leading-relaxed">
-          <strong className="font-extrabold text-white">{note.lead}</strong>
-          {note.rest}
-        </span>
-        {note.removed?.note && <span className="text-meta italic leading-relaxed text-white/75">“{note.removed.note}”</span>}
-        {note.removed && <span className="text-meta leading-relaxed text-white/65">{note.removed.next}</span>}
-        <span className="text-meta text-white/55">{when(note.at)}</span>
-        {note.pill && <span className={`${GHOST} mt-1 inline-flex h-7.5 items-center text-micro`}>{note.pill}</span>}
-      </button>
-      {note.removed && note.media && (
-        <span className="mt-1 flex gap-4.5 text-meta font-bold">
-          {note.removed.canRepost && (
-            <button type="button" onClick={onRepost} className="cursor-pointer text-white underline underline-offset-4 hover:decoration-coral">Edit and repost</button>
+        <button
+          type="button"
+          onClick={onOpen}
+          title={note.media?.title}
+          className={`flex w-full min-w-0 cursor-pointer flex-col items-start gap-0.5 text-left ${note.read ? 'text-white/70' : 'text-white/90'}`}
+        >
+          {ratedMatch ? (
+            <span className="flex w-full min-w-0 items-baseline gap-1 text-meta leading-snug">
+              <strong className="shrink-0 font-extrabold text-white">{note.lead}</strong>
+              <span className="min-w-0 truncate" title={ratedMatch[1]}>
+                rated <span className="font-bold text-white">{ratedMatch[1]}</span>
+              </span>
+              <span className="shrink-0 whitespace-nowrap font-bold text-amber">★ {ratedMatch[2]}</span>
+            </span>
+          ) : pickedMatch ? (
+            <span className="flex w-full min-w-0 items-baseline gap-1 text-meta leading-snug">
+              <strong className="shrink-0 font-extrabold text-white">{note.lead}</strong>
+              <span className="min-w-0 truncate" title={pickedMatch[1]}>
+                added <span className="font-bold text-white">{pickedMatch[1]}</span> to Top 4
+              </span>
+            </span>
+          ) : (
+            <span className="text-meta leading-snug">
+              <strong className="font-extrabold text-white">{note.lead}</strong>
+              {note.rest}
+            </span>
           )}
-          <a href={`mailto:${CONTACT}?subject=${encodeURIComponent(`Review suspended: ${note.media.title}`)}`}
-             className="text-white/70 underline underline-offset-4 hover:text-white">Appeal</a>
-        </span>
-      )}
+          {yours && <span className="text-micro font-medium text-mint/85">{yours}</span>}
+          {note.removed?.note && <span className="text-micro italic leading-snug text-white/75">“{note.removed.note}”</span>}
+          {note.removed && <span className="text-micro leading-snug text-white/65">{note.removed.next}</span>}
+          <span className="mt-0.5 flex items-center gap-2 text-micro text-white/45">
+            {!note.read && <span className="font-bold text-coral">New</span>}
+            <span>{when(note.at)}</span>
+          </span>
+          {note.pill && <span className={`${GHOST} mt-1 inline-flex h-7 items-center text-micro`}>{note.pill}</span>}
+        </button>
+        {note.removed && note.media && (
+          <span className="mt-1 flex gap-4 text-micro font-bold">
+            {note.removed.canRepost && (
+              <button type="button" onClick={onRepost} className="cursor-pointer text-white underline underline-offset-4 hover:decoration-coral">Edit and repost</button>
+            )}
+            <a href={`mailto:${CONTACT}?subject=${encodeURIComponent(`Review suspended: ${note.media.title}`)}`}
+               className="text-white/70 underline underline-offset-4 hover:text-white">Appeal</a>
+          </span>
+        )}
       </div>
-
       {note.media && (
-        <Cover src={note.media.cover} alt={note.media.title} className="aspect-3/4 w-9 shrink-0 rounded-[4px]" />
+        <button type="button" onClick={onOpen} className="shrink-0 cursor-pointer">
+          <Cover src={note.media.cover} alt={note.media.title} className="aspect-3/4 w-9 shrink-0 rounded-[4px]" />
+        </button>
       )}
-
       <button
         type="button"
         onClick={onDismiss}
         aria-label="Dismiss notification"
-        className="flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/7 text-white/60 opacity-0 transition-opacity hover:text-white focus-visible:opacity-100 group-hover:opacity-100"
+        className="flex h-6.5 w-6.5 shrink-0 cursor-pointer items-center justify-center rounded-full text-white/45 opacity-0 transition-opacity hover:bg-white/8 hover:text-white focus-visible:opacity-100 group-hover:opacity-100"
       >
         <Close size={13} />
       </button>
@@ -140,43 +166,54 @@ export function RequestCard({
   const settled = state !== 'open';
   return (
     <div
-      className={`flex items-center gap-3.5 rounded-panel border px-4 py-3.5 ${
-        state === 'declined' ? 'border-white/8 bg-transparent' : 'border-white/12 bg-panel'
+      className={`flex items-center gap-2.5 rounded-card border p-3 transition-colors hover:bg-white/[0.05] ${
+        state === 'declined' ? 'border-white/6 bg-white/[0.02]' : 'border-white/10 bg-white/[0.045]'
       }`}
     >
-      <Avatar name={person.username} photo={person.avatar} colour={person.colour} size={48} />
-
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-body text-white/88">
+      <Avatar name={person.username} photo={person.avatar} colour={person.colour} size={38} />
+      <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+        <span className="truncate text-meta leading-snug text-white/90">
           <button type="button" onClick={onProfile} className="cursor-pointer font-extrabold text-white hover:text-coral">
             {person.username}
           </button>
           {state === 'accepted' ? ' is now your friend.' : state === 'declined' ? ' · request declined.' : ' wants to be friends.'}
         </span>
-        <span className="text-meta text-white/55">{settled ? when(note.at) : note.meta}</span>
-      </span>
-
+        <span className="flex items-center gap-2 text-micro text-white/45">
+          {state === 'open' && <span className="font-bold text-coral">New</span>}
+          <span>{settled ? when(note.at) : note.meta}</span>
+        </span>
+      </div>
       {state === 'open' && (
-        <>
-          <button type="button" onClick={onDecline} aria-label={`Decline ${person.username}`} className={PILL}>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button
+            type="button"
+            onClick={onDecline}
+            aria-label={`Decline ${person.username}`}
+            className="h-7.5 cursor-pointer rounded-control border border-white/18 px-2.5 text-micro font-bold text-white/80 transition-colors hover:border-coral hover:text-white"
+          >
             Decline
           </button>
-          <button type="button" onClick={onAccept} aria-label={`Accept ${person.username}`} className={CORAL}>
+          <button
+            type="button"
+            onClick={onAccept}
+            aria-label={`Accept ${person.username}`}
+            className="h-7.5 cursor-pointer rounded-control bg-coral px-3 text-micro font-bold text-ink-inverse transition-colors hover:bg-coral-hover"
+          >
             Accept
           </button>
-        </>
+        </div>
       )}
       {state === 'accepted' && (
-        <button type="button" onClick={onProfile} className={PILL}>
+        <button
+          type="button"
+          onClick={onProfile}
+          className="h-7.5 shrink-0 cursor-pointer rounded-control border border-white/18 px-2.5 text-micro font-bold text-white/85 transition-colors hover:border-coral hover:text-white"
+        >
           View profile
         </button>
       )}
       {state === 'declined' && (
-        <button
-          type="button"
-          onClick={onUndo}
-          className={UNDO}
-        >
+        <button type="button" onClick={onUndo} className={UNDO}>
           Undo
         </button>
       )}

@@ -56,6 +56,10 @@ export const clearWidgetCache = () => recent.clear();
  * the picks and Taste twin. Called after every write from the home, or a title
  * rated or shelved a moment ago comes back from the cache as if nothing happened.
  */
+export const forgetFriends = (userId: string) => {
+  recent.delete(friendsKey(userId));
+};
+
 export const forgetCommunity = () => {
   for (const key of [...recent.keys()]) {
     if (/^(takes|twins|picks):/.test(key)) recent.delete(key);
@@ -132,7 +136,7 @@ export type FriendEvent = {
   muted: boolean;
   user: string;
   avatar: string | null;
-  verb: 'finished' | 'rated' | 'started' | 'shelved';
+  verb: 'finished' | 'rated' | 'started' | 'shelved' | 'gave up' | 'wants to play' | 'wants to watch' | 'wants to read';
   at: string;
   mediaId: number;
   title: string;
@@ -157,7 +161,7 @@ export async function fetchFriendFeed(userId: string): Promise<FriendEvent[]> {
   if (held) return held;
   const { data: follows, error: followError } = await supabase
     .from('follows')
-    .select('follower_id, followee_id')
+    .select('follower_id, followee_id, created_at, accepted_at')
     // accepted only: a request still waiting is not a friend, and the read policies
     // would refuse their rows anyway — this just stops asking about them
     .eq('accepted', true)
@@ -165,7 +169,18 @@ export async function fetchFriendFeed(userId: string): Promise<FriendEvent[]> {
     .or(`follower_id.eq.${userId},followee_id.eq.${userId}`);
   if (followError) throw followError;
 
-  const ids = (follows ?? []).map(f => (f.follower_id === userId ? f.followee_id : f.follower_id) as string);
+  const sinceByFriend = new Map<string, number>();
+  for (const f of follows ?? []) {
+    const id = (f.follower_id === userId ? f.followee_id : f.follower_id) as string;
+    const ms = Date.parse(((f as { accepted_at?: string | null; created_at: string }).accepted_at ?? f.created_at) as string);
+    if (Number.isFinite(ms)) {
+      const prev = sinceByFriend.get(id);
+      sinceByFriend.set(id, prev == null ? ms : Math.min(prev, ms));
+    } else if (!sinceByFriend.has(id)) {
+      sinceByFriend.set(id, 0);
+    }
+  }
+  const ids = [...sinceByFriend.keys()];
   const muted = await mutedIds();
   const keep = (events: FriendEvent[]) => remember(friendsKey(userId), events);
   if (!ids.length) return keep([]);
@@ -215,11 +230,17 @@ export async function fetchFriendFeed(userId: string): Promise<FriendEvent[]> {
 
     // The newest thing that happened to this row is what the feed reports. Shelving is
     // the fallback because created_at is the one stamp every row has.
+    const mediaType = what.media_type as Logged['type'];
     const [at, verb] = latest(
       [r.finished_at as string | null, 'finished'],
       [r.rated_at as string | null, 'rated'],
-      [r.created_at as string, r.status === 'in_progress' ? 'started' : 'shelved']
+      [r.created_at as string, statusVerb(r.status, mediaType)]
     );
+    const since = sinceByFriend.get(r.user_id as string) ?? 0;
+    const atMs = Date.parse(at);
+    // Only show activity from after the friendship started (and within the last 30 days).
+    const cutoff = Date.now() - 30 * 24 * 60 * 60 * 1000;
+    if (Number.isFinite(atMs) && (atMs < since || atMs < cutoff)) continue;
 
     events.push({
       key: `${r.user_id}-${r.media_id}`,
@@ -243,6 +264,15 @@ export async function fetchFriendFeed(userId: string): Promise<FriendEvent[]> {
   // no sort: `at` is the newest of the same three stamps that last_event_at is
   // generated from, and the query already came back ordered by it
   return keep(events);
+}
+
+function statusVerb(status: unknown, type: Logged['type']): FriendEvent['verb'] {
+  if (status === 'in_progress') return 'started';
+  if (status === 'not_started') {
+    return type === 'game' ? 'wants to play' : type === 'movie' ? 'wants to watch' : 'wants to read';
+  }
+  if (status === 'gave_up') return 'gave up';
+  return 'shelved';
 }
 
 type Stamped = [string | null, FriendEvent['verb']];

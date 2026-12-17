@@ -19,6 +19,8 @@ import { HiddenList } from '@/features/profile/safetyUi';
 import { supabase } from '@/lib/supabaseClient';
 import { CodeBoxes, EMPTY_CODE } from '@/components/CodeBoxes';
 import pkg from '../../../package.json';
+import { checkAndInstallUpdate, RELEASE_URL } from '@/lib/version';
+import { refreshStatus } from '@/lib/appStatus';
 import {
   changeEmail, changePassword, confirmEmailChange, deleteAccount, download, endSession, exportData, fetchDevices, savePrivacy, signOutOthers, strength, toCsv
 } from './api';
@@ -133,6 +135,8 @@ export default function SettingsPage() {
 
   const [me, setMe] = useState<{ id: string; username: string; email: string; visibility: Visibility; req: RequestRule; share: boolean; prefs: Prefs } | null>(null);
   const [loadErr, setLoadErr] = useState('');
+  const [upd, setUpd] = useState<'idle' | 'checking' | 'latest' | 'error'>('idle');
+  const [updMsg, setUpdMsg] = useState('');
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -499,7 +503,36 @@ export default function SettingsPage() {
             </button>
           ))}
         </div>
-        <span className={`${RD} px-1 pt-1`}>RateAnything {pkg.version}</span>
+        <div className="flex items-center justify-between gap-3 px-1 pt-1">
+          <div className="flex flex-col gap-0.5">
+            <span className={RD}>RateAnything {pkg.version}</span>
+            {updMsg && (
+              <span className={`text-micro ${upd === 'error' ? 'text-coral-soft' : 'text-white/55'}`}>{updMsg}</span>
+            )}
+          </div>
+          <button
+            type="button"
+            disabled={upd === 'checking'}
+            onClick={async () => {
+              setUpd('checking');
+              setUpdMsg('');
+              void refreshStatus();
+              const res = await checkAndInstallUpdate(RELEASE_URL);
+              if (res.kind === 'browser') {
+                setUpd('idle');
+              } else if (res.kind === 'up_to_date') {
+                setUpd('latest');
+                setUpdMsg('You’re on the latest version.');
+              } else if (res.kind === 'error') {
+                setUpd('error');
+                setUpdMsg(res.message);
+              }
+            }}
+            className="cursor-pointer rounded-control border border-white/14 bg-white/4 px-3 py-1.5 text-micro font-bold text-white/85 transition-colors hover:bg-white/10 disabled:opacity-50"
+          >
+            {upd === 'checking' ? 'Checking…' : 'Check for updates'}
+          </button>
+        </div>
       </div>
     </>
   );

@@ -1,25 +1,48 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { APP_VERSION, isOlder, LAST_VERSION_KEY, markReleaseSeen, readUnseenRelease } from './version';
+import pkg from '../../package.json';
+import { APP_VERSION, checkAndInstallUpdate, isOlder, LAST_VERSION_KEY, markReleaseSeen, readUnseenRelease } from './version';
 
 describe('version', () => {
   beforeEach(() => {
     localStorage.clear();
   });
 
-  it('matches 0.1.0 from package.json', () => {
-    expect(APP_VERSION).toBe('0.1.0');
+  it('matches the version in package.json', () => {
+    expect(APP_VERSION).toBe(pkg.version);
+    expect(APP_VERSION).toBe('0.2.0');
   });
 
   it('compares semver versions accurately', () => {
     expect(isOlder('0.1.0', '0.1.0')).toBe(false);
     expect(isOlder('0.1.0', '0.1.1')).toBe(true);
     expect(isOlder('0.1.0', '0.2.0')).toBe(true);
+    expect(isOlder('0.9.0', '0.10.0')).toBe(true);
+    expect(isOlder('0.10.0', '0.9.0')).toBe(false);
     expect(isOlder('0.1.0', '1.0.0')).toBe(true);
     expect(isOlder('0.2.0', '0.1.9')).toBe(false);
     expect(isOlder('1.0.0', '0.9.9')).toBe(false);
     expect(isOlder('v0.1.0', 'v0.1.1')).toBe(true);
     expect(isOlder('0.1.0', '')).toBe(false);
+  });
+
+  it('delegates updates via saucer bridge or falls back to opening releases', async () => {
+    const win = window as unknown as { saucer?: { call?: (n: string) => Promise<string> } };
+    const open = window.open;
+    let opened = '';
+    window.open = (url => { opened = String(url ?? ''); return null; }) as typeof window.open;
+    delete win.saucer;
+    expect(await checkAndInstallUpdate('https://example.test/releases')).toEqual({ kind: 'browser' });
+    expect(opened).toBe('https://example.test/releases');
+
+    win.saucer = { call: async () => 'up_to_date' };
+    expect(await checkAndInstallUpdate()).toEqual({ kind: 'up_to_date' });
+
+    win.saucer = { call: async () => 'error:Network timeout' };
+    expect(await checkAndInstallUpdate()).toEqual({ kind: 'error', message: 'Network timeout' });
+
+    delete win.saucer;
+    window.open = open;
   });
 
   it('records first-ever launch silently and surfaces patch notes after an update', () => {

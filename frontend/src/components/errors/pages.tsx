@@ -8,6 +8,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import AppDock from '@/app/layout/AppDock';
 import { Lock } from '@/components/icons';
+import { checkAndInstallUpdate } from '@/lib/version';
 import { Bouncer, Rope, Shelf, near } from './shelf';
 
 const HOME_PATH = 'M4 11l8-7 8 7v9h-5v-6H9v6H4z';
@@ -408,10 +409,6 @@ export function Suspended({ info, contact, onLogout }: {
 
 // ------------------------------------------------------------ update required
 
-type SaucerBridge = {
-  call?: <T = unknown>(name: string, params?: unknown[]) => Promise<T>;
-};
-
 /**
  * Shown when `APP_VERSION < status.min_version`. Attempts an in-app Velopack
  * update via the Saucer bridge and falls back to the GitHub Releases page.
@@ -426,27 +423,19 @@ export function UpdateRequired({ current, minVersion, releaseUrl }: {
 
   const updateNow = async () => {
     if (phase === 'updating') return;
-    const saucer = (window as Window & { saucer?: SaucerBridge }).saucer;
-    if (!saucer?.call) {
-      window.open(releaseUrl, '_blank', 'noopener,noreferrer');
-      return;
-    }
     setPhase('updating');
     setDetail('');
-    try {
-      const res = await saucer.call<string>('check_and_install_update', []);
-      if (res === 'up_to_date') {
-        setPhase('up-to-date');
-        setDetail('No newer release is published on GitHub yet. Try again in a moment.');
-      } else if (res?.startsWith('error:')) {
-        setPhase('error');
-        setDetail(res.slice(6) || 'Could not install the update automatically.');
-      }
-      // When res === 'restarting', Velopack is closing and relaunching the app.
-    } catch (err) {
+    const res = await checkAndInstallUpdate(releaseUrl);
+    if (res.kind === 'browser') {
+      setPhase('idle');
+    } else if (res.kind === 'up_to_date') {
+      setPhase('up-to-date');
+      setDetail('No newer release is published on GitHub yet. Try again in a moment.');
+    } else if (res.kind === 'error') {
       setPhase('error');
-      setDetail(err instanceof Error ? err.message : 'Could not install the update automatically.');
+      setDetail(res.message);
     }
+    // When res.kind === 'restarting', Velopack is closing and relaunching the app.
   };
 
   return (

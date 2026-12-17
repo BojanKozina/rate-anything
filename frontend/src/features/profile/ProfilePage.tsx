@@ -14,7 +14,7 @@ import AppDock from '@/app/layout/AppDock';
 import { Check, ChevronDown, Clock, Lock, Share as ShareIcon, UserPlus } from '@/components/icons';
 import { useMenu } from '@/components/overlay';
 import { openAdd } from '@/app/layout/LiquidAdd';
-import { errText } from '@/features/library/api';
+import { errText, onLibraryChange } from '@/features/library/api';
 import type { MediaType } from '@/features/library/api';
 import {
   NoSuchUser, acceptFriend, askFriend, cachedProfile, deleteShelf, dropFriend, fetchProfile, saveFavourites, saveProfile, saveShelf, uploadPhoto
@@ -87,7 +87,12 @@ export default function ProfilePage() {
   /** The shelf open in the Shelves tab, and whether it is being edited. */
   const [shelfId, setShelfId] = useState<number | null>(null);
   const [shelfEdit, setShelfEdit] = useState<ShelfDraft | null>(null);
-  const [drawer, setDrawer] = useState(false);
+  const [drawer, setDrawer] = useState(
+    () => Boolean((location.state as { friends?: boolean } | null)?.friends)
+  );
+  useEffect(() => {
+    if ((location.state as { friends?: boolean } | null)?.friends) setDrawer(true);
+  }, [location.state]);
   const friendsBtn = useRef<HTMLButtonElement>(null);
   /** A friendship being removed: written once its Undo window has passed. */
   const unfriend = useRef<{ timer: ReturnType<typeof setTimeout>; run: () => void } | null>(null);
@@ -162,6 +167,23 @@ export default function ProfilePage() {
     // quiet when something is already on screen: a refresh must not blank the page
     void load(!!profile);
   }, [load, profile, own, username]);
+
+  // Refresh the user's own profile whenever they add/rate/remove something via LiquidAdd or widgets.
+  useEffect(() => {
+    if (!profile?.mine) return;
+    return onLibraryChange(() => {
+      void load(true);
+    });
+  }, [profile?.mine, load]);
+
+  const ready = Boolean(profile);
+  // Refresh profile counts immediately when a friend request is accepted/removed (e.g. from Notifications).
+  useEffect(() => {
+    if (!ready) return;
+    const onFriends = () => void load(true);
+    window.addEventListener('ra-friends-changed', onFriends);
+    return () => window.removeEventListener('ra-friends-changed', onFriends);
+  }, [ready, load]);
 
   // Escape leaves the profile editor, as Cancel does; a picker or menu on top gets it first.
   useEffect(() => {

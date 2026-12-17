@@ -10,7 +10,9 @@
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronLeft, ChevronRight, Check, Star } from '@/components/icons';
+import { useNavigate } from 'react-router';
+import { ChevronLeft, ChevronRight, Check, Clock, Heart, Star } from '@/components/icons';
+import { openAdd } from '@/app/layout/LiquidAdd';
 import { StarPicker } from '@/components/stars';
 import { FinishRate } from './rating';
 import { errText, libraryOwner } from '@/features/library/api';
@@ -578,15 +580,29 @@ function Year({ ctx, media, onMedia, w }: WidgetProps) {
 
 function Friends({ ctx, media, onMedia }: WidgetProps) {
   const open = useOpenItem();
+  const navigate = useNavigate();
   // who was muted or blocked from this tile since the feed loaded, so their rows go at once
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const [clearedAt, setClearedAt] = useState<number>(() => {
+    try {
+      const v = Number(localStorage.getItem('ra:friends-cleared') || '0');
+      return Number.isFinite(v) ? v : 0;
+    } catch {
+      return 0;
+    }
+  });
   const [dialog, setDialog] = useState<{ kind: 'block' | 'report'; who: Who } | null>(null);
   const [toast, setToast] = useState<{ text: string; undo: () => void } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const all = useMemo(() => byMedia(ctx.friends, media), [ctx.friends, media]);
-  const feed = all.filter(f => !f.muted && !gone.has(f.userId));
-  const hidden = all.length - feed.length;
+  const visible = all.filter(f => !f.muted && !gone.has(f.userId));
+  const feed = visible.filter(f => {
+    if (!clearedAt) return true;
+    const ms = Date.parse(f.at);
+    return !Number.isFinite(ms) || ms > clearedAt;
+  });
+  const hidden = all.length - visible.length;
 
   const hide = (id: string, on: boolean) =>
     setGone(g => {
@@ -610,9 +626,29 @@ function Friends({ ctx, media, onMedia }: WidgetProps) {
     }
   };
 
+  const clearFeed = () => {
+    const prev = clearedAt;
+    const now = Date.now();
+    setClearedAt(now);
+    try { localStorage.setItem('ra:friends-cleared', String(now)); } catch {}
+    offer('Cleared friend activity', () => {
+      setClearedAt(prev);
+      try { localStorage.setItem('ra:friends-cleared', String(prev)); } catch {}
+    });
+  };
+
   return (
     <Pad className="gap-2 pl-5.5 pr-3">
       <Head title="Friends" media={media} onMedia={onMedia}>
+        {feed.length > 0 && (
+          <button
+            type="button"
+            onClick={clearFeed}
+            className="no-drag h-[26px] shrink-0 cursor-pointer rounded-control bg-white/6 px-2.5 text-micro font-extrabold text-white/75 transition-colors hover:bg-white/12 hover:text-white"
+          >
+            Clear
+          </button>
+        )}
       </Head>
 
       {ctx.friendsError ? (
@@ -630,44 +666,53 @@ function Friends({ ctx, media, onMedia }: WidgetProps) {
           {feed.map(f => {
             const who: Who = { id: f.userId, username: f.user, colour: null, photo: f.avatar };
             return (
-            <div key={f.key} className="-ml-2 flex shrink-0 items-center gap-1 rounded-card pr-1 hover:bg-white/6">
-            <button
-              type="button"
-              onClick={() => open(f.type, f.mediaId)}
-              className="no-drag flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 px-2 py-1.5 text-left"
-            >
-              {f.avatar ? (
-                <img src={f.avatar} alt="" className="h-8 w-8 shrink-0 rounded-card object-cover" />
-              ) : (
-                <span
-                  aria-hidden
-                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-card text-meta font-extrabold text-ink-inverse"
-                  style={{ background: MEDIA_META[f.type].colour }}
+              <div key={f.key} className="friends-row -ml-1.5 shrink-0 rounded-card hover:bg-white/6">
+                <button
+                  type="button"
+                  onClick={() => navigate(`/@${f.user}`, { state: { from: 'home' } })}
+                  aria-label={`Open ${f.user}'s profile`}
+                  title={f.user}
+                  className="no-drag flex min-w-0 cursor-pointer items-center gap-2 text-left"
                 >
-                  {f.user.slice(0, 1).toUpperCase()}
-                </span>
-              )}
-              <span className="flex min-w-0 flex-1 flex-col gap-px">
-                <span className="truncate text-meta text-white/70">
-                  <span className="font-bold text-white">{f.user}</span> {f.verb}{' '}
-                  <span className="font-bold text-white">{f.title}</span>
-                </span>
-                <span className="text-micro text-white/50">
-                  {TYPE_LABEL[f.type]}
-                  {f.rating > 0 && ` · ★ ${f.rating}`} · {ago(f.at, ctx.now)}
-                </span>
-              </span>
-              <Cover src={f.cover} alt={f.title} className="aspect-3/4 w-6.5 shrink-0 rounded-[3px]" />
-            </button>
-            <MoreMenu
-              small
-              who={who}
-              muted={false}
-              onMute={() => void muteThem(who)}
-              onReport={() => setDialog({ kind: 'report', who })}
-              onBlock={() => setDialog({ kind: 'block', who })}
-            />
-            </div>
+                  {f.avatar ? (
+                    <img src={f.avatar} alt="" className="h-7 w-7 shrink-0 rounded-card object-cover" />
+                  ) : (
+                    <span
+                      aria-hidden
+                      className="flex h-7 w-7 shrink-0 items-center justify-center rounded-card text-micro font-extrabold text-ink-inverse"
+                      style={{ background: MEDIA_META[f.type].colour }}
+                    >
+                      {f.user.slice(0, 1).toUpperCase()}
+                    </span>
+                  )}
+                  <span className="min-w-0 truncate text-micro font-bold text-white hover:underline">{f.user}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => open(f.type, f.mediaId)}
+                  title={f.title}
+                  className="no-drag flex min-w-0 cursor-pointer items-center justify-between gap-2.5 border-l border-white/8 pl-2.5 text-left"
+                >
+                  <span className="flex min-w-0 flex-1 flex-col gap-px">
+                    <span className="truncate text-meta text-white/75">
+                      {f.verb} <span className="font-bold text-white">{f.title}</span>
+                    </span>
+                    <span className="text-micro text-white/50">
+                      {TYPE_LABEL[f.type]}
+                      {f.rating > 0 && <span className="text-amber"> · ★ {f.rating}</span>} · {ago(f.at, ctx.now)}
+                    </span>
+                  </span>
+                  <Cover src={f.cover} alt={f.title} className="aspect-3/4 w-6.5 shrink-0 rounded-[3px]" />
+                </button>
+                <MoreMenu
+                  small
+                  who={who}
+                  muted={false}
+                  onMute={() => void muteThem(who)}
+                  onReport={() => setDialog({ kind: 'report', who })}
+                  onBlock={() => setDialog({ kind: 'block', who })}
+                />
+              </div>
             );
           })}
         </div>
@@ -835,7 +880,7 @@ function Activity({ ctx, media, onMedia, h }: WidgetProps) {
     [ctx.items, ctx.now, media, shown]
   );
   const { rgb } = MEDIA_META[media];
-  const cols = Math.ceil((map.lead + map.cells.length + 1) / 7);
+  const cols = Math.ceil((map.cells.length + 1) / 7);
 
   const step = (d: number) => {
     setHover(null); // the cell under the pointer belongs to the year being left
@@ -939,23 +984,12 @@ function Activity({ ctx, media, onMedia, h }: WidgetProps) {
           className="grid grid-flow-col"
           style={{
             gap: CELL_GAP,
-            // The map fits whatever cell count the tile was given, so the square size
-            // is solved rather than fixed. It measures the grid area, not the tile —
-            // that is what the wrapper's own size container is for, and it is why the
-            // padding and header do not appear here.
-            // the "?" square is the day after Dec 31, so it may need a column of its own
-            // solved with .3 of a square to spare each way: the padding below is the room a
-            // hovered square grows into (scale 1.3), so the edge ones are not clipped
             ['--cell' as string]: `min((100cqw - ${(cols - 1) * CELL_GAP}px - 2px) / ${cols + 0.3}, (100cqh - ${6 * CELL_GAP}px - 2px) / 7.3, 22px)`,
             padding: 'calc(var(--cell) * .15)',
             gridTemplateRows: 'repeat(7, var(--cell))',
             gridAutoColumns: 'var(--cell)'
           }}
         >
-          {/* Jan 1 is rarely a Monday. These hold its column open. */}
-          {Array.from({ length: map.lead }, (_, i) => (
-            <span key={`lead-${i}`} aria-hidden="true" />
-          ))}
           {map.cells.map((c, i) => (
             <span
               key={c.day}
@@ -963,8 +997,6 @@ function Activity({ ctx, media, onMedia, h }: WidgetProps) {
               tabIndex={opens(c) ? 0 : undefined}
               aria-label={opens(c) ? `${c.day}, ${c.n} logged` : undefined}
               onMouseEnter={c.future ? undefined : () => setHover(i)}
-              // an empty day has nothing to open, so it stays inert rather than
-              // blooming onto a panel with no covers in it
               onClick={
                 opens(c)
                   ? e =>
@@ -975,12 +1007,11 @@ function Activity({ ctx, media, onMedia, h }: WidgetProps) {
                       })
                   : undefined
               }
-              // a span with role="button" gets none of a button's keys for free
               onKeyDown={
                 opens(c)
                   ? e => {
                       if (e.key !== 'Enter' && e.key !== ' ') return;
-                      e.preventDefault(); // Space would scroll the page
+                      e.preventDefault();
                       setBloom({ day: c.day, at: originOf(e.currentTarget), from: e.currentTarget });
                     }
                   : undefined
@@ -989,8 +1020,6 @@ function Activity({ ctx, media, onMedia, h }: WidgetProps) {
               style={{
                 cursor: opens(c) ? 'pointer' : 'default',
                 borderRadius: 'calc(var(--cell) / 4)',
-                // a day that has not happened is not an empty day, and saying so with
-                // the same grey as "nothing logged" reads as a year of doing nothing
                 background: c.future
                   ? 'rgba(255,255,255,.025)'
                   : c.n
@@ -998,14 +1027,12 @@ function Activity({ ctx, media, onMedia, h }: WidgetProps) {
                     : 'rgba(255,255,255,.06)',
                 outline: hover === i ? '1.5px solid #fff' : 'none',
                 outlineOffset: '1px',
-                // the pop is what makes a square feel pickable at 12px
                 transform: hover === i ? 'scale(1.3)' : undefined,
                 transition: 'background .2s, transform .12s',
                 pointerEvents: c.future ? 'none' : undefined
               }}
             />
           ))}
-          {/* finishes given only a month or a year: counted, but on no day */}
           <span
             data-undated=""
             role={h > 1 && map.undated ? 'button' : undefined}
@@ -1075,6 +1102,7 @@ function level(n: number, max: number): number {
 
 function Favourites({ ctx, media, onMedia }: WidgetProps) {
   const open = useOpenItem();
+  const navigate = useNavigate();
   const rail = useRef<HTMLDivElement>(null);
   const favs = useMemo(() => byMedia(ctx.items, media).filter(i => i.favourited), [ctx.items, media]);
 
@@ -1098,7 +1126,15 @@ function Favourites({ ctx, media, onMedia }: WidgetProps) {
       </Head>
 
       {!favs.length ? (
-        <Blank>Heart something and it lands here.</Blank>
+        <EmptyState
+          icon={<Heart size={15} />}
+          tint="rgba(255,113,168,.16)"
+          ink="#FF71A8"
+          title="No favourites yet"
+          action={{ label: 'Add favourites', onClick: () => navigate('/profile') }}
+        >
+          Heart your top games, movies, or books and they’ll showcase here.
+        </EmptyState>
       ) : (
         <div
           ref={rail}
@@ -1196,6 +1232,7 @@ function OnThisDay({ ctx, media, onMedia }: WidgetProps) {
 
 function Nudge({ ctx, media, onMedia, age, onAge }: WidgetProps) {
   const open = useOpenItem();
+  const navigate = useNavigate();
   const [done, setDone] = useState<{ kept: number; dropped: number }>({ kept: 0, dropped: 0 });
   const [seen, setSeen] = useState<number[]>([]);
 
@@ -1228,7 +1265,15 @@ function Nudge({ ctx, media, onMedia, age, onAge }: WidgetProps) {
       </div>
 
       {!stale.length ? (
-        <Blank>Nothing has been sitting there {AGE_LABEL[age].toLowerCase()}. Yet.</Blank>
+        <EmptyState
+          icon={<Clock size={15} />}
+          tint="rgba(91,155,255,.16)"
+          ink="#5B9BFF"
+          title="Backlog is fresh"
+          action={{ label: 'View backlog', onClick: () => navigate('/profile') }}
+        >
+          Nothing has been sitting there {AGE_LABEL[age].toLowerCase()}. Yet.
+        </EmptyState>
       ) : !item ? (
         <div className="flex flex-1 flex-col justify-center gap-1.5">
           <span className="text-body font-extrabold">Backlog sorted.</span>
@@ -1470,6 +1515,7 @@ function QuickRate({ ctx, media, onMedia, h }: WidgetProps) {
       tint="rgba(245,196,81,.16)"
       ink="#F5C451"
       title="Nothing to rate"
+      action={{ label: 'Log finished media', onClick: () => openAdd() }}
     >
       {media === 'all'
         ? 'Everything you’ve finished has a rating. Finish something and it shows up here.'

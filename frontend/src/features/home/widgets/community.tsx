@@ -12,7 +12,9 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { ChevronLeft, ChevronRight, Flame, People, Star } from '@/components/icons';
+import { openAdd } from '@/app/layout/LiquidAdd';
 import { errText } from '@/features/library/api';
+import { swatchOf } from '@/features/profile/data';
 import { cachedRemote, fetchHotTakes, fetchPicks, fetchTwins, picksKey, takesKey, twinsKey } from './data';
 import type { HotTake, Pick, Twin } from './data';
 import {
@@ -72,6 +74,7 @@ function useRemote<T>(load: () => Promise<T>, deps: unknown[], fallback: T, key?
       })
       .catch(e => alive && setError(errText(e, 'Could not load this.')))
       .finally(() => alive && setBusy(false));
+
     return () => {
       alive = false;
     };
@@ -138,12 +141,14 @@ export function HotTakes({ ctx, media, onMedia }: WidgetProps) {
     if (error) throw new Error(error); // the tile's boundary shows it, with Retry
     if (busy && !data.length) return <Blank>Working it out…</Blank>;
     if (!take) {
-      return (
+  
+    return (
         <EmptyState
           icon={<Flame />}
           tint="rgba(255,113,113,.16)"
           ink="#FF9A9A"
           title={media === 'all' ? 'No hot takes yet' : 'You agree with everyone'}
+          action={{ label: 'Rate more media', onClick: () => openAdd() }}
         >
           {media === 'all'
             ? 'When your rating is a star or more away from everyone else’s, it shows up here.'
@@ -151,6 +156,7 @@ export function HotTakes({ ctx, media, onMedia }: WidgetProps) {
         </EmptyState>
       );
     }
+
 
     return (
       <div className="flex min-h-0 flex-1 items-center gap-3.5">
@@ -208,28 +214,33 @@ export function HotTakes({ ctx, media, onMedia }: WidgetProps) {
 
 function PickCard({
   pick,
+  compact,
   onOpen,
   shelved,
   onShelve
 }: {
   pick: Pick;
+  compact?: boolean;
   onOpen: () => void;
   shelved: boolean;
   onShelve: () => void;
 }) {
   return (
-    <div className="flex min-w-[200px] flex-1 basis-0 items-stretch gap-2.5">
+    <div className="flex min-w-0 items-center gap-3">
       <button
         type="button"
         onClick={onOpen}
-        className="no-drag h-full shrink-0 cursor-pointer"
-        style={{ maxHeight: 190 }}
+        className="no-drag shrink-0 cursor-pointer"
       >
-        <Cover src={pick.cover} alt={pick.title} className="h-full rounded-card aspect-3/4" />
+        <Cover
+          src={pick.cover}
+          alt={pick.title}
+          className={`${compact ? 'h-[82px] w-[62px]' : 'w-[clamp(84px,10.5cqw,128px)]'} rounded-card aspect-3/4`}
+        />
       </button>
 
-      <div className="flex min-w-0 flex-1 flex-col gap-1">
-        <span className="truncate text-micro font-extrabold">
+      <div className={`flex min-w-0 flex-1 flex-col ${compact ? 'gap-0.5' : 'gap-1.5'}`}>
+        <span className={`truncate font-extrabold ${compact ? 'text-micro' : 'text-meta'}`}>
           <span style={{ color: `rgb(var(--media-${pick.type}, 255 255 255))` }}>{TYPE_LABEL[pick.type]}</span>
           <span className="text-white/40"> · </span>
           <span style={{ color: 'var(--color-mint)' }}>{pick.match}% match</span>
@@ -237,18 +248,30 @@ function PickCard({
         <button
           type="button"
           onClick={onOpen}
-          className="no-drag cursor-pointer truncate text-left text-meta font-extrabold hover:underline"
+          title={pick.title}
+          className={`no-drag cursor-pointer truncate text-left font-extrabold hover:underline ${compact ? 'text-meta' : 'text-body'}`}
         >
           {pick.title}
         </button>
-        <span className="truncate text-meta text-white/65">{pick.reason}</span>
-        <BacklogButton on={shelved} onToggle={onShelve} />
+        {compact ? (
+          <div className="flex items-center gap-2 pt-0.5">
+            <BacklogButton on={shelved} onToggle={onShelve} />
+            <span className="min-w-0 truncate text-micro text-white/55">{pick.reason}</span>
+          </div>
+        ) : (
+          <>
+            <span className="truncate text-meta text-white/65">{pick.reason}</span>
+            <div className="pt-1">
+              <BacklogButton on={shelved} onToggle={onShelve} large />
+            </div>
+          </>
+        )}
       </div>
     </div>
   );
 }
 
-export function Because({ ctx, media, onMedia }: WidgetProps) {
+export function Because({ ctx, media, onMedia, h }: WidgetProps) {
   const [at, setAt] = useState(0);
   const open = useOpenItem();
   /** Added here and now: the fetch excludes shelved titles, so it cannot tell us. */
@@ -293,7 +316,8 @@ export function Because({ ctx, media, onMedia }: WidgetProps) {
   const body = () => {
     if (error) throw new Error(error); // the tile's boundary shows it, with Retry
     if (!ordered.length) {
-      return (
+  
+    return (
         <EmptyState
           icon={<Star size={15} />}
           tint="color-mix(in oklab, var(--color-mint) 14%, transparent)"
@@ -306,7 +330,8 @@ export function Because({ ctx, media, onMedia }: WidgetProps) {
     }
     if (busy && !data.length) return <Blank>Finding things you’ll like…</Blank>;
     if (!data.length) {
-      return (
+  
+    return (
         <EmptyState
           icon={<Star size={15} />}
           tint="color-mix(in oklab, var(--color-mint) 14%, transparent)"
@@ -322,14 +347,14 @@ export function Because({ ctx, media, onMedia }: WidgetProps) {
       );
     }
 
+
     return (
-      // wrap and clip: on a narrow tile the cards that do not fit drop out of sight
-      // rather than squashing to an unreadable width
-      <div className="flex min-h-0 flex-1 flex-wrap items-stretch gap-3.5 overflow-hidden">
+      <div className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fit,minmax(215px,1fr))] content-center gap-3.5 overflow-hidden">
         {data.map(p => (
           <PickCard
             key={p.mediaId}
             pick={p}
+            compact={h === 1}
             onOpen={() => open(p.type, p.mediaId)}
             shelved={added.has(p.mediaId)}
             onShelve={() => void toggle(p)}
@@ -394,32 +419,36 @@ export function TasteTwin({ ctx, media, onMedia }: WidgetProps) {
     if (error) throw new Error(error); // the tile's boundary shows it, with Retry
     if (busy && !data.length) return <Blank>Looking for your twin…</Blank>;
     if (!twin) {
-      return (
+  
+    return (
         <EmptyState
           icon={<People />}
           tint="rgba(168,230,255,.14)"
           ink="#A8E6FF"
           title="No taste twin yet"
-          action={{ label: 'Find friends', onClick: () => navigate('/friends') }}
+          action={{ label: 'Find friends', onClick: () => navigate('/profile', { state: { friends: true, from: 'home' } }) }}
         >
           Follow friends and rate 5 of the same things to see whose taste matches yours.
         </EmptyState>
       );
     }
 
+
+    const swatch = swatchOf(twin.username, null)[2];
+
     return (
       <div className="twin-card flex min-h-0 flex-1 flex-col items-center gap-2 text-center">
-        <div className="my-auto flex w-full flex-col items-center gap-2 pt-2">
-          <div className="twin-orbit">
-            <span className="twin-halo" aria-hidden="true" />
-            <span
-              role="img"
-              aria-label={`${twin.match}% match`}
-              className="twin-ring flex h-[54px] w-[54px] shrink-0 items-center justify-center rounded-full"
-              style={{ background: `conic-gradient(#FF7171 ${twin.match}%, rgba(255,255,255,.1) 0)` }}
+        <div className="twin-mid my-auto flex w-full flex-col gap-2.5 text-left">
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => navigate(`/@${twin.username}`, { state: { from: 'home' } })}
+              aria-label={`Open ${twin.username}'s profile`}
+              className="no-drag group flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
             >
               <span
-                className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-full border-[3px] border-[#161214] bg-coral text-body font-extrabold"
+                className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-card text-body font-extrabold text-ink-inverse"
+                style={{ background: twin.avatar ? undefined : swatch }}
                 aria-hidden="true"
               >
                 {twin.avatar ? (
@@ -428,18 +457,23 @@ export function TasteTwin({ ctx, media, onMedia }: WidgetProps) {
                   twin.username.slice(0, 1).toUpperCase()
                 )}
               </span>
-            </span>
-          </div>
-          <div className="flex flex-col items-center">
-            <span className="flex items-baseline gap-2">
-              <span className="truncate text-body font-extrabold">{twin.username}</span>
-              <span className="text-title font-extrabold tabular-nums" style={{ color: '#FF9A9A' }}>
-                {twin.match}%
+              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <span className="truncate text-body font-extrabold group-hover:underline" style={{ color: swatch }}>
+                  {twin.username}
+                </span>
+                <span className="truncate text-micro text-white/55">
+                  You agree on {twin.agree} of {twin.shared} {shared}
+                </span>
               </span>
-            </span>
-            <span className="truncate text-meta text-white/65">
-              You agree on {twin.agree} of {twin.shared} {shared}
-            </span>
+            </button>
+            <span className="shrink-0 self-start text-title font-extrabold tabular-nums text-coral">{twin.match}%</span>
+          </div>
+          <div
+            role="img"
+            aria-label={`${twin.match}% match`}
+            className="h-1 w-full overflow-hidden rounded-full bg-white/8"
+          >
+            <div className="h-full rounded-full bg-coral" style={{ width: `${twin.match}%` }} />
           </div>
         </div>
         {twin.pick && (
@@ -447,14 +481,14 @@ export function TasteTwin({ ctx, media, onMedia }: WidgetProps) {
             <button
               type="button"
               onClick={() => open(twin.pick!.type, twin.pick!.mediaId)}
-              className="no-drag shrink-0 cursor-pointer"
+              className="no-drag group flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
             >
-              <Cover src={twin.pick.cover} alt={twin.pick.title} className="h-[30px] w-[23px] rounded-[4px]" />
+              <Cover src={twin.pick.cover} alt={twin.pick.title} className="h-[30px] w-[23px] shrink-0 rounded-[4px]" />
+              <span className="min-w-0 flex-1 truncate text-meta text-white/75">
+                {twin.username} loved <span className="font-extrabold text-white group-hover:underline">{twin.pick.title}</span>
+                <span className="text-amber"> ★ {twin.pick.rating}</span>
+              </span>
             </button>
-            <span className="min-w-0 flex-1 truncate text-meta text-white/75">
-              {twin.username} loved <span className="font-extrabold text-white">{twin.pick.title}</span>
-              <span className="text-amber"> ★ {twin.pick.rating}</span>
-            </span>
             <BacklogButton
               on={added}
               onToggle={() => {
