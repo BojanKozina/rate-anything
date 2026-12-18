@@ -58,6 +58,9 @@ export type SearchHit = {
   videos: (string | { url: string; name: string | null })[];
   genres: string[];
   themes: string[];
+  themeScores?: Record<string, number>;
+  svd?: number[];
+  semanticHint?: string;
   developers: string[];
   publishers: string[];
   /** Billed order. `photo` is a TMDB path like "/abc.jpg", never a full URL. */
@@ -277,6 +280,118 @@ export async function enrichHit(type: MediaType, hit: SearchHit): Promise<Search
   return data.result as SearchHit;
 }
 
+const enrichedDetailOnce = new Set<number>();
+const enrichingInflight = new Map<number, Promise<boolean>>();
+
+/**
+ * Fetches complete credits, trailers, screenshots, covers, and summary from the
+ * upstream Edge Function when a user opens a thinly seeded catalog entry.
+ */
+export async function enrichThinCatalogDetail(type: MediaType, detail: GameDetail): Promise<boolean> {
+  const existing = enrichingInflight.get(detail.id);
+  if (existing) return existing;
+
+  const needsDetail =
+    detail.credits.length === 0 ||
+    (!detail.summary && !detail.description) ||
+    detail.covers.length === 0 ||
+    (type === 'movie' && detail.cast.length === 0) ||
+    (type !== 'book' && detail.trailers.length === 0 && detail.screenshots.length === 0);
+
+  if (!needsDetail || enrichedDetailOnce.has(detail.id)) return false;
+
+  enrichedDetailOnce.add(detail.id);
+  const work = (async (): Promise<boolean> => {
+    try {
+      let hit: SearchHit | null = null;
+
+      if (type === 'movie' && detail.externalSource === SOURCE.movie && detail.externalId) {
+        const { data, error } = await supabase.functions.invoke(SEARCH_FN.movie, {
+          body: { id: detail.externalId }
+        });
+        if (!error && data?.result) hit = data.result as SearchHit;
+      } else if (type === 'game' && detail.externalSource === SOURCE.game && detail.externalId) {
+        const { data, error } = await supabase.functions.invoke(SEARCH_FN.game, {
+          body: { id: detail.externalId }
+        });
+        if (!error && data?.result) hit = data.result as SearchHit;
+      } else if (type === 'book') {
+        if (detail.externalSource === SOURCE.book && detail.externalId) {
+          const got = await fetchBooks([detail.externalId]);
+          hit = got[0] ?? null;
+        } else if (detail.externalSource === 'bookgenome') {
+          const clean = detail.name.replace(/\s*\([^)]*\)\s*$/, '').trim();
+          if (clean.length >= 2) {
+            const { data, error } = await supabase.functions.invoke(SEARCH_FN.book, {
+              body: { query: clean }
+            });
+            if (!error && Array.isArray(data?.results) && data.results.length) {
+              const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+              const target = norm(clean);
+              const list = data.results as SearchHit[];
+              hit =
+                list.find(r => norm(r.title.replace(/\s*\([^)]*\)\s*$/, '')) === target) ??
+                list[0] ??
+                null;
+            }
+          }
+        }
+      }
+
+      if (!hit) return false;
+
+      const covers = hit.covers?.length ? hit.covers : hit.cover ? [hit.cover] : [];
+      await Promise.all([
+        hit.summary || hit.releaseDate || hit.rating != null || hit.ratingCount != null
+          ? supabase
+              .rpc('fill_missing_media_info', {
+                p_media_id: detail.id,
+                p_summary: hit.summary ?? null,
+                p_release_date: hit.releaseDate ?? null,
+                p_external_rating: hit.rating ?? null,
+                p_external_rating_count: hit.ratingCount ?? null
+              })
+              .then(
+                () => {},
+                () => {}
+              )
+          : Promise.resolve(),
+        covers.length
+          ? (async () => {
+              await supabase
+                .from('media_assets')
+                .delete()
+                .eq('media_id', detail.id)
+                .ilike('path', '%nophoto%')
+                .then(
+                  () => {},
+                  () => {}
+                );
+              await supabase.from('media_assets').upsert(
+                covers.map((path, i) => ({ media_id: detail.id, asset_type: 'cover', path, position: i })),
+                { onConflict: 'media_id,asset_type,path', ignoreDuplicates: true }
+              );
+            })()
+          : Promise.resolve(),
+        saveSeries(hit.seriesId ?? null, hit.seriesCount ?? null).catch(() => {}),
+        saveCatalogDetail(detail.id, type, hit).catch(() => {})
+      ]);
+
+      detailFailed.delete(detail.id);
+      return true;
+    } catch {
+      return false;
+    }
+  })();
+
+  enrichingInflight.set(detail.id, work);
+  try {
+    return await work;
+  } finally {
+    enrichingInflight.delete(detail.id);
+  }
+}
+
 /**
  * Finds the catalog row for a search hit, inserting it only if nobody has added this
  * game before.
@@ -292,14 +407,31 @@ export async function catalogRow(type: MediaType, source: string, hit: SearchHit
   const find = () =>
     supabase
       .from('media')
-      .select('id')
+      .select('id, summary')
       .eq('external_source', source)
       .eq('external_id', hit.externalId)
       .maybeSingle();
 
   const { data: found, error: findError } = await find();
   if (findError) throw findError;
-  if (found) return found.id as number;
+  if (found) {
+    // Seeded catalog entries may arrive without a summary; backfill missing fields from search hits cleanly.
+    if (!found.summary && (hit.summary || hit.releaseDate || hit.rating != null || hit.ratingCount != null)) {
+      await supabase
+        .rpc('fill_missing_media_info', {
+          p_media_id: found.id as number,
+          p_summary: hit.summary ?? null,
+          p_release_date: hit.releaseDate ?? null,
+          p_external_rating: hit.rating ?? null,
+          p_external_rating_count: hit.ratingCount ?? null
+        })
+        .then(
+          () => {},
+          () => {}
+        );
+    }
+    return found.id as number;
+  }
 
   const { data: made, error: insertError } = await supabase
     .from('media')
@@ -375,6 +507,14 @@ export async function saveCatalogItem(
     )
   ]);
   if (coverError) throw coverError;
+
+  // Trigger Edge 384D embedding after categories/themes settle (fast no-op if already present or sparse).
+  void supabase.functions
+    ?.invoke('discover-pull', { body: { action: 'embed_one', mediaId } })
+    ?.then(
+      () => {},
+      () => {}
+    );
 
   // Deliberately not awaited, and deliberately after the strip. A series can run to
   // forty books and each one fans out into covers, credits and categories; the book
@@ -515,9 +655,10 @@ async function catalogSiblings(seriesId: number) {
 
 /** The per-user half: puts an existing catalog row on the shelf. */
 export async function shelveMedia(userId: string, mediaId: number, status: Status = STATUS.notStarted) {
+  const stamped = shelfWrite({ status }, null, new Date().toISOString());
   const { error } = await supabase
     .from('user_media')
-    .upsert({ user_id: userId, media_id: mediaId, status }, { onConflict: 'user_id,media_id' });
+    .upsert({ user_id: userId, media_id: mediaId, ...stamped }, { onConflict: 'user_id,media_id' });
   if (error) throw error;
   refreshAfterNewRow(userId);
 }
@@ -561,9 +702,11 @@ async function saveCatalogDetail(mediaId: number, type: MediaType, hit: SearchHi
   for (const c of credits) if (!everyone.has(c.name)) everyone.set(c.name, null);
   for (const c of cast) if (!everyone.get(c.name)) everyone.set(c.name, c.photo);
 
+  const hasMlScores = !!(hit.themeScores && Object.keys(hit.themeScores).length);
+
   const [cats, themes, people] = await Promise.all([
     upsertNamed('categories', (hit.genres ?? []).map(name => ({ name, media_type: type })), 'media_type,name'),
-    upsertNamed('themes', (hit.themes ?? []).map(name => ({ name })), 'name'),
+    hasMlScores ? Promise.resolve([] as { id: number; name: string }[]) : upsertNamed('themes', (hit.themes ?? []).map(name => ({ name })), 'name'),
     upsertNamed(
       'people',
       [...everyone].map(([name, photo]) => (photo ? { name, photo_path: photo } : { name })),
@@ -584,12 +727,20 @@ async function saveCatalogDetail(mediaId: number, type: MediaType, hit: SearchHi
           { onConflict: 'media_id,category_id', ignoreDuplicates: true }
         )
       : null,
-    themes.length
-      ? supabase.from('media_themes').upsert(
-          themes.map(t => ({ media_id: mediaId, theme_id: t.id })),
-          { onConflict: 'media_id,theme_id', ignoreDuplicates: true }
-        )
-      : null,
+    hasMlScores || hit.svd?.length
+      ? supabase.rpc('save_media_ml', {
+          p_media_id: mediaId,
+          p_themes: hit.themeScores ?? {},
+          p_svd: hit.svd?.length ? hit.svd : null,
+          p_embedding: null,
+          p_semantic_hint: hit.semanticHint ?? null
+        })
+      : themes.length
+        ? supabase.from('media_themes').upsert(
+            themes.map(t => ({ media_id: mediaId, theme_id: t.id })),
+            { onConflict: 'media_id,theme_id', ignoreDuplicates: true }
+          )
+        : null,
     credits.length
       ? supabase.from('media_credits').upsert(
           credits

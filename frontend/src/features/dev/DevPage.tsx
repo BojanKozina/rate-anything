@@ -19,6 +19,7 @@ import {
   removeReview, resetProfile, restoreReview, saveSettings, stars, suspend, unsuspend
 } from './api';
 import type { Ping, ReasonKey, Review, Settings, Stats, UserDetail, UserRow } from './api';
+import { MlInspector } from './MlInspector';
 
 const REFRESH_MS = 30_000;
 const KC = { game: 'var(--color-games)', movie: 'var(--color-movies)', book: 'var(--color-books)' } as const;
@@ -60,6 +61,7 @@ type Act =
 
 function Console() {
   const navigate = useNavigate();
+  const [tab, setTab] = useState<'ops' | 'ml'>('ops');
   const [me, setMe] = useState('');
   const [stats, setStats] = useState<Stats | null>(null);
   const [reviews, setReviews] = useState<Review[] | null>(null);
@@ -180,8 +182,30 @@ function Console() {
             <h1 className="m-0 text-section font-extrabold">Dev Console</h1>
             <span className={SUB}>Signed in as @{me || '…'} · /dev</span>
           </div>
+          <div className="flex items-center rounded-control border border-white/14 bg-panel p-0.5">
+            {([
+              ['ops', 'Operations'],
+              ['ml', 'ML Inspector']
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                aria-pressed={tab === key}
+                onClick={() => setTab(key)}
+                className={`cursor-pointer rounded-[3px] px-3.5 py-1.5 text-meta font-bold transition-colors ${
+                  tab === key ? 'bg-white/12 text-white' : 'text-ink-muted hover:text-white'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </header>
 
+        {tab === 'ml' ? (
+          <MlInspector />
+        ) : (
+        <>
         <Apis>{apis => <StatsRow stats={stats} apis={apis} />}</Apis>
 
         <Ops say={say} />
@@ -255,6 +279,8 @@ function Console() {
         </section>
 
         <Apis section />
+        </>
+        )}
       </div>
 
       {drawer?.kind === 'user' && (

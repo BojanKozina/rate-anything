@@ -20,6 +20,7 @@ import {
   shelfWrite,
   saveReview,
   deleteReview,
+  enrichThinCatalogDetail,
   setShelfState,
   shelveMedia,
   statusLabel
@@ -144,16 +145,43 @@ function Details({ type }: { type: MediaType }) {
   // page 0 is the greeting; the category pages follow CATS in order. Whoever opened
   // this page can say which one to go back to — a widget on the greeting sends 0 —
   // and without that the item's own category is the best guess.
-  const opener = useLocation().state as { page?: number; profile?: string; repost?: boolean } | null;
+  const opener = useLocation().state as {
+    page?: number;
+    profile?: string;
+    repost?: boolean;
+    discover?: boolean;
+    discoverPath?: string;
+    discoverState?: {
+      filter?: 'all' | MediaType;
+      view?: 'constellation' | 'map';
+      selectedId?: number | null;
+      tvSeedId?: number | null;
+      tvBand?: number;
+      tvChannel?: number;
+      tvDrawer?: boolean;
+    };
+  } | null;
   const from = opener?.page;
   /** The handle whose profile this was opened from, if it was. */
   const fromProfile = opener?.profile;
+  const fromDiscover = Boolean(opener?.discover);
   // One expression for both, or the rail can name a page it will not open: `from` may
   // be any page, not only the greeting, and the item's own category is just the guess
   // for when nobody said.
   const page = from ?? CATS.indexOf(`${type}s` as (typeof CATS)[number]) + 1;
-  const backTo = fromProfile ? 'profile' : page === 0 ? 'home' : CATS[page - 1];
-  const back = () => (fromProfile ? navigate(-1) : navigate('/home', { state: { page } }));
+  const backTo = fromProfile
+    ? 'profile'
+    : fromDiscover
+      ? (opener?.discoverPath === '/discover/tv' ? 'taste tv' : 'discover')
+      : page === 0
+        ? 'home'
+        : CATS[page - 1];
+  const back = () =>
+    fromProfile
+      ? navigate(-1)
+      : fromDiscover
+        ? navigate(opener?.discoverPath || '/discover', { state: opener?.discoverState })
+        : navigate('/home', { state: { page } });
 
   const [userId, setUserId] = useState('');
   const [muted, setMuted] = useState<ReadonlySet<string>>(new Set());
@@ -188,16 +216,23 @@ function Details({ type }: { type: MediaType }) {
   /** How many reviews the last fetch asked for. A ref, so the reloads after posting
    *  or removing keep whatever the reader has already pulled in. */
   const reviewCap = useRef(REVIEW_PAGE);
+  const loadReq = useRef(0);
 
   const load = useCallback(
     async (uid: string) => {
+      const reqId = ++loadReq.current;
       try {
         // a non-number id is a broken link, not a server fault
         if (!Number.isInteger(mediaId)) return setErr(MISSING);
-        setGame(await fetchGameDetail(mediaId, uid, reviewCap.current));
+        const detail = await fetchGameDetail(mediaId, uid, reviewCap.current);
+        const updated = await enrichThinCatalogDetail(type, detail);
+        const full = updated ? await fetchGameDetail(mediaId, uid, reviewCap.current) : detail;
+        if (reqId !== loadReq.current) return false;
+        setGame(full);
         setErr('');
         return true;
       } catch (e) {
+        if (reqId !== loadReq.current) return false;
         // .single() with no row: the title does not exist
         setErr((e as { code?: string })?.code === 'PGRST116' ? MISSING : errText(e, `Could not load this ${type}.`));
         return false;
@@ -260,7 +295,9 @@ function Details({ type }: { type: MediaType }) {
   const cover = (game.mine?.coverAssetId
     ? game.covers.find(c => c.id === game.mine!.coverAssetId)?.path
     : null) ?? game.covers[0]?.path ?? null;
-  const credits = ROLES.flatMap(role => game.credits.filter(c => c.role === role));
+  const credits = ROLES.flatMap((role, idx) =>
+    game.credits.filter(c => c.role === role).slice(0, idx === 1 ? 2 : 3)
+  );
   const madeBy = game.credits.find(c => c.role === ROLES[0])?.name;
   const releasedBy = game.credits.find(c => c.role === ROLES[1])?.name;
   const meta = [game.releaseDate?.slice(0, 4), madeBy, releasedBy].filter(Boolean).join(' · ');

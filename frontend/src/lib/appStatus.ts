@@ -61,3 +61,26 @@ export function useAppStatus(): AppStatus | null {
   );
 }
 
+const USER_VIEW_KEY = 'ra:user-view';
+let userViewPreview =
+  typeof window !== 'undefined' && window.sessionStorage.getItem(USER_VIEW_KEY) === '1';
+const userViewSubs = new Set<() => void>();
+
+/** Lets dev accounts preview the regular-user experience (without ML debug UI). */
+export function setUserViewPreview(next: boolean): void {
+  userViewPreview = next;
+  if (typeof window !== 'undefined') {
+    if (next) window.sessionStorage.setItem(USER_VIEW_KEY, '1');
+    else window.sessionStorage.removeItem(USER_VIEW_KEY);
+  }
+  userViewSubs.forEach(f => f());
+}
+
+export function useUserViewPreview(): boolean {
+  return useSyncExternalStore(
+    f => { userViewSubs.add(f); return () => void userViewSubs.delete(f); },
+    () => userViewPreview,
+    () => false
+  );
+}
+

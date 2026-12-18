@@ -51,6 +51,13 @@ export const DEAD = `${BTN} cursor-not-allowed bg-white/10 text-white/45`;
  * the client without one — so the fallback is part of the component rather than
  * something each caller remembers to write.
  */
+const GR_SMALL_RE = /(\/books\/\d+)m\//i;
+
+function upgradeCoverSrc(src: string | null): string | null {
+  if (!src || /nophoto/i.test(src)) return src;
+  return GR_SMALL_RE.test(src) ? src.replace(GR_SMALL_RE, '$1l/') : src;
+}
+
 export function Cover({
   src,
   alt,
@@ -65,9 +72,28 @@ export function Cover({
 }) {
   // a cover that fails to load (a dead link, a slow image host) falls back to the title
   // card instead of the browser's broken-image icon
+  const [fallbackFor, setFallbackFor] = useState<string | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
-  return src && failed !== src ? (
-    <img src={src} alt="" loading="lazy" onError={() => setFailed(src)} style={style} className={`bg-white/8 object-cover ${className}`} />
+  const upgraded = upgradeCoverSrc(src);
+  const activeSrc = upgraded && fallbackFor !== upgraded ? upgraded : src;
+
+  const handleError = () => {
+    if (upgraded && upgraded !== src && activeSrc === upgraded) {
+      setFallbackFor(upgraded);
+      return;
+    }
+    setFailed(activeSrc);
+  };
+
+  return activeSrc && failed !== activeSrc ? (
+    <img
+      src={activeSrc}
+      alt=""
+      loading="lazy"
+      onError={handleError}
+      style={style}
+      className={`bg-white/8 object-cover ${className}`}
+    />
   ) : (
     <span style={style} className={`flex items-end bg-white/8 p-1.5 ${className}`}>
       <span className="line-clamp-3 text-[9px] font-bold leading-tight text-white/60">{alt}</span>
