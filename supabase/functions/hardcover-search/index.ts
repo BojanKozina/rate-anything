@@ -3,6 +3,7 @@
 //   supabase secrets set HARDCOVER_TOKEN=...
 //   supabase functions deploy hardcover-search
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
+import { scoreMediaML } from '../_shared/ml.ts';
 
 // Same wildcard and the same reasoning as the other two: CORS only restrains browser
 // pages, and the budget below is what actually protects the key.
@@ -166,6 +167,21 @@ function genres(cached: unknown): string[] {
     .slice(0, 6);
 }
 
+/** Moods and general reader tags in `cached_tags` feed our canonical theme ML scorer
+ *  without cluttering the details page genre badges. */
+function bookTags(cached: unknown): string[] {
+  if (!cached || typeof cached !== 'object') return [];
+  const out: string[] = [];
+  for (const [groupName, list] of Object.entries(cached as Record<string, unknown>)) {
+    if (groupName === 'Genre' || /content.?warning/i.test(groupName) || !Array.isArray(list)) continue;
+    for (const entry of list) {
+      const tag = typeof entry === 'string' ? entry : (entry as { tag?: string })?.tag;
+      if (tag) out.push(tag);
+    }
+  }
+  return out.slice(0, 16);
+}
+
 /** The shape the frontend's SearchHit expects. Books have no trailers and no stills,
  *  so those stay empty rather than being faked from cover art. */
 function hit(b: Book) {
@@ -174,10 +190,18 @@ function hit(b: Book) {
   // alternate editions are where the other cover art lives, and a book has far more
   // of it than a film has posters
   const covers = [...new Set([cover, ...(b.editions ?? []).map(e => e.image?.url)].filter(Boolean))] as string[];
+  const g = genres(b.cached_tags);
+  const title = b.title ?? 'Untitled';
+  const ml = scoreMediaML({
+    title,
+    summary: b.description || null,
+    genres: g,
+    keywords: bookTags(b.cached_tags)
+  });
 
   return {
     externalId: String(b.id),
-    title: b.title ?? 'Untitled',
+    title,
     summary: b.description || null,
     releaseDate: date,
     year: date ? date.slice(0, 4) : b.release_year ? String(b.release_year) : null,
@@ -189,8 +213,11 @@ function hit(b: Book) {
     covers: covers.slice(0, 10),
     screenshots: [],
     videos: [],
-    genres: genres(b.cached_tags),
-    themes: [],
+    genres: g,
+    themes: ml.themes,
+    themeScores: ml.themeScores,
+    svd: ml.svd,
+    semanticHint: ml.semanticHint,
     // `developers` is whoever made it and `publishers` whoever put it out; for a book
     // that is the author and the publishing house. api.ts names the credit rows per
     // media type. A contribution with a role is a translator, illustrator or narrator,

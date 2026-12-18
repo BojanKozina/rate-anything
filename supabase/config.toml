@@ -12,3 +12,6 @@ verify_jwt = true
 
 [functions.hardcover-search]
 verify_jwt = true
+
+[functions.discover-pull]
+verify_jwt = true

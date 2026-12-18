@@ -3,6 +3,7 @@
 //   supabase secrets set IGDB_CLIENT_ID=... IGDB_CLIENT_SECRET=...
 //   supabase functions deploy igdb-search
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
+import { scoreMediaML } from '../_shared/ml.ts';
 
 // Stays a wildcard on purpose. The callers are a Vite dev server and a desktop
 // webview serving itself from its own scheme, and CORS only ever restrains browser
@@ -98,12 +99,14 @@ serve(async req => {
     const clientSecret = Deno.env.get('IGDB_CLIENT_SECRET');
     if (!clientId || !clientSecret) throw new Error('IGDB_CLIENT_ID / IGDB_CLIENT_SECRET not set');
 
-    const { query, deep } = await req.json();
+    const { query, deep, id } = await req.json();
+    const singleId = Number(id);
+    const hasSingleId = Number.isInteger(singleId) && singleId > 0;
     // "Search deeper" asks for a second helping: twice the kept results, and a wider
     // fetch so there are still that many left after the filters below.
-    const take = deep ? 40 : 20;
+    const take = hasSingleId ? 1 : deep ? 40 : 20;
     const fetchLimit = deep ? 120 : 50;
-    if (!query || typeof query !== 'string' || query.trim().length < 2) {
+    if (!hasSingleId && (!query || typeof query !== 'string' || query.trim().length < 2)) {
       return new Response(JSON.stringify({ results: [] }), {
         headers: { ...CORS, 'Content-Type': 'application/json' }
       });
@@ -121,6 +124,9 @@ serve(async req => {
       videos?: { video_id: string; name?: string }[];
       genres?: { name: string }[];
       themes?: { name: string }[];
+      keywords?: { name: string }[];
+      game_modes?: { name: string }[];
+      player_perspectives?: { name: string }[];
       involved_companies?: { company?: { name: string }; developer?: boolean; publisher?: boolean }[];
       total_rating?: number;
       total_rating_count?: number;
@@ -129,12 +135,13 @@ serve(async req => {
 
     // Backslash first: escaping only the quote let a query ending in one escape the
     // closing quote instead, which IGDB rejects as a malformed query.
-    const safe = query.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+    const safe = typeof query === 'string' ? query.replaceAll('\\', '\\\\').replaceAll('"', '\\"') : '';
     const FIELDS = `fields name, summary, first_release_date, total_rating, total_rating_count, hypes,
                            cover.image_id, videos.video_id, videos.name,
                            artworks.image_id, artworks.width, artworks.height,
                            screenshots.image_id, screenshots.width, screenshots.height,
-                           genres.name, themes.name,
+                           genres.name, themes.name, keywords.name,
+                           game_modes.name, player_perspectives.name,
                            involved_companies.company.name, involved_companies.developer,
                            involved_companies.publisher;`;
     // game_type, NOT the retired `category` field — filtering on category matches zero
@@ -159,14 +166,19 @@ serve(async req => {
       return await res.json();
     };
 
-    // `search` is a word index: it knows abbreviations and alternative names ("gta",
-    // "botw", "half life") but returns nothing for a mid-word prefix like "disho".
-    // Substring matching is the exact opposite, so it is the fallback, not the default.
-    let raw = await ask(`search "${safe}"; ${FIELDS} where ${WHERE}; limit ${fetchLimit};`);
-    if (!raw.length) {
-      raw = await ask(
-        `${FIELDS} where name ~ *"${safe}"* & ${WHERE}; sort total_rating_count desc; limit ${fetchLimit};`
-      );
+    let raw: Game[];
+    if (hasSingleId) {
+      raw = await ask(`${FIELDS} where id = ${singleId}; limit 1;`);
+    } else {
+      // `search` is a word index: it knows abbreviations and alternative names ("gta",
+      // "botw", "half life") but returns nothing for a mid-word prefix like "disho".
+      // Substring matching is the exact opposite, so it is the fallback, not the default.
+      raw = await ask(`search "${safe}"; ${FIELDS} where ${WHERE}; limit ${fetchLimit};`);
+      if (!raw.length) {
+        raw = await ask(
+          `${FIELDS} where name ~ *"${safe}"* & ${WHERE}; sort total_rating_count desc; limit ${fetchLimit};`
+        );
+      }
     }
     // IGDB sorts by search relevance, which buries the canonical entry under
     // shovelware with similar names. Rank by how many people actually rated it
@@ -205,6 +217,20 @@ serve(async req => {
         const covers =
           coversByGame.get(g.id) ?? (g.cover ? [IMG('cover_big_2x', g.cover.image_id)] : []);
         const companies = g.involved_companies ?? [];
+        const genres = (g.genres ?? []).map(x => x.name);
+        const rawThemes = (g.themes ?? []).map(x => x.name);
+        const keywords = (g.keywords ?? []).map(x => x.name);
+        const gameModes = (g.game_modes ?? []).map(x => x.name);
+        const perspectives = (g.player_perspectives ?? []).map(x => x.name);
+        const ml = scoreMediaML({
+          title: g.name,
+          summary: g.summary ?? null,
+          genres,
+          gameModes,
+          perspectives,
+          rawThemes,
+          keywords
+        });
         return {
           externalId: String(g.id),
           title: g.name,
@@ -223,12 +249,21 @@ serve(async req => {
             url: `https://www.youtube.com/watch?v=${v.video_id}`,
             name: v.name ?? null
           })),
-          genres: (g.genres ?? []).map(x => x.name),
-          themes: (g.themes ?? []).map(x => x.name),
-          developers: companies.filter(c => c.developer && c.company).map(c => c.company!.name),
-          publishers: companies.filter(c => c.publisher && c.company).map(c => c.company!.name)
+          genres,
+          themes: ml.themes,
+          themeScores: ml.themeScores,
+          svd: ml.svd,
+          semanticHint: ml.semanticHint,
+          developers: [...new Set(companies.filter(c => c.developer && c.company).map(c => c.company!.name))].slice(0, 3),
+          publishers: [...new Set(companies.filter(c => c.publisher && c.company).map(c => c.company!.name))].slice(0, 2)
         };
       });
+
+    if (hasSingleId) {
+      return new Response(JSON.stringify({ result: results[0] ?? null }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' }
+      });
+    }
 
     return new Response(JSON.stringify({ results }), {
       headers: { ...CORS, 'Content-Type': 'application/json' }

@@ -25,8 +25,10 @@ supabase/.temp/
 # should look like), supabase/applied/ (the statements that rewrote existing rows,
 # which the schema mirror cannot show) and supabase/checks/ are all tracked.
 supabase/*.sql
+ml/out/
 AGENTS.md
 HANDOFF.md
 rateanything.zip
 .agents
 .agent
+.playwright-mcp/

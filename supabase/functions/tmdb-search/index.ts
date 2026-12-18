@@ -3,6 +3,7 @@
 //   supabase secrets set TMDB_API_READ_ACCESS_TOKEN=...
 //   supabase functions deploy tmdb-search
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
+import { scoreMediaML } from '../_shared/ml.ts';
 
 // Wildcard on purpose, same reasoning as igdb-search: the budget below is the guard.
 const CORS = {
@@ -57,6 +58,7 @@ type Movie = {
   vote_count?: number;
   genre_ids?: number[];
   genres?: { id: number; name: string }[];
+  keywords?: { keywords?: { name: string }[] };
   production_companies?: { name: string }[];
   videos?: {
     results: { site: string; type: string; key: string; name?: string; official?: boolean; published_at?: string }[];
@@ -100,9 +102,21 @@ function hit(m: Movie, genreOf: Map<number, string>) {
   const backdrops = (m.images?.backdrops ?? []).map(b => IMG('w1280', b.file_path));
   const fallbackShot = img('w1280', m.backdrop_path);
 
+  const genreList = m.genres?.length
+    ? m.genres.map(g => g.name)
+    : ((m.genre_ids ?? []).map(id => genreOf.get(id)).filter(Boolean) as string[]);
+  const keywords = (m.keywords?.keywords ?? []).map(k => k.name);
+  const title = m.title ?? m.name ?? 'Untitled';
+  const ml = scoreMediaML({
+    title,
+    summary: m.overview || null,
+    genres: genreList,
+    keywords
+  });
+
   return {
     externalId: String(m.id),
-    title: m.title ?? m.name ?? 'Untitled',
+    title,
     summary: m.overview || null,
     releaseDate: date,
     year: date ? date.slice(0, 4) : null,
@@ -130,10 +144,11 @@ function hit(m: Movie, genreOf: Map<number, string>) {
       )
       .slice(0, 6)
       .map(v => ({ url: `https://www.youtube.com/watch?v=${v.key}`, name: v.name ?? null })),
-    genres: m.genres?.length
-      ? m.genres.map(g => g.name)
-      : (m.genre_ids ?? []).map(id => genreOf.get(id)).filter(Boolean) as string[],
-    themes: [],
+    genres: genreList,
+    themes: ml.themes,
+    themeScores: ml.themeScores,
+    svd: ml.svd,
+    semanticHint: ml.semanticHint,
     // `developers` is whoever made it and `publishers` whoever put it out; for a film
     // that is the director and the studio. api.ts names the credit rows per media type.
     developers: (m.credits?.crew ?? []).filter(c => c.job === 'Director').map(c => c.name).slice(0, 4),
@@ -170,7 +185,7 @@ serve(async req => {
     if (id) {
       const m = await ask(
         `/movie/${encodeURIComponent(String(id))}?language=en-US` +
-          '&append_to_response=videos,credits,images&include_image_language=en,null',
+          '&append_to_response=videos,credits,images,keywords&include_image_language=en,null',
         token
       );
       return new Response(JSON.stringify({ result: hit(m, await genres(token)) }), {
