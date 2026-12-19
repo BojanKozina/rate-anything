@@ -374,3 +374,192 @@ body {
 .fav-tile:has(.fav-open:hover) .fav-cover {
   outline: 1.5px solid rgba(255, 255, 255, .28);
 }
+
+/* Because you liked widget */
+@keyframes becausePulse {
+  0%, 100% { opacity: 0.45; }
+  50% { opacity: 0.9; }
+}
+.because-seed {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  padding: 0 9px 0 4px;
+  border-radius: var(--radius-control);
+  background: var(--color-raised);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  font-size: 12px;
+  font-weight: 700;
+  white-space: nowrap;
+  max-width: 200px;
+  min-width: 0;
+}
+.because-btn {
+  height: 26px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 0 9px;
+  border-radius: var(--radius-control);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 11px;
+  font-weight: 700;
+  color: #fff;
+  white-space: nowrap;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.because-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.1);
+  border-color: rgba(255, 255, 255, 0.28);
+}
+.because-btn:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+.because-plus {
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  width: 28px;
+  height: 28px;
+  border-radius: var(--radius-control);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(18, 14, 16, 0.9);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+.because-plus:hover {
+  background: var(--color-ground);
+  border-color: rgba(255, 255, 255, 0.3);
+}
+.because-plus[aria-pressed='true'] {
+  background: var(--color-mint);
+  border-color: var(--color-mint);
+  color: var(--color-ground);
+}
+.because-skel {
+  opacity: 0.45;
+  animation: becausePulse 1.2s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .because-skel { animation: none; }
+}
+
+/* ---- Taste TV Portable static burst (home widget) ---- */
+@keyframes tvPortStatic {
+  0% { opacity: 0.92; background-position: 0 0; }
+  25% { opacity: 0.85; background-position: -32px 18px; }
+  55% { opacity: 0.5; background-position: 24px -12px; }
+  100% { opacity: 0; background-position: -12px 6px; }
+}
+@keyframes tvPortStatic2 {
+  0% { opacity: 0.92; background-position: 10px -8px; }
+  25% { opacity: 0.84; background-position: -22px 24px; }
+  55% { opacity: 0.48; background-position: 18px -18px; }
+  100% { opacity: 0; background-position: 0 0; }
+}
+.tvp-kw {
+  position: relative;
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  touch-action: none;
+  outline: none;
+  flex-shrink: 0;
+}
+.tvp-kw[data-drag="true"] {
+  box-shadow: 0 0 0 3px rgba(255, 113, 113, 0.35);
+}
+.tvp-kw:focus-visible {
+  box-shadow: 0 0 0 2px #ff7171;
+}
+.tvp-cap {
+  position: absolute;
+  inset: 8px;
+  border-radius: 50%;
+  background: #3a2f2a;
+  box-shadow:
+    0 0 0 2px #1a1411,
+    0 3px 6px rgba(0, 0, 0, 0.48),
+    inset 0 1px 0 rgba(255, 255, 255, 0.09);
+  will-change: transform;
+}
+.tvp-cap::before {
+  content: '';
+  position: absolute;
+  inset: 4px;
+  border-radius: 50%;
+  background: #2e2521;
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
+}
+.tvp-cap::after {
+  content: '';
+  position: absolute;
+  inset: 1px;
+  border-radius: 50%;
+  border: 1.5px dotted rgba(0, 0, 0, 0.34);
+  pointer-events: none;
+}
+.tvp-cap i {
+  position: absolute;
+  left: 50%;
+  top: 3px;
+  width: 2.5px;
+  height: 9px;
+  margin-left: -1.25px;
+  border-radius: 2px;
+  background: #f3ece6;
+}
+.tvp-cap b {
+  position: absolute;
+  left: 50%;
+  top: -1px;
+  width: 2px;
+  height: 3.5px;
+  margin-left: -1px;
+  background: #1a1411;
+}
+
+/* ---- Taste bingo matrix (home widget) ---- */
+.bingo-frame {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+  gap: 1px;
+  border-radius: 9px;
+  overflow: hidden;
+  background: rgba(255, 255, 255, 0.09);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+}
+.bingo-cell {
+  background: #141012;
+  padding: 7px 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  text-align: left;
+  color: rgba(255, 255, 255, 0.68);
+  transition: background 140ms ease, color 140ms ease;
+}
+.bingo-cell:hover {
+  background: #1e181b;
+  color: #fff;
+}
+.bingo-cell[data-filled='true'] {
+  background: #231c20;
+  color: #fff;
+}
+.bingo-cell[data-bingo='true'] {
+  background: rgba(255, 113, 113, 0.13);
+}
+.bingo-cell[aria-pressed='true'] {
+  outline: 1.5px solid #fff;
+  outline-offset: -1.5px;
+}
