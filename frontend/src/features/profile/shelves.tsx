@@ -271,7 +271,7 @@ export function ShelfEditor({ start, library, onCancel, onSave, onDelete }: {
     }
   };
 
-  const ARROW = 'flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-md bg-black/75 hover:bg-black disabled:cursor-default disabled:opacity-30';
+  const ARROW = 'flex h-6.5 w-6.5 cursor-pointer items-center justify-center rounded-md bg-scrim/75 hover:bg-scrim disabled:cursor-default disabled:opacity-30';
   return (
     <div className="flex flex-col gap-5">
       <div className="flex items-center gap-3">
@@ -337,7 +337,7 @@ export function ShelfEditor({ start, library, onCancel, onSave, onDelete }: {
             {lifted === null && (
               <>
                 <button type="button" aria-label={`Remove ${i.title}`} onClick={() => change(d.items.filter(x => x.mediaId !== i.mediaId))}
-                        className="absolute right-1.5 top-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/75 hover:bg-black">
+                        className="absolute right-1.5 top-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-scrim/75 hover:bg-scrim">
                   <Close size={12} />
                 </button>
                 <span className="absolute left-1.5 top-1.5 flex gap-1 opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100">

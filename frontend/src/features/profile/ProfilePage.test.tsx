@@ -70,6 +70,13 @@ vi.mock('@/features/library/api', () => ({
   errText: (_e: unknown, fallback: string) => fallback
 }));
 vi.mock('@/app/layout/AppDock', () => ({ default: () => null }));
+// the real status store opens a realtime socket that outlives the test
+vi.mock('@/lib/appStatus', () => ({
+  useAppStatus: () => ({ dev: false, maintenance: false, message: '', min_version: '0.0.0', banner: null, suspended: null }),
+  useUserViewPreview: () => false,
+  setUserViewPreview: () => {},
+  refreshStatus: async () => {}
+}));
 
 const { default: ProfilePage } = await import('./ProfilePage');
 

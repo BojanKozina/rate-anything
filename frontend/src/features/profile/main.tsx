@@ -7,7 +7,7 @@ import { Check, ChevronDown, ChevronLeft, ChevronRight, Close, Plus, Star } from
 import { Cover, MENU } from '@/components/controls';
 import { closeOnFocusOut, useMenu } from '@/components/overlay';
 import type { LibraryItem, MediaType } from '@/features/library/api';
-import { bestOf, diary } from './data';
+import { bestOf, diary, UNDATED } from './data';
 import type { OwnReview } from './data';
 import type { Fav } from './api';
 
@@ -77,7 +77,7 @@ export function Favourites({ favs, editing, mine, onOpen, onRemove, onPick }: {
           </button>
           {editing && (
             <button type="button" aria-label={`Remove ${f.title} from favourites`} onClick={() => onRemove(f.slot)}
-                    className="absolute right-1.5 top-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-black/75 hover:bg-black">
+                    className="absolute right-1.5 top-1.5 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full bg-scrim/75 hover:bg-scrim">
               <Close size={12} />
             </button>
           )}
@@ -157,7 +157,7 @@ export function Diary({ items, reviews, year, years, onYear, onOpen, mine, usern
           <section key={m.month} className="diary-month flex flex-col border-t border-white/7">
             <div className="flex items-baseline justify-between gap-4">
               <div className="flex items-baseline gap-2.5">
-                <h3 className="m-0 text-[17px] font-extrabold">{MONTHS[m.month]}</h3>
+                <h3 className="m-0 text-[17px] font-extrabold">{(m.month === UNDATED ? 'Date unknown' : MONTHS[m.month])}</h3>
                 <span className="text-micro font-semibold text-white/45 tabular-nums">{m.items.length}</span>
               </div>
               {long && (
@@ -190,7 +190,7 @@ export function Diary({ items, reviews, year, years, onYear, onOpen, mine, usern
                 <button
                   type="button"
                   onClick={() => flip(m.month, true)}
-                  aria-label={`Show ${rest} more from ${MONTHS[m.month]}`}
+                  aria-label={`Show ${rest} more from ${(m.month === UNDATED ? 'Date unknown' : MONTHS[m.month])}`}
                   className="flex aspect-3/4 w-full cursor-pointer flex-col items-center justify-center rounded-md border-[1.5px] border-dashed border-white/20 bg-white/2 hover:border-white/45"
                 >
                   <span className="text-[20px] font-extrabold">+{rest}</span>

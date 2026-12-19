@@ -125,18 +125,26 @@ export function diaryYears(items: readonly Logged[], now = new Date()): number[]
 }
 
 /** One row per month with something finished, newest month first, newest first inside. */
-export function diary(items: readonly Logged[], year: number, type: MediaType | 'all') {
+/** Month -1 holds finishes saved as "Can't remember"; they show under the current year only. */
+export const UNDATED = -1;
+
+export function diary(items: readonly Logged[], year: number, type: MediaType | 'all', now = new Date()) {
   const on = finishedIn(items, year).filter(i => type === 'all' || i.type === type);
-  const months = new Map<number, Finished[]>();
+  const undated =
+    year === now.getFullYear()
+      ? items.filter(i => i.status === STATUS.finished && !i.finishedAt && (type === 'all' || i.type === type))
+      : [];
+  const months = new Map<number, Logged[]>();
   for (const i of on) {
     const m = new Date(i.finishedAt).getMonth();
     months.set(m, [...(months.get(m) ?? []), i]);
   }
+  for (const list of months.values()) list.sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''));
+  if (undated.length) months.set(UNDATED, undated);
   return {
-    total: on.length,
-    months: [...months.entries()]
-      .sort((a, b) => b[0] - a[0])
-      .map(([m, list]) => ({ month: m, items: list.sort((a, b) => b.finishedAt.localeCompare(a.finishedAt)) }))
+    total: on.length + undated.length,
+    // newest month first; the undated group (-1) sorts last on its own
+    months: [...months.entries()].sort((a, b) => b[0] - a[0]).map(([m, list]) => ({ month: m, items: list }))
   };
 }
 
