@@ -220,3 +220,22 @@ export const Gear = ({ size = 16, className }: P) => (
     <path d="M19.2 14.4a1.6 1.6 0 0 0 .32 1.76l.06.06a1.9 1.9 0 1 1-2.7 2.7l-.05-.06a1.6 1.6 0 0 0-2.72 1.13v.17a1.9 1.9 0 1 1-3.8 0v-.09a1.6 1.6 0 0 0-2.78-1.07l-.06.06a1.9 1.9 0 1 1-2.7-2.7l.06-.06a1.6 1.6 0 0 0-1.13-2.72h-.17a1.9 1.9 0 1 1 0-3.8h.09a1.6 1.6 0 0 0 1.07-2.78l-.06-.06a1.9 1.9 0 1 1 2.7-2.7l.06.06a1.6 1.6 0 0 0 2.72-1.13V3.1a1.9 1.9 0 1 1 3.8 0v.09a1.6 1.6 0 0 0 2.78 1.07l.06-.06a1.9 1.9 0 1 1 2.7 2.7l-.06.06a1.6 1.6 0 0 0 1.13 2.72h.17a1.9 1.9 0 1 1 0 3.8h-.09a1.6 1.6 0 0 0-1.47.92Z" />
   </svg>
 );
+
+export const Tv = ({ size = 16, className, style }: P) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 16 16"
+    fill="none"
+    stroke="currentColor"
+    strokeWidth="1.8"
+    strokeLinejoin="round"
+    strokeLinecap="round"
+    aria-hidden
+    className={className}
+    style={style}
+  >
+    <rect x="1.5" y="4.5" width="13" height="9" rx="2" />
+    <path d="M5.5 1.5 8 4.5l2.5-3" />
+  </svg>
+);

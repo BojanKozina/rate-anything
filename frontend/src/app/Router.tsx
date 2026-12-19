@@ -8,6 +8,7 @@ import RequireAuth from '@/features/auth/RequireAuth';
 // pack. Splitting them keeps the auth screen — the only thing a cold start renders —
 // off that payload.
 const HomePage = lazy(() => import('@/features/home/HomePage'));
+const DiscoverPage = lazy(() => import('@/features/discover/DiscoverPage'));
 const MediaDetailsPage = lazy(() => import('@/features/media/MediaDetailsPage'));
 const ProfilePage = lazy(() => import('@/features/profile/ProfilePage'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
@@ -32,6 +33,8 @@ export const router = createHashRouter([
       { path: 'movies/:id', element: guarded(<MediaDetailsPage type="movie" />) },
       { path: 'books/:id', element: guarded(<MediaDetailsPage type="book" />) },
       { path: 'home', element: guarded(<HomePage />) },
+      { path: 'discover', element: guarded(<DiscoverPage />) },
+      { path: 'discover/tv', element: <Navigate to="/discover?view=tv" replace /> },
       { path: 'settings/:section?/:sub?', element: guarded(<SettingsPage />) },
       { path: 'dev', element: guarded(<DevPage />) },
       // public: the auth screen links here, signed out
