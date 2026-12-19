@@ -1,12 +1,14 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
+  bingoKey,
+  cachedRemote,
   fetchBingoCard,
   fetchCanonicalThemes,
   fetchBingoPick,
   saveBingoCard
 } from './data';
 import type { BingoPick } from './data';
-import { BacklogButton, Count, Title, TYPE_LABEL } from './shell';
+import { BacklogButton, Title, TYPE_LABEL } from './shell';
 import type { WidgetProps } from './widgets';
 import type { Logged } from './stats';
 
@@ -98,10 +100,14 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
     [ctx.now]
   );
 
-  const [card, setCard] = useState<string[] | null>(null);
+  const [card, setCard] = useState<string[] | null>(() =>
+    ctx.userId ? cachedRemote<string[]>(bingoKey(ctx.userId, monthKey)) ?? null : null
+  );
   const [selectedIdx, setSelectedIdx] = useState<number | null>(null);
   const [picksByTheme, setPicksByTheme] = useState<Record<string, BingoPick | null>>({});
   const [addedIds, setAddedIds] = useState<ReadonlySet<number>>(() => new Set());
+  const [backlogErr, setBacklogErr] = useState('');
+  const shelving = useRef(false);
 
   const loggedIds = useMemo(() => new Set(ctx.items.map(i => i.mediaId)), [ctx.items]);
 
@@ -121,6 +127,9 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
       .sort((a, b) => b[1].sum / b[1].n - a[1].sum / a[1].n || b[1].n - a[1].n)
       .map(([name]) => name);
   }, [ctx.items, ctx.themes]);
+  // read through a ref: a shelf edit must not redraw (or refetch) this month's card
+  const likedThemesRef = useRef(likedThemes);
+  likedThemesRef.current = likedThemes;
 
   useEffect(() => {
     if (!ctx.userId) return;
@@ -136,22 +145,22 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
         const canonical = await fetchCanonicalThemes().catch(() => FALLBACK_THEMES);
         if (!alive) return;
         const created = buildMonthlyCard(
-          likedThemes,
+          likedThemesRef.current,
           canonical.length >= 16 ? canonical : FALLBACK_THEMES,
           `${ctx.userId}:${monthKey}`
         );
         const saved = await saveBingoCard(ctx.userId, monthKey, created);
         if (alive) setCard(saved);
       } catch {
-        if (alive) setCard(buildMonthlyCard(likedThemes, FALLBACK_THEMES, `${ctx.userId}:${monthKey}`));
+        if (alive) setCard(buildMonthlyCard(likedThemesRef.current, FALLBACK_THEMES, `${ctx.userId}:${monthKey}`));
       }
     })();
     return () => {
       alive = false;
     };
-  }, [ctx.userId, monthKey, likedThemes]);
+  }, [ctx.userId, monthKey]);
 
-  const squares = card ?? FALLBACK_THEMES.slice(0, 16);
+  const squares = card ?? [];
 
   // Fill squares using items finished during the current calendar month.
   const filledMap = useMemo(() => {
@@ -185,12 +194,6 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
   );
   const inBingo = useMemo(() => new Set(bingoLines.flat()), [bingoLines]);
   const filledCount = filled.filter(Boolean).length;
-  const nearNeeds = useMemo(
-    () =>
-      BINGO_LINES.map(line => line.filter(idx => !filled[idx]).length).filter(n => n > 0),
-    [filled]
-  );
-  const bestToNext = nearNeeds.length ? Math.min(...nearNeeds) : 0;
 
   const selectedTheme = selectedIdx != null ? squares[selectedIdx] : null;
   const selectedFill = selectedIdx != null ? filled[selectedIdx] : null;
@@ -211,7 +214,13 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
     };
   }, [selectedTheme, selectedFill, picksByTheme, loggedIds]);
 
+  useEffect(() => setBacklogErr(''), [selectedIdx]);
+
   const toggleBacklog = async (pick: BingoPick) => {
+    // already on a shelf before this widget touched it: not ours to take off
+    if (shelving.current || (loggedIds.has(pick.mediaId) && !addedIds.has(pick.mediaId))) return;
+    shelving.current = true;
+    setBacklogErr('');
     const nextOn = !addedIds.has(pick.mediaId);
     setAddedIds(prev => {
       const copy = new Set(prev);
@@ -226,23 +235,24 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
         else copy.add(pick.mediaId);
         return copy;
       });
+      setBacklogErr('Could not update your backlog. Try again.');
     });
+    shelving.current = false;
   };
 
   return (
     <div className="relative flex h-full flex-col gap-3 px-5.5 py-5">
       <div className="flex items-center gap-2.5">
         <Title>{`Taste bingo · ${monthName}`}</Title>
-        {bestToNext === 1 && (
-          <span className="shrink-0 text-[11px] font-bold text-white/75">1 square away</span>
-        )}
         {bingoLines.length > 0 && (
-          <span className="shrink-0 text-[11.5px] font-extrabold text-coral">{`Bingo ×${bingoLines.length}`}</span>
+          <span className="ml-auto shrink-0 text-[11px] font-bold text-white/70">{`Bingo ×${bingoLines.length}`}</span>
         )}
-        <Count>{`${filledCount} of 16`}</Count>
       </div>
       <div className="flex min-h-0 flex-1 flex-col gap-2.5">
         <div role="group" aria-label="Bingo card" className="bingo-frame min-h-0 flex-1">
+          {card === null && Array.from({ length: 16 }, (_, idx) => (
+            <span key={idx} aria-hidden className="bingo-cell sk" style={{ animationDelay: `${idx * 0.02}s` }} />
+          ))}
           {squares.map((theme, idx) => {
             const done = filled[idx];
             const isBingo = inBingo.has(idx);
@@ -262,13 +272,11 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
                 {done ? (
                   <span className="flex w-full items-center gap-1.5">
                     <i aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: MEDIA_DOT[done.type] }} />
-                    <span className="truncate text-[10px] font-semibold text-white/70">
+                    <span className="truncate text-[10px] font-medium text-white/45">
                       {h >= 3 ? done.title : done.type === 'movie' ? 'Film' : TYPE_LABEL[done.type]}
                     </span>
                   </span>
-                ) : (
-                  <span className="text-[10px] font-medium text-white/45">Empty</span>
-                )}
+                ) : null}
               </button>
             );
           })}
@@ -286,15 +294,16 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
                   `${selectedTheme}: finding a pick…`
                 ) : selectedPick ? (
                   <>
-                    Try <strong className="text-white">{selectedPick.title}</strong> for {selectedTheme.toLowerCase()}
+                    Try <strong className="text-white">{selectedPick.title}</strong> for {selectedTheme}
                   </>
                 ) : (
                   `${selectedTheme}: finish any match.`
                 )}
               </span>
+              {backlogErr && <span role="alert" className="shrink-0 text-coral-soft">{backlogErr}</span>}
               {selectedPick && (
                 <BacklogButton
-                  on={addedIds.has(selectedPick.mediaId)}
+                  on={addedIds.has(selectedPick.mediaId) || loggedIds.has(selectedPick.mediaId)}
                   onToggle={() => void toggleBacklog(selectedPick)}
                 />
               )}

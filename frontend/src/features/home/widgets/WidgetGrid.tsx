@@ -15,6 +15,7 @@ import GridLayout, { calcGridItemPosition, useContainerWidth, verticalCompactor 
 import type { Layout, LayoutItem, ResizeHandleAxis } from 'react-grid-layout';
 import { useReducedMotion } from '@/components/motion';
 import { Close } from '@/components/icons';
+import { Skeleton } from '@/components/Skeleton';
 import { STATUS, cachedLibrary, errText, libraryOwner, removeFromLibrary, setShelfState } from '@/features/library/api';
 import type { LibraryItem } from '@/features/library/api';
 import type { Status } from '@/features/library/shelf';
@@ -95,9 +96,10 @@ function cells(width: number, rows: number) {
  * widget stuttered where moving one — which never leaves react-grid-layout — does not.
  */
 const Underlay = memo(function Underlay({ width, rows }: { width: number; rows: number }) {
+  const grid = useMemo(() => cells(width, rows), [width, rows]);
   return (
     <div aria-hidden className="pointer-events-none absolute inset-0">
-      {cells(width, rows).map(c => (
+      {grid.map(c => (
         <span
           key={`${c.x},${c.y}`}
           className="absolute rounded-card border border-dashed border-white/9"
@@ -724,7 +726,21 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
             open the bare underlay stands in its place, or the first widget has nothing
             to land on. */}
         {!layout ? (
-          <div className="h-90" aria-busy="true" />
+          <div
+            aria-busy="true"
+            aria-label="Loading home widgets"
+            className="grid grid-cols-12"
+            style={{ gap: GAP, gridAutoRows: ROW_H }}
+          >
+            {defaultLayout().map((w, i) => (
+              <Skeleton
+                key={w.kind}
+                r={10}
+                delay={i * 0.04}
+                style={{ gridColumn: `${w.x + 1} / span ${w.w}`, gridRow: `${w.y + 1} / span ${w.h}` }}
+              />
+            ))}
+          </div>
         ) : !layout.length && !editing ? (
           <div className="flex flex-col items-center gap-3 rounded-panel border-[1.5px] border-dashed border-white/16 px-6 py-12 text-center">
             <span className="text-title font-extrabold">Your home is empty</span>

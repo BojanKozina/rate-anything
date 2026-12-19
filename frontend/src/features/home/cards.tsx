@@ -54,7 +54,7 @@ function CardRating({ item, fail }: { item: LibraryItem; fail: (msg: string) => 
      same rating on a bigger control, and a wider box would not fit a 196px card. */
   return (
     <span className="relative z-20 -my-1.5 flex items-center py-1.5">
-      <StarPicker value={item.rating} onPick={rate} size={15} />
+      <StarPicker value={item.rating} onPick={rate} size={16} box="h-7" />
     </span>
   );
 }

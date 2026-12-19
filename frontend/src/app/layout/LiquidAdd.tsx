@@ -298,7 +298,7 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
       <div
         aria-hidden
         onClick={phase === 'closed' ? undefined : () => close(phase)}
-        className="fixed inset-0 z-45 bg-black transition-opacity duration-250"
+        className="fixed inset-0 z-45 bg-scrim transition-opacity duration-250"
         style={{ opacity: isOpen ? 0.55 : inSearch ? 0.7 : 0, pointerEvents: phase === 'closed' ? 'none' : 'auto' }}
       />
 

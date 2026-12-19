@@ -551,11 +551,31 @@ export async function saveBingoCard(userId: string, month: string, themes: strin
     // Ignore localStorage failures.
   }
   try {
-    await supabase
+    const { error } = await supabase
       .from('bingo_cards')
       .insert({ user_id: userId, month, themes })
       .select('themes')
       .maybeSingle();
+    if (error?.code === '23505') {
+      // another device drew this month's card first: the server row wins
+      const { data } = await supabase
+        .from('bingo_cards')
+        .select('themes')
+        .eq('user_id', userId)
+        .eq('month', month)
+        .maybeSingle<{ themes: string[] }>();
+      if (Array.isArray(data?.themes) && data.themes.length === 16) {
+        const won = data.themes.map(String);
+        try {
+          localStorage.setItem(localKey, JSON.stringify(won));
+        } catch {
+          // Ignore localStorage failures.
+        }
+        return remember(key, won);
+      }
+    } else if (error) {
+      console.warn('bingo card not saved to server', error);
+    }
   } catch {
     // Local fallback already stored.
   }
@@ -587,7 +607,7 @@ export async function fetchBingoPick(
 
   const { data, error } = await supabase
     .from('media_themes')
-    .select('media_id, accuracy, media!inner(id, title, media_type, external_rating)')
+    .select('media_id, accuracy, media!inner(id, name, media_type, external_rating)')
     .eq('theme_id', tRow.id)
     .gte('accuracy', 0.45)
     .order('accuracy', { ascending: false })
@@ -598,8 +618,8 @@ export async function fetchBingoPick(
     media_id: number;
     accuracy: number;
     media:
-      | { id: number; title: string; media_type: Logged['type']; external_rating: number | null }
-      | { id: number; title: string; media_type: Logged['type']; external_rating: number | null }[];
+      | { id: number; name: string; media_type: Logged['type']; external_rating: number | null }
+      | { id: number; name: string; media_type: Logged['type']; external_rating: number | null }[];
   };
   let best: { score: number; pick: BingoPick } | null = null;
   for (const r of (data ?? []) as Row[]) {
@@ -607,7 +627,7 @@ export async function fetchBingoPick(
     if (!m || excludeIds.has(m.id)) continue;
     const score = (Number(r.accuracy) || 0) * 100 + (m.external_rating ?? 60) * 0.45;
     if (!best || score > best.score) {
-      best = { score, pick: { mediaId: m.id, title: m.title, type: m.media_type } };
+      best = { score, pick: { mediaId: m.id, title: m.name, type: m.media_type } };
     }
   }
   return best?.pick ?? null;

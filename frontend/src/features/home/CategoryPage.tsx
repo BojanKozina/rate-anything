@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import Grainient from '@/components/Grainient';
 import Scanner from '@/components/Scanner';
+import { Skeleton } from '@/components/Skeleton';
 import { CATEGORIES, typeOf } from './homeData';
 import type { CategoryKey } from './homeData';
 import { EmptyShelf, ShelfCard } from './cards';
@@ -15,7 +16,7 @@ const PAGE = 4; // cards visible in a paged row
  *  unmount this tree, and rebuilding a filter from memory on every item is the
  *  browse loop's worst tax. */
 const kept: Partial<Record<MediaType, { status: string; stars: string; sort: Sort; q: string; favOnly: boolean }>> = {};
-const GRID = 'grid gap-5 [grid-template-columns:repeat(4,minmax(0,1fr))]';
+const GRID = 'grid gap-5 grid-cols-3 min-[1180px]:grid-cols-4';
 
 const STATUS_FILTERS: Status[] = [
   STATUS.notStarted,
@@ -40,7 +41,7 @@ const Arrow = ({ dir, onClick, off, className = '' }: { dir: -1 | 1; onClick: ()
     onClick={onClick}
     disabled={off}
     aria-label={dir < 0 ? 'Previous' : 'Next'}
-    className={`${className} flex h-11 w-11 shrink-0 items-center justify-center rounded-full border border-white/20 bg-raised/60 text-title leading-none ${
+    className={`${className} flex h-9 w-9 xl:h-11 xl:w-11 shrink-0 items-center justify-center rounded-full border border-white/20 bg-raised/60 text-title leading-none ${
       off ? 'cursor-default opacity-30' : 'cursor-pointer hover:bg-white/12'
     }`}
   >
@@ -151,7 +152,7 @@ function PagedRow({
         <div className="relative flex items-center">
           {arrows && (
             <Arrow dir={-1} off={start === 0} onClick={() => setFirst(Math.max(0, start - per))}
-                   className="absolute -left-15 top-1/2 -translate-y-1/2" />
+                   className="absolute -left-9 xl:-left-15 top-1/2 -translate-y-1/2" />
           )}
           {/* a short row starts under its heading, as a band reads left to right; the
               width keeps each card exactly as wide as it would be in a full row */}
@@ -164,7 +165,7 @@ function PagedRow({
           </div>
           {arrows && (
             <Arrow dir={1} off={start >= last} onClick={() => setFirst(Math.min(last, start + per))}
-                   className="absolute -right-15 top-1/2 -translate-y-1/2" />
+                   className="absolute -right-9 xl:-right-15 top-1/2 -translate-y-1/2" />
           )}
         </div>
       )}
@@ -479,7 +480,7 @@ export default function CategoryPage({ category, live, items, ready = true, load
       />
 
       <div ref={scroller} className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin">
-        <div className="mx-auto flex max-w-[1480px] flex-col gap-14 px-30 pb-40 pt-16">
+        <div className="mx-auto flex max-w-[1480px] flex-col gap-14 px-10 xl:px-30 pb-40 pt-16">
 
           <h1 className="text-display font-bold">{cat.name}</h1>
 
@@ -506,7 +507,16 @@ export default function CategoryPage({ category, live, items, ready = true, load
                 </button>
               )}
             </div>
-          ) : !ready && items.length === 0 ? null : mine.length === 0 ? (
+          ) : !ready && items.length === 0 ? (
+            <div aria-busy="true" aria-label="Loading shelf" className="flex flex-col gap-10">
+              <div className="flex gap-5">
+                {[0, 1, 2].map(i => <Skeleton key={i} h={180} className="flex-1" delay={i * 0.04} />)}
+              </div>
+              <div className={GRID}>
+                {[0, 1, 2, 3].map(i => <Skeleton key={i} variant="cover" delay={0.12 + i * 0.04} />)}
+              </div>
+            </div>
+          ) : mine.length === 0 ? (
             <EmptyShelf category={category} onAdd={onAdd} />
           ) : (
             <>

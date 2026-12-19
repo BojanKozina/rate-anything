@@ -207,24 +207,24 @@ const MUTED = 'text-[color:var(--dock-menu-muted)]';
 
 const THEMES: Record<'dark' | 'light', Tokens> = {
   dark: {
-    '--dock-panel': 'rgba(38, 35, 46, 0.66)',
+    '--dock-panel': 'rgba(18, 14, 16, 0.84)',
     '--dock-panel-edge': 'rgba(255, 255, 255, 0.08)',
     '--dock-panel-highlight': 'rgba(255, 255, 255, 0.07)',
     '--dock-panel-shadow': '0 22px 44px -20px rgba(0, 0, 0, 0.8), 0 6px 16px -8px rgba(0, 0, 0, 0.5)',
-    '--dock-tile': 'linear-gradient(180deg, #3a3644 0%, #27242f 100%)',
+    '--dock-tile': 'var(--color-raised)',
     '--dock-tile-edge': 'rgba(255, 255, 255, 0.07)',
     '--dock-tile-highlight': 'rgba(255, 255, 255, 0.12)',
     '--dock-tile-shadow': '0 4px 10px -4px rgba(0, 0, 0, 0.7)',
-    '--dock-ink': '#f4f4f5',
-    '--dock-label': '#2a2731',
-    '--dock-label-ink': '#f4f4f5',
+    '--dock-ink': 'var(--color-ink)',
+    '--dock-label': 'var(--color-raised)',
+    '--dock-label-ink': 'var(--color-ink)',
     '--dock-dot': 'rgba(255, 255, 255, 0.72)',
     '--dock-separator': 'rgba(255, 255, 255, 0.12)',
     '--dock-press': 'brightness(0.75)',
-    '--dock-menu': 'rgba(40, 37, 47, 0.8)',
+    '--dock-menu': 'rgba(26, 20, 22, 0.94)',
     '--dock-menu-edge': 'rgba(255, 255, 255, 0.13)',
-    '--dock-menu-ink': '#f4f4f5',
-    '--dock-menu-muted': 'rgba(244, 244, 245, 0.42)',
+    '--dock-menu-ink': 'var(--color-ink)',
+    '--dock-menu-muted': 'rgba(255, 255, 255, 0.45)',
     '--dock-menu-separator': 'rgba(255, 255, 255, 0.1)',
     '--dock-menu-shadow': '0 18px 40px -12px rgba(0, 0, 0, 0.65), 0 3px 10px rgba(0, 0, 0, 0.3)'
   },
@@ -650,8 +650,8 @@ export default function Dock({
   showLabels = true,
   showIndicators = true,
   showBadges = true,
-  badgeColor = '#ff453a',
-  accentColor = '#0a84ff',
+  badgeColor = 'var(--color-coral)',
+  accentColor = 'var(--color-coral)',
   className = '',
   style
 }: DockProps) {

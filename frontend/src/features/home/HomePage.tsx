@@ -6,7 +6,7 @@ import { useLocation, useNavigate } from 'react-router';
 import { supabase } from '@/lib/supabaseClient';
 import AppDock from '@/app/layout/AppDock';
 import PatternWaves from '@/components/PatternWaves';
-import { ChevronLeft, ChevronRight, Lock } from '@/components/icons';
+import { Lock } from '@/components/icons';
 import { useReducedMotion } from '@/components/motion';
 import { useScrollMemory } from '@/components/scrollMemory';
 import { openAdd } from '@/app/layout/LiquidAdd';
@@ -22,8 +22,6 @@ import WidgetGrid from './widgets/WidgetGrid';
 const PAGES = ['Home', 'Games', 'Movies', 'Books'] as const;
 const WIPE_MS = 700;
 const EASE = 'cubic-bezier(.65,0,.35,1)';
-const PILL =
-  'z-10 cursor-pointer rounded-control border border-white/14 bg-raised/55 font-semibold backdrop-blur-[14px] transition-colors hover:bg-raised/80';
 
 // sessionStorage, not module scope: navigating back far enough can reload the
 // document, and the loader must not replay mid-session. Signing out clears it.
@@ -42,12 +40,6 @@ export default function HomePage() {
   const [shelvesReady, setShelvesReady] = useState(false);
   const [page, setPage] = useState(landing);
   const [prev, setPrev] = useState(landing);
-  /**
-   * Which of the four pages have been mounted. Each owns a WebGL background, so a
-   * page mounts when it is first shown and stays mounted after, rather than all
-   * four compiling shaders on every arrival.
-   */
-  const [seen, setSeen] = useState<ReadonlySet<number>>(() => new Set([landing]));
   const [dir, setDir] = useState(1);
   const [phase, setPhase] = useState<'idle' | 'start' | 'run'>('idle');
   const [username, setUsername] = useState(() => (libraryOwner() && lastUser === libraryOwner() ? lastUsername : ''));
@@ -59,7 +51,6 @@ export default function HomePage() {
   const [editing, setEditing] = useState(false);
   const [items, setItems] = useState<LibraryItem[]>(cachedLibrary());
   const [loadError, setLoadError] = useState('');
-  const [narrow, setNarrow] = useState(() => window.innerWidth < 1500);
   const unseenDiscover = useDiscoverNewCount(uid, items.length, false);
 
   const session = useRef('');
@@ -120,17 +111,11 @@ export default function HomePage() {
   // a card writes its own shelf row, so the shelves have to re-sort around it
   useEffect(() => onLibraryChange(() => setItems(cachedLibrary())), []);
 
-  useEffect(() => {
-    const onResize = () => setNarrow(window.innerWidth < 1500);
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
-  }, []);
 
   const busy = useRef(false);
   function goTo(next: number, direction: number) {
     if (busy.current || next === page) return;
     busy.current = true;
-    setSeen(s => (s.has(next) ? s : new Set(s).add(next)));
     setPrev(page);
     setDir(direction);
     setPage(next);
@@ -212,32 +197,15 @@ export default function HomePage() {
 
   const openSheet = (preset: MediaType | null = null) => openAdd(preset);
 
-  const arrow = (d: -1 | 1) => {
-    const target = PAGES[(page + d + PAGES.length) % PAGES.length];
-    // the destination's own tint, so the button already looks like where it goes
-    const tint = target === 'Home' ? 'var(--color-coral-soft)' : `var(--color-${target.toLowerCase()}-tint)`;
-    return (
-      <button
-        type="button"
-        onClick={() => step(d)}
-        aria-label={`Go to ${target}`}
-        style={{ '--tint': tint } as React.CSSProperties}
-        className={`${PILL} group absolute top-1/2 flex h-13 -translate-y-1/2 items-center gap-2.5 overflow-hidden px-5 text-body hover:border-[color-mix(in_oklab,var(--tint)_45%,transparent)] hover:bg-[color-mix(in_oklab,var(--tint)_12%,var(--color-raised))] focus-visible:border-[var(--tint)] ${d < 0 ? 'left-7 flex-row' : 'right-7 flex-row-reverse'}`}
-      >
-        <span
-          className={`transition-transform duration-200 ease-out motion-reduce:transition-none ${d < 0 ? 'group-hover:-translate-x-1' : 'group-hover:translate-x-1'}`}
-          style={{ color: 'var(--tint)' }}
-        >
-          {d < 0 ? <ChevronLeft size={20} /> : <ChevronRight size={20} />}
-        </span>
-        {!narrow && <span>{target}</span>}
-        <span aria-hidden className="pointer-events-none absolute inset-y-2.5 w-[3px] rounded-full" style={{ background: 'var(--tint)', [d < 0 ? 'right' : 'left']: 0 }} />
-      </button>
-    );
-  };
+  const [navY, setNavY] = useState(0);
+  useEffect(() => setNavY(0), [page]);
 
   return (
-    <div className="relative h-full w-full overflow-hidden bg-ground text-white">
+    <div
+      className="relative h-full w-full overflow-hidden bg-ground text-white"
+      // the nav floats above every tab's own scroller, so it is moved by hand to scroll away with the page
+      onScrollCapture={e => setNavY(Math.min((e.target as HTMLElement).scrollTop ?? 0, 80))}
+    >
       {loading && (
         <AppLoader
           ready={shelvesReady}
@@ -246,7 +214,8 @@ export default function HomePage() {
         />
       )}
       <div className="absolute inset-0 isolate z-0">
-        {revealed && PAGES.map((_, i) => seen.has(i) && (
+        {revealed && PAGES.map((_, i) => (i === page || (phase !== 'idle' && i === prev)) && (
+          // only the visible page (plus the outgoing one mid-wipe) stays mounted, so offscreen WebGL backgrounds dispose
           <div key={i} className="absolute inset-0" style={pageStyle(i)}>
             {i === 0 ? (
               <HomeContent
@@ -278,9 +247,10 @@ export default function HomePage() {
 
       {/* Top center page tabs (Home · Games · Movies · Books · Discover) */}
       {revealed && !loading && !editing && (
-        <div className="pointer-events-none absolute inset-x-0 top-3.5 z-30 flex justify-center">
+        <div className="pointer-events-none absolute inset-x-0 top-3.5 z-30 flex justify-center" style={{ transform: `translateY(${-navY}px)` }}>
           <div className="pointer-events-auto">
             <MainTopNav
+              className="rounded-[10px] bg-white/[0.035] p-1"
               active={(['home', 'games', 'movies', 'books'] as const)[page] as TopNavTab}
               unseenDiscover={unseenDiscover}
               onSelectHomeTab={next => goTo(next, next > page ? 1 : -1)}
@@ -288,10 +258,6 @@ export default function HomePage() {
           </div>
         </div>
       )}
-
-      {/* Paging away mid-rearrange would strand the edit; the dock goes with them. */}
-      {!editing && arrow(-1)}
-      {!editing && arrow(1)}
 
 
       {/* Dock positions itself absolutely, so its wrapper must be full-size, not
@@ -358,7 +324,7 @@ function HomeContent({
         ref={scroller}
         className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin"
       >
-        <div className="mx-auto flex max-w-[1480px] flex-col gap-10 px-30 pb-40 pt-20">
+        <div className="mx-auto flex max-w-[1480px] flex-col gap-10 px-10 xl:px-30 pb-40 pt-20">
 
           {/* The greeting steps aside while editing: the toolbar needs the width,
               and a "Good evening" over a grid being rearranged is just noise. */}

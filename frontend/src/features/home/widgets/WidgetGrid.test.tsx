@@ -247,6 +247,9 @@ describe('every widget body', () => {
     expect(host.textContent).toContain('You’re all caught up.');
     expect(host.textContent).toContain('No favourites yet');
     expect(host.textContent).toContain('Follow someone and what they log turns up here.');
+    // each empty state hands over a next step rather than a dead end
+    const labels = [...host.querySelectorAll('button')].map(b => b.textContent ?? '');
+    expect(labels).toEqual(expect.arrayContaining(['Find friends', 'Log something', 'Add to backlog']));
   });
 });
 
@@ -2812,13 +2815,58 @@ describe('the four newest widgets', () => {
     const cells = tile('bingo').querySelectorAll('[aria-label="Bingo card"] button');
     expect(cells).toHaveLength(16);
     expect(text('bingo')).toContain('Taste bingo');
-    expect(text('bingo')).toContain('2 of 16');
 
     const emptyCell = [...cells].find(c => c.getAttribute('aria-label')?.includes(': empty')) as HTMLElement;
     expect(emptyCell).toBeTruthy();
     await click(emptyCell);
     await act(async () => {});
     expect(text('bingo')).toContain('Thief II: The Metal Age');
+    expect(btn('bingo', '+ Backlog')).toBeTruthy();
+  });
+
+  it('Taste bingo shows skeleton cells, not fallback themes, while the card loads', async () => {
+    const { fetchBingoCard } = await import('./data');
+    let resolveCard!: (v: null) => void;
+    vi.mocked(fetchBingoCard).mockReturnValueOnce(new Promise(r => (resolveCard = r)) as never);
+    await only('bingo', 4, 2);
+    await mount(grid({ items: [] }));
+    expect(tile('bingo').querySelectorAll('[aria-label="Bingo card"] button')).toHaveLength(0);
+    for (const fallback of ['Cyberpunk', 'Western', 'Musical', 'Documentary']) {
+      expect(text('bingo')).not.toContain(fallback);
+    }
+    await act(async () => resolveCard(null));
+  });
+
+  it('Taste bingo does not refetch its card when the shelf changes', async () => {
+    const { fetchBingoCard } = await import('./data');
+    vi.mocked(fetchBingoCard).mockClear();
+    await only('bingo', 4, 2);
+    await mount(grid({ items: [] }));
+    await act(async () => {});
+    await mount(grid({ items: [finished({ mediaId: 3, title: 'Prey', rating: 4 })] }));
+    await act(async () => {});
+    expect(fetchBingoCard).toHaveBeenCalledTimes(1);
+  });
+
+  it('Taste bingo rolls back and says so when + Backlog fails', async () => {
+    const { fetchBingoCard } = await import('./data');
+    const { setShelfState } = await import('@/features/library/api');
+    vi.mocked(fetchBingoCard).mockResolvedValueOnce([
+      'Stealth', 'Sci-fi', 'Drama', 'Fantasy',
+      'Mystery', 'Comedy', 'Horror', 'Thriller',
+      'Romance', 'Historical', 'Crime & Heist', 'Survival',
+      'Dystopian', 'Dark Fantasy', 'Revenge', 'Action & Adventure'
+    ] as never);
+    vi.mocked(setShelfState).mockRejectedValueOnce(new Error('offline'));
+    await only('bingo', 4, 2);
+    await mount(grid({ items: [] }));
+    await act(async () => {});
+    const cell = tile('bingo').querySelector('[aria-label="Bingo card"] button') as HTMLElement;
+    await click(cell);
+    await act(async () => {});
+    await click(btn('bingo', '+ Backlog'));
+    await act(async () => {});
+    expect(tile('bingo').querySelector('[role="alert"]')).not.toBeNull();
     expect(btn('bingo', '+ Backlog')).toBeTruthy();
   });
 });

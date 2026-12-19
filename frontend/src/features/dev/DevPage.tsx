@@ -212,7 +212,7 @@ function Console() {
 
         <section className={SEC} aria-labelledby="dv-md">
           <h2 className={H2} id="dv-md">Users and reviews</h2>
-          <div className="grid grid-cols-2 items-start gap-14">
+          <div className="grid grid-cols-1 items-start gap-10 lg:grid-cols-2 lg:gap-14">
             <div className="flex min-w-0 flex-col gap-3">
               <span className="text-body font-extrabold">Find a user</span>
               <input className={`${FIELD} h-10.5`} placeholder="Search by @username or email…" aria-label="Search by username or email"
@@ -249,7 +249,7 @@ function Console() {
                 <span className="text-body font-extrabold">Recent public reviews</span>
                 <span className={SUB}>{reviews ? `${reviews.length} newest` : ''}</span>
               </div>
-              <div className="mt-13.5 flex flex-col">
+              <div className="lg:mt-13.5 flex flex-col">
                 {reviews?.map(r => (
                   <div key={r.id} className={`${LI} items-start motion-safe:animate-[stIn_.25s_ease-out_both]`}>
                     <button type="button" className={`${OPEN} items-start`} onClick={() => setDrawer({ kind: 'review', review: r })}
@@ -268,8 +268,8 @@ function Console() {
                         <span className="text-micro text-ink-faint">{ago(r.at)}</span>
                       </span>
                     </button>
-                    <button type="button" className={`${GHOST} ${SM}`} style={{ color: RED }} onClick={() => void remove(r)}>Suspend</button>
-                    <button type="button" className={`${GHOST} ${SM}`} style={{ color: RED }} onClick={() => del(r)}>Delete</button>
+                    <button type="button" className={`${GHOST} ${SM}`} style={{ color: RED }} aria-label={`Suspend review of ${r.title} by @${r.username}`} onClick={() => void remove(r)}>Suspend review</button>
+                    <button type="button" className={`${GHOST} ${SM}`} style={{ color: RED }} aria-label={`Delete review of ${r.title} by @${r.username}`} onClick={() => del(r)}>Delete</button>
                   </div>
                 ))}
                 {reviews?.length === 0 && <span className={`${SUB} border-t border-white/6 py-3.5`}>Nothing left to look at.</span>}
@@ -318,7 +318,7 @@ function StatsRow({ stats, apis }: { stats: Stats | null; apis: { state: ApiStat
     }
   ];
   return (
-    <dl className="m-0 mb-8.5 grid grid-cols-4">
+    <dl className="m-0 mb-8.5 grid grid-cols-2 gap-y-4 lg:grid-cols-4 lg:gap-y-0">
       {cols.map((c, i) => (
         <div key={c.l} className={`flex flex-col gap-1.5 px-6 py-1 ${i ? 'border-l border-white/7' : ''}`}>
           <dt className={LBL}>{c.l}</dt>
@@ -447,7 +447,7 @@ function Ops({ say }: { say: Say }) {
           <button type="button" className={`${MAIN} ${MD}`} aria-disabled={cant} onClick={() => void save()}>{saving ? 'Saving…' : 'Save'}</button>
         </div>
       </div>
-      <div className="grid grid-cols-2 gap-14">
+      <div className="grid grid-cols-1 gap-10 lg:grid-cols-2 lg:gap-14">
         <div className="flex min-w-0 flex-col gap-4">
           <div className="flex items-center justify-between gap-4">
             <div className="flex flex-col gap-0.75">

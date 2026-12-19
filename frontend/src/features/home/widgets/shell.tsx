@@ -289,7 +289,7 @@ export function BacklogButton({ on, onToggle, large }: { on: boolean; onToggle: 
       type="button"
       onClick={onToggle}
       aria-pressed={on}
-      className={`no-drag mt-auto w-fit cursor-pointer rounded-control border font-extrabold transition-colors ${
+      className={`no-drag mt-auto w-fit shrink-0 whitespace-nowrap cursor-pointer rounded-control border font-extrabold transition-colors ${
         large ? 'h-8 px-3.5 text-meta' : 'h-[26px] px-2.5 text-micro'
       }`}
       style={

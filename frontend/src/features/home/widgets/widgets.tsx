@@ -659,6 +659,16 @@ function Friends({ ctx, media, onMedia }: WidgetProps) {
 
       {ctx.friendsError ? (
         <Blank>{ctx.friendsError}</Blank>
+      ) : !feed.length && !hidden && !ctx.friends.length ? (
+        <EmptyState
+          icon={<Heart size={15} />}
+          tint="rgba(255,255,255,.08)"
+          ink="rgba(255,255,255,.8)"
+          title="No friends yet"
+          action={{ label: 'Find friends', onClick: () => navigate('/profile', { state: { friends: true, from: 'home' } }) }}
+        >
+          Follow someone and what they log turns up here.
+        </EmptyState>
       ) : !feed.length ? (
         <Blank>
           {hidden
@@ -705,7 +715,7 @@ function Friends({ ctx, media, onMedia }: WidgetProps) {
                     </span>
                     <span className="text-micro text-white/60">
                       {TYPE_LABEL[f.type]}
-                      {f.rating > 0 && <span className="text-amber"> · ★ {f.rating}</span>} · {ago(f.at, ctx.now)}
+                      {f.rating > 0 && <span className="text-gold"> · ★ {f.rating}</span>} · {ago(f.at, ctx.now)}
                     </span>
                   </span>
                   <Cover src={f.cover} alt={f.title} className="aspect-3/4 w-6.5 shrink-0 rounded-[3px]" />
@@ -1201,7 +1211,15 @@ function OnThisDay({ ctx, media, onMedia }: WidgetProps) {
       </Head>
 
       {!memory ? (
-        <Blank>Nothing on this date yet. Come back next year.</Blank>
+        <EmptyState
+          icon={<Clock size={15} />}
+          tint="rgba(255,255,255,.08)"
+          ink="rgba(255,255,255,.8)"
+          title="Nothing on this date yet"
+          action={{ label: 'Log something', onClick: () => openAdd() }}
+        >
+          Come back next year.
+        </EmptyState>
       ) : (
         <div className="flex min-h-0 flex-1 items-center gap-3">
           <button
@@ -1367,7 +1385,15 @@ function Spin({ ctx, media, onMedia }: WidgetProps) {
       </Head>
 
       {!item ? (
-        <Blank>Your backlog is empty. Enviable.</Blank>
+        <EmptyState
+          icon={<Check size={15} />}
+          tint="rgba(255,255,255,.08)"
+          ink="rgba(255,255,255,.8)"
+          title="Your backlog is empty"
+          action={{ label: 'Add to backlog', onClick: () => openAdd(media === 'all' ? null : media) }}
+        >
+          Enviable.
+        </EmptyState>
       ) : (
         <div className="flex min-h-0 flex-1 items-stretch gap-3.5">
           <button

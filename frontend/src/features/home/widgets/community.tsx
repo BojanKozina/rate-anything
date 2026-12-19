@@ -11,7 +11,7 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Check, ChevronLeft, ChevronRight, Flame, People, Star, Tv } from '@/components/icons';
+import { Check, ChevronLeft, ChevronRight, Flame, People, Star } from '@/components/icons';
 import { openAdd } from '@/app/layout/LiquidAdd';
 import { errText } from '@/features/library/api';
 import { swatchOf } from '@/features/profile/data';
@@ -216,7 +216,6 @@ export function HotTakes({ ctx, media, onMedia }: WidgetProps) {
 export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
   const [at, setAt] = useState(0);
   const open = useOpenItem();
-  const navigate = useNavigate();
   const padRef = useRef<HTMLDivElement>(null);
   const hydratedRef = useRef<Set<number>>(new Set());
   const [boxW, setBoxW] = useState(0);
@@ -293,7 +292,7 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
 
   // Use measured inner box width when available; fall back to grid columns in jsdom tests.
   const innerW = boxW > 44 ? boxW - 44 : Math.max(660, w * 90 + (w - 1) * 18 - 44);
-  const stripCount = Math.max(1, Math.floor((innerW - 196 + 14) / 264));
+  const stripCount = Math.max(2, Math.floor((innerW - 196 + 14) / 214));
   const rowCount = Math.max(2, Math.floor((innerW + 14) / 164));
   const gridW = Math.max(160, innerW - 560);
   const gridCols = Math.max(1, Math.floor((gridW + 14) / 139));
@@ -458,7 +457,7 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
               </button>
               <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
                 <span className="truncate text-micro font-extrabold">
-                  <span style={{ color: `rgb(var(--media-${p.type}, 255 255 255))` }}>{TYPE_LABEL[p.type]}</span>
+                  <span className="text-white/75">{TYPE_LABEL[p.type]}</span>
                   <span className="text-white/55"> · </span>
                   <span className="text-mint">{p.match}% match</span>
                 </span>
@@ -473,18 +472,6 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
                 <span className="truncate text-micro text-white/60">{p.reason}</span>
                 <div className="flex items-center gap-1.5 pt-1">
                   <BacklogButton on={added.has(p.mediaId)} onToggle={() => void toggle(p)} />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigate(`/discover?view=tv&seed=${p.mediaId}`, {
-                        state: { tuneSeedTitle: p.title }
-                      })
-                    }
-                    className="no-drag inline-flex h-[26px] cursor-pointer items-center gap-1 rounded-control border border-white/16 px-2 text-micro font-bold text-white transition-colors hover:border-coral"
-                  >
-                    <Tv size={12} className="text-coral" />
-                    Tune
-                  </button>
                 </div>
               </div>
             </div>
@@ -515,7 +502,7 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
                   </div>
                 </div>
                 <span className="truncate text-micro font-extrabold">
-                  <span style={{ color: `rgb(var(--media-${p.type}, 255 255 255))` }}>{TYPE_LABEL[p.type]}</span>
+                  <span className="text-white/75">{TYPE_LABEL[p.type]}</span>
                   <span className="text-white/55"> · </span>
                   <span className="text-mint">{p.match}% match</span>
                 </span>
@@ -528,18 +515,6 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
                   {p.title}
                 </button>
                 <span className="truncate text-micro text-white/55">{p.reason}</span>
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate(`/discover?view=tv&seed=${p.mediaId}`, {
-                      state: { tuneSeedTitle: p.title }
-                    })
-                  }
-                  className="no-drag mt-0.5 inline-flex h-6 w-fit cursor-pointer items-center gap-1 rounded-control border border-white/16 px-2 text-micro font-bold text-white transition-colors hover:border-coral"
-                >
-                  <Tv size={12} className="text-coral" />
-                  Tune
-                </button>
               </div>
             );
           })}
@@ -627,18 +602,6 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
               >
                 Open
               </button>
-              <button
-                type="button"
-                onClick={() =>
-                  navigate(`/discover?view=tv&seed=${featured.mediaId}`, {
-                    state: { tuneSeedTitle: featured.title }
-                  })
-                }
-                className="no-drag inline-flex h-[34px] cursor-pointer items-center gap-1.5 rounded-control border border-white/16 px-3 text-meta font-bold text-white transition-colors hover:border-coral"
-              >
-                <Tv size={14} className="text-coral" />
-                Tune
-              </button>
             </div>
           </div>
         </div>
@@ -665,7 +628,7 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
                     </div>
                   </div>
                   <span className="truncate text-micro font-extrabold">
-                    <span style={{ color: `rgb(var(--media-${p.type}, 255 255 255))` }}>{TYPE_LABEL[p.type]}</span>
+                    <span className="text-white/75">{TYPE_LABEL[p.type]}</span>
                     <span className="text-white/55"> · </span>
                     <span className="text-mint">{p.match}%</span>
                   </span>
@@ -809,7 +772,7 @@ export function TasteTwin({ ctx, media, onMedia }: WidgetProps) {
               <Cover src={twin.pick.cover} alt={twin.pick.title} className="h-[30px] w-[23px] shrink-0 rounded-[4px]" />
               <span className="min-w-0 flex-1 truncate text-meta text-white/75">
                 {twin.username} loved <span className="font-extrabold text-white group-hover:underline">{twin.pick.title}</span>
-                <span className="text-amber"> ★ {twin.pick.rating}</span>
+                <span className="text-gold"> ★ {twin.pick.rating}</span>
               </span>
             </button>
             <BacklogButton

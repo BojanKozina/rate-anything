@@ -581,7 +581,7 @@ function Details({ type }: { type: MediaType }) {
                 value={rating}
                 onPick={pickRating}
                 size={24}
-                box="h-8"
+                box="h-10"
                 disabled={composing || untouched}
               />
             </div>
@@ -821,7 +821,7 @@ function Details({ type }: { type: MediaType }) {
                       value={draft.rating}
                       onPick={(n: number) => setDraft({ ...draft, rating: n })}
                       size={18}
-                      box="h-[25px]"
+                      box="h-8"
                     />
                   </span>
                 </span>
@@ -1703,7 +1703,7 @@ function Trailers({ list }: { list: Asset[] }) {
                 >
                   <span className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-control">
                     <Thumb url={t.path} className="h-full w-full object-cover" />
-                    <span className="absolute left-1/2 top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-black/60">
+                    <span className="absolute left-1/2 top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-scrim/60">
                       <Play size={12} className="text-ink" />
                     </span>
                   </span>
@@ -1721,7 +1721,7 @@ function Trailers({ list }: { list: Asset[] }) {
 
       {playing !== null && (
         <div
-          className="fixed inset-0 z-[200] flex items-center justify-center bg-black/88 p-6"
+          className="fixed inset-0 z-[200] flex items-center justify-center bg-scrim/88 p-6"
           onClick={() => setPlaying(null)}
         >
           <div
@@ -1821,7 +1821,7 @@ function CoverPicker({
             >
               <img src={c.path} alt="" loading="lazy" className="aspect-3/4 w-full rounded-control object-cover" />
               {c.id === currentId && (
-                <span className="absolute left-1.5 top-1.5 rounded-control bg-black/75 px-1.5 py-0.5 text-micro font-bold">
+                <span className="absolute left-1.5 top-1.5 rounded-control bg-scrim/75 px-1.5 py-0.5 text-micro font-bold">
                   Current
                 </span>
               )}

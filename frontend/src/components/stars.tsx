@@ -46,7 +46,8 @@ export function StarPicker({
   onHover,
   size = 20,
   box,
-  disabled
+  disabled,
+  label = 'Rating'
 }: {
   value: number;
   onPick: (n: number) => void;
@@ -56,6 +57,7 @@ export function StarPicker({
   /** Extra height/padding for the hit area; the width always follows `size`. */
   box?: string;
   disabled?: boolean;
+  label?: string;
 }) {
   const [hover, setHover] = useState(0);
   const lit = disabled ? value : hover || value;
@@ -64,8 +66,24 @@ export function StarPicker({
     onHover?.(n);
   };
 
+  // one tab stop for the whole row; arrows move within it, as a radio group does
+  const active = value || 1;
+  const onKey = (e: React.KeyboardEvent<HTMLSpanElement>) => {
+    const cur = Number((e.target as HTMLElement).dataset.n) || active;
+    const next =
+      e.key === 'ArrowRight' || e.key === 'ArrowUp' ? Math.min(5, cur + 0.5)
+      : e.key === 'ArrowLeft' || e.key === 'ArrowDown' ? Math.max(0.5, cur - 0.5)
+      : e.key === 'Home' ? 0.5
+      : e.key === 'End' ? 5
+      : null;
+    if (next === null) return;
+    e.preventDefault();
+    e.currentTarget.querySelector<HTMLButtonElement>(`[data-n="${next}"]`)?.focus();
+    peek(next);
+  };
+
   return (
-    <span className="flex items-center gap-0.5" onMouseLeave={() => peek(0)}>
+    <span role="radiogroup" aria-label={label} className="flex items-center gap-0.5" onMouseLeave={() => peek(0)} onKeyDown={onKey}>
       {[1, 2, 3, 4, 5].map(i => (
         <span
           key={i}
@@ -81,11 +99,13 @@ export function StarPicker({
               type="button"
               disabled={disabled}
               aria-label={`Rate ${n} of 5`}
+              data-n={n}
+              tabIndex={n === active ? 0 : -1}
               onMouseEnter={() => peek(n)}
               onClick={() => onPick(n)}
-              className={`absolute top-1/2 w-1/2 -translate-y-1/2 not-disabled:cursor-pointer disabled:cursor-not-allowed ${
+              className={`absolute top-1/2 w-1/2 min-w-[12px] -translate-y-1/2 not-disabled:cursor-pointer disabled:cursor-not-allowed ${
                 n === i ? 'right-0' : 'left-0'
-              } ${box ?? 'h-full'}`}
+              } ${box ?? 'min-h-6 h-full'}`}
             />
           ))}
         </span>
