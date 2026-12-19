@@ -91,6 +91,8 @@ export function Cover({
       alt=""
       loading="lazy"
       onError={handleError}
+      // dead Goodreads links answer with a 1px placeholder instead of an error
+      onLoad={e => { if (e.currentTarget.naturalWidth < 10) handleError(); }}
       style={style}
       className={`bg-white/8 object-cover ${className}`}
     />

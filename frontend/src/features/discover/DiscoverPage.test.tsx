@@ -14,7 +14,10 @@ const {
   shelveMock,
   useAppStatusMock,
   useUserViewPreviewMock,
-  setUserViewPreviewMock
+  setUserViewPreviewMock,
+  fetchLibraryMock,
+  refillMock,
+  openAddMock
 } = vi.hoisted(() => ({
   navigateMock: vi.fn(),
   fetchConstellationMock: vi.fn(),
@@ -25,7 +28,10 @@ const {
   shelveMock: vi.fn(),
   useAppStatusMock: vi.fn(),
   useUserViewPreviewMock: vi.fn(),
-  setUserViewPreviewMock: vi.fn()
+  setUserViewPreviewMock: vi.fn(),
+  fetchLibraryMock: vi.fn(),
+  refillMock: vi.fn(),
+  openAddMock: vi.fn()
 }));
 
 vi.mock('react-router', async importOriginal => {
@@ -35,10 +41,12 @@ vi.mock('react-router', async importOriginal => {
 
 vi.mock('@/features/library/api', () => ({
   libraryOwner: () => 'user-1',
-  fetchLibrary: vi.fn().mockResolvedValue([]),
+  fetchLibrary: fetchLibraryMock,
   onLibraryChange: () => () => {},
   shelveMedia: shelveMock
 }));
+
+vi.mock('@/app/layout/LiquidAdd', () => ({ openAdd: openAddMock }));
 
 vi.mock('@/features/home/widgets/data', () => ({
   forgetCommunity: vi.fn()
@@ -88,7 +96,7 @@ vi.mock('./api', async importOriginal => {
     fetchTasteDna: fetchTasteDnaMock,
     dismissRecommendation: dismissMock,
     hydrateDiscoverCovers: hydrateMock,
-    refillDiscoverCatalog: vi.fn().mockResolvedValue(0)
+    refillDiscoverCatalog: refillMock
   };
 });
 
@@ -162,6 +170,33 @@ describe('DiscoverPage', () => {
     useAppStatusMock.mockReset().mockReturnValue({ dev: true, maintenance: false, message: '', min_version: '0.0.0', banner: null, suspended: null });
     useUserViewPreviewMock.mockReset().mockReturnValue(false);
     setUserViewPreviewMock.mockReset();
+    fetchLibraryMock.mockReset().mockResolvedValue([]);
+    refillMock.mockReset().mockResolvedValue(0);
+    openAddMock.mockReset();
+  });
+
+  it('shows the locked onboarding CTA below DISCOVER_AT without refilling the catalog', async () => {
+    fetchConstellationMock.mockResolvedValue([]);
+    fetchLibraryMock.mockResolvedValue([{ id: 1, rating: 4 }]);
+    const host = document.createElement('div');
+    document.body.append(host);
+    await act(async () => {
+      createRoot(host).render(
+        <MemoryRouter>
+          <DiscoverPage />
+        </MemoryRouter>
+      );
+    });
+    await act(async () => {
+      await new Promise(r => setTimeout(r, 1300));
+    });
+    expect(host.textContent).toContain('Discover unlocks soon');
+    expect(host.textContent).not.toContain('Fetch more titles');
+    const log = [...host.querySelectorAll('button')].find(b => b.textContent === 'Log a title')!;
+    await act(async () => log.click());
+    expect(openAddMock).toHaveBeenCalled();
+    expect(refillMock).not.toHaveBeenCalled();
+    host.remove();
   });
 
   it('renders Taste DNA, selects the first pick, and shelves + dismisses picks', async () => {
@@ -209,7 +244,7 @@ describe('DiscoverPage', () => {
     expect(host.textContent).toContain('Added to Want to read');
 
     const dismissBtn = [...host.querySelectorAll('button')].find(b =>
-      b.textContent?.includes('Not for me')
+      b.getAttribute('aria-label') === 'Not for me'
     )!;
     await act(async () => dismissBtn.click());
     expect(dismissMock).toHaveBeenCalledWith(101, 10);
@@ -405,7 +440,7 @@ describe('DiscoverPage', () => {
 
     // Inspector exposes the "Tune Taste TV from this" button for the selected pick.
     const tuneBtn = [...host.querySelectorAll('button')].find(b =>
-      b.textContent?.includes('Tune Taste TV from this')
+      b.getAttribute('aria-label') === 'Tune Taste TV from this'
     );
     expect(tuneBtn).toBeDefined();
 

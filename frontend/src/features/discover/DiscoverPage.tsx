@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { HiddenRail } from '@/components/HiddenRail';
+import { openAdd } from '@/app/layout/LiquidAdd';
 import { MainTopNav, markDiscoverSeen } from '@/components/MainTopNav';
 import { Check, ChevronLeft, ChevronRight, Close } from '@/components/icons';
 import {
@@ -14,6 +14,7 @@ import {
   activeEdge
 } from '@/components/controls';
 import { exportMlDebugReport } from '@/features/dev/mlReport';
+import { DISCOVER_AT } from '@/features/home/homeData';
 import { forgetCommunity } from '@/features/home/widgets/data';
 import { fetchLibrary, libraryOwner, shelveMedia } from '@/features/library/api';
 import { errText, statusLabel } from '@/features/library/labels';
@@ -194,7 +195,6 @@ export default function DiscoverPage() {
       if (reqId !== loadReqRef.current) return;
       setPicks(rows);
       setDna(taste);
-      if (userId) markDiscoverSeen(userId, rows.map(r => r.pickId));
       if (kind === 'long') {
         try {
           localStorage.setItem(FORMED_KEY, '1');
@@ -413,18 +413,17 @@ export default function DiscoverPage() {
   const showSky = activeView === 'constellation' || showLongLoader || showQuickSkeleton;
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-ground pl-4.5">
-      <HiddenRail label="Back to home" onBack={() => navigate('/home')} />
+    <div className="flex h-full min-h-0 flex-col bg-ground">
 
       <div className="shrink-0 pt-3.5">
-        <MainTopNav active="discover" />
+        <MainTopNav active="discover" className="mx-auto w-fit rounded-[10px] bg-white/[0.035] p-1" />
       </div>
 
       {/* Header bar */}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-white/10 px-8 py-4.5">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-4">
-            <h1 className="text-heading font-extrabold tracking-tight">Discover</h1>
+            <h1 className="text-title font-extrabold tracking-tight">Discover</h1>
             <div
               role="group"
               aria-label="Discover view"
@@ -588,6 +587,7 @@ export default function DiscoverPage() {
               width={skySize.w}
               height={skySize.h}
               showConstellations={!showLongLoader && !showQuickSkeleton && picks.length > 0}
+              paused={discoverTab !== 'map' || (activeView !== 'constellation' && !showLongLoader && !showQuickSkeleton)}
             />
           )}
           {showLongLoader ? (
@@ -605,6 +605,23 @@ export default function DiscoverPage() {
               nextFilter={filter}
               seedKinds={seedKinds}
             />
+          ) : picks.length === 0 && ratingCount !== null && ratingCount < DISCOVER_AT ? (
+            <div className="flex flex-1 items-center justify-center p-10">
+              <div className={`${DASHED} max-w-md space-y-4`}>
+                <p className="text-section font-bold text-white/85">Discover unlocks soon</p>
+                <p className="text-meta leading-relaxed text-white/60">
+                  Rate or log {DISCOVER_AT - ratingCount} more {DISCOVER_AT - ratingCount === 1 ? 'title' : 'titles'} to unlock Discover threads.
+                </p>
+                <div className="flex items-center justify-center gap-3 pt-1">
+                  <button type="button" onClick={() => openAdd()} className={CORAL}>
+                    Log a title
+                  </button>
+                  <button type="button" onClick={() => navigate('/home')} className={QUIET}>
+                    Back home
+                  </button>
+                </div>
+              </div>
+            </div>
           ) : picks.length === 0 ? (
             <div className="flex flex-1 items-center justify-center p-10">
               <div className={`${DASHED} max-w-md space-y-4`}>
@@ -654,271 +671,227 @@ export default function DiscoverPage() {
               onSelectPick={id => setSelectedId(id)}
               onOpenSeed={openMedia}
               onOpenPick={p => openMedia(p.pickType, p.pickId)}
+              paused={discoverTab !== 'map' || activeView !== 'constellation'}
             />
           )}
         </main>
 
         {/* Pick inspector card */}
-        <aside className="flex w-[304px] lg:w-[356px] shrink-0 flex-col justify-between border-l border-white/10 bg-panel p-5 lg:p-6 pb-24 overflow-y-auto">
-              {selected ? (
-                <div className="space-y-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="flex items-center gap-2 text-micro font-bold uppercase tracking-wider text-white/70">
-                      <span className="h-2.5 w-2.5 rounded-full" style={{ background: MEDIUM_HEX[selected.pickType] }} />
-                      {MEDIUM_NAME[selected.pickType]}
-                      {selected.pickYear ? ` · ${selected.pickYear}` : ''}
-                    </span>
-                    <div className="flex items-center gap-1.5">
-                      <button type="button" onClick={() => stepPick(-1)} aria-label="Previous recommendation" className={ICON}>
-                        <ChevronLeft size={16} />
-                      </button>
-                      <span className="min-w-9 text-center text-micro tabular-nums text-white/55">
-                        {selectedIndex >= 0 ? selectedIndex + 1 : 1}/{picks.length}
-                      </span>
-                      <button type="button" onClick={() => stepPick(1)} aria-label="Next recommendation" className={ICON}>
-                        <ChevronRight size={16} />
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="flex gap-3.5">
-                    <Link
-                      to={mediaDetailPath(selected.pickType, selected.pickId)}
-                      state={mediaLinkState}
-                      className="shrink-0 overflow-hidden rounded-card border border-white/12 transition-colors hover:border-coral"
-                    >
-                      <Cover src={selected.pickCover} alt={selected.pickTitle} className="h-36 w-24" />
-                    </Link>
-                    <div className="min-w-0 flex-1 flex flex-col justify-between gap-2">
-                      <Link
-                        to={mediaDetailPath(selected.pickType, selected.pickId)}
-                        state={mediaLinkState}
-                        className="block text-section font-extrabold leading-tight text-white transition-colors hover:text-coral"
-                      >
-                        {selected.pickTitle}
-                      </Link>
-                      <div>
-                        <div className="flex items-baseline justify-between text-micro">
-                          <span className="font-bold text-coral">{selected.match}% match</span>
-                          {selected.pickRating !== null && (
-                            <span className="text-white/55">Score {Math.round(selected.pickRating)}</span>
-                          )}
-                        </div>
-                        <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/12">
-                          <div
-                            className="h-full rounded-full bg-coral transition-[width] duration-300"
-                            style={{ width: `${Math.min(100, Math.max(8, selected.match))}%` }}
-                          />
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Provenance bridge with seed cover */}
-                  <div className="rounded-card border border-white/10 bg-raised p-3.5 space-y-3">
-                    <div className="flex items-center gap-3">
-                      <Link
-                        to={mediaDetailPath(selected.seedType, selected.seedId)}
-                        state={mediaLinkState}
-                        className="shrink-0 overflow-hidden rounded-control border border-white/12 hover:border-coral"
-                      >
-                        <Cover src={selected.seedCover} alt={selected.seedTitle} className="h-12 w-8" />
-                      </Link>
-                      <div className="min-w-0 flex-1">
-                        <p className="text-micro text-white/60">Matched because you rated</p>
-                        <p className="truncate text-meta font-bold text-white">
-                          <Link
-                            to={mediaDetailPath(selected.seedType, selected.seedId)}
-                            state={mediaLinkState}
-                            className="hover:text-coral"
-                          >
-                            {selected.seedTitle}
-                          </Link>
-                          {selected.seedRating > 0 && (
-                            <span className="ml-1.5 font-semibold text-gold">★ {selected.seedRating.toFixed(1)}</span>
-                          )}
-                        </p>
-                      </div>
-                    </div>
-                    <p className="text-meta font-semibold text-white/90">{selected.reason}</p>
-                    {selected.sharedThemes.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5">
-                        {selected.sharedThemes.map(t => (
-                          <span
-                            key={t}
-                            className="rounded-control border border-white/12 bg-ground px-2 py-0.5 text-micro font-semibold text-white/75"
-                          >
-                            {t}
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Friendly Theme Overlap Comparison */}
-                  {themeCompare.length > 0 && (
-                    <div className="rounded-card border border-white/10 bg-sunk p-3.5 space-y-2">
-                      <div className="flex items-baseline justify-between text-micro">
-                        <span className="font-bold text-white/80">How the themes overlap</span>
-                        <span className="text-white/55">
-                          <span className="text-white/70">■ {selected.seedTitle.split(':')[0].slice(0, 12)}</span> ·{' '}
-                          <span className="text-coral">■ Pick</span>
-                        </span>
-                      </div>
-                      {themeCompare.slice(0, 4).map(row => (
-                        <div key={row.name} className="space-y-1">
-                          <div className="flex justify-between text-micro text-white/75">
-                            <span className="truncate pr-2">{row.name}</span>
-                            <span className="shrink-0 tabular-nums text-white/55">{Math.round(row.pick * 100)}%</span>
-                          </div>
-                          <div className="grid grid-cols-2 gap-1 h-1">
-                            <div className="overflow-hidden rounded-full bg-white/8">
-                              <div className="h-full bg-white/55" style={{ width: `${Math.min(100, Math.round(row.seed * 100))}%` }} />
-                            </div>
-                            <div className="overflow-hidden rounded-full bg-white/8">
-                              <div className="h-full bg-coral" style={{ width: `${Math.min(100, Math.round(row.pick * 100))}%` }} />
+                <aside className="flex w-[360px] lg:w-[400px] shrink-0 flex-col justify-between border-l border-white/10 bg-panel p-5 lg:p-6 pb-24 overflow-y-auto">
+                      {selected ? (
+                        <div className="space-y-4">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="flex items-center gap-2 text-micro font-bold uppercase tracking-wider text-white/70">
+                              <span className="h-2.5 w-2.5 rounded-full" style={{ background: MEDIUM_HEX[selected.pickType] }} />
+                              {MEDIUM_NAME[selected.pickType]}
+                              {selected.pickYear ? ` · ${selected.pickYear}` : ''}
+                            </span>
+                            <div className="flex items-center gap-1.5">
+                              <button type="button" onClick={() => stepPick(-1)} aria-label="Previous recommendation" className={ICON}>
+                                <ChevronLeft size={16} />
+                              </button>
+                              <span className="min-w-9 text-center text-micro tabular-nums text-white/55">
+                                {selectedIndex >= 0 ? selectedIndex + 1 : 1}/{picks.length}
+                              </span>
+                              <button type="button" onClick={() => stepPick(1)} aria-label="Next recommendation" className={ICON}>
+                                <ChevronRight size={16} />
+                              </button>
                             </div>
                           </div>
+
+                          <div className="flex flex-col gap-3.5">
+                            <Link
+                              to={mediaDetailPath(selected.pickType, selected.pickId)}
+                              state={mediaLinkState}
+                              className="self-start shrink-0 overflow-hidden rounded-card border border-white/12 transition-colors hover:border-coral"
+                            >
+                              <Cover src={selected.pickCover} alt={selected.pickTitle} className="h-56 w-[150px]" />
+                            </Link>
+                            <div className="flex flex-col gap-3">
+                              <Link
+                                to={mediaDetailPath(selected.pickType, selected.pickId)}
+                                state={mediaLinkState}
+                                title={selected.pickTitle}
+                                className="line-clamp-3 text-section font-extrabold leading-tight text-white transition-colors hover:text-coral"
+                              >
+                                {selected.pickTitle}
+                              </Link>
+                              <div>
+                                <div className="flex items-baseline justify-between text-micro">
+                                  <span className="font-bold text-mint">{selected.match}% match</span>
+                                  {selected.pickRating !== null && (
+                                    <span className="text-white/55">Score {Math.round(selected.pickRating)}</span>
+                                  )}
+                                </div>
+                                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/12">
+                                  <div
+                                    className="h-full rounded-full bg-mint transition-[width] duration-300"
+                                    style={{ width: `${Math.min(100, Math.max(8, selected.match))}%` }}
+                                  />
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+
+                          {/* Provenance bridge with seed cover */}
+                          <div className="border-t border-white/10 pt-4 space-y-3">
+                            <div className="flex items-center gap-3">
+                              <Link
+                                to={mediaDetailPath(selected.seedType, selected.seedId)}
+                                state={mediaLinkState}
+                                className="shrink-0 overflow-hidden rounded-control border border-white/12 hover:border-coral"
+                              >
+                                <Cover src={selected.seedCover} alt={selected.seedTitle} className="h-12 w-8" />
+                              </Link>
+                              <div className="min-w-0 flex-1">
+                                <p className="text-micro text-white/60">Matched because you rated</p>
+                                <p className="truncate text-meta font-bold text-white">
+                                  <Link
+                                    to={mediaDetailPath(selected.seedType, selected.seedId)}
+                                    state={mediaLinkState}
+                                    className="hover:text-coral"
+                                  >
+                                    {selected.seedTitle}
+                                  </Link>
+                                  {selected.seedRating > 0 && (
+                                    <span className="ml-1.5 font-semibold text-gold">★ {selected.seedRating.toFixed(1)}</span>
+                                  )}
+                                </p>
+                              </div>
+                            </div>
+                            <p className="text-meta font-semibold text-white/90">{selected.reason}</p>
+                            {selected.sharedThemes.length > 0 && (
+                              <div className="flex flex-wrap gap-1.5">
+                                {selected.sharedThemes.map(t => (
+                                  <span
+                                    key={t}
+                                    className="rounded-control border border-white/12 bg-ground px-2 py-0.5 text-micro font-semibold text-white/75"
+                                  >
+                                    {t}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+
+                          {/* Friendly Theme Overlap Comparison */}
+                          {themeCompare.length > 0 && (
+                            <div className="border-t border-white/10 pt-4 space-y-2">
+                              <div className="flex items-baseline justify-between text-micro">
+                                <span className="font-bold text-white/80">How the themes overlap</span>
+                                <span className="text-white/55">
+                                  <span className="text-white/70">■ {selected.seedTitle.split(':')[0].slice(0, 12)}</span> ·{' '}
+                                  <span className="text-white/90">■ Pick</span>
+                                </span>
+                              </div>
+                              {themeCompare.slice(0, 4).map(row => (
+                                <div key={row.name} className="space-y-1">
+                                  <div className="flex justify-between text-micro text-white/75">
+                                    <span className="truncate pr-2">{row.name}</span>
+                                    <span className="shrink-0 tabular-nums text-white/55">{Math.round(row.pick * 100)}%</span>
+                                  </div>
+                                  <div className="grid grid-cols-2 gap-1 h-1">
+                                    <div className="overflow-hidden rounded-full bg-white/8">
+                                      <div className="h-full bg-white/55" style={{ width: `${Math.min(100, Math.round(row.seed * 100))}%` }} />
+                                    </div>
+                                    <div className="overflow-hidden rounded-full bg-white/8">
+                                      <div className="h-full bg-white/85" style={{ width: `${Math.min(100, Math.round(row.pick * 100))}%` }} />
+                                    </div>
+                                  </div>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Actions */}
+        <div className="space-y-2.5">
+        <div className="flex gap-2">
+        <div className="min-w-0 flex-1">
+                            {shelvedIds.has(selected.pickId) ? (
+                              <div className="flex h-9 items-center justify-center gap-2 rounded-control border border-mint/40 bg-mint/10 px-4 text-meta font-bold text-mint">
+                                <Check size={15} />
+                                Added to {statusLabel(STATUS.notStarted, selected.pickType)}
+                              </div>
+                            ) : (
+                              <button type="button" disabled={busyAction} onClick={handleAddToShelf} className={`${CORAL} w-full`}>
+                                + {statusLabel(STATUS.notStarted, selected.pickType)}
+                              </button>
+                            )}
+        </div>
+        <button type="button" disabled={busyAction} onClick={handleDismiss} aria-label="Not for me" title="Not for me" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-control border border-white/14 text-white/80 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-coral"><Close size={15} /></button>
+        <button type="button" onClick={() => switchDiscoverTab('tv', selected.pickId, selected.pickTitle)} aria-label="Tune Taste TV from this" title="Tune Taste TV from this" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-control border border-white/14 text-white/80 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-coral"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><rect x="1.5" y="4.5" width="13" height="9" rx="2" /><path d="M5.5 1.5 8 4.5l2.5-3" /></svg></button>
+        </div>
+        <Link to={mediaDetailPath(selected.pickType, selected.pickId)} state={mediaLinkState} className="block text-center text-micro font-bold text-white/65 transition-colors hover:text-white">Open details →</Link>
+        </div>
+
+                          {isDevView && (
+                            <div className="border-t border-white/10 pt-4 space-y-3">
+                              <p className="text-micro font-bold uppercase tracking-wider text-white/60">
+                                Why this matched (ML breakdown)
+                              </p>
+                              <div className="space-y-1.5 text-micro">
+                                {(selected.neuralScore > 0
+                                  ? [
+                                      ['384D Neural plot match (36%)', selected.neuralScore, 'bg-mint'],
+                                      ['Theme IDF cosine (34%)', selected.themeScore, 'bg-coral'],
+                                      ['64D Joint LSA (16%)', selected.svdScore, 'bg-white/70'],
+                                      ['Taste DNA align (14%)', selected.tasteScore, 'bg-white/45']
+                                    ]
+                                  : [
+                                      ['Theme IDF cosine (54%)', selected.themeScore, 'bg-coral'],
+                                      ['64D Joint LSA (24%)', selected.svdScore, 'bg-white/70'],
+                                      ['Taste DNA align (22%)', selected.tasteScore, 'bg-white/45']
+                                    ]
+                                ).map(([lbl, val, cls]) => (
+                                  <div key={String(lbl)} className="space-y-1">
+                                    <div className="flex justify-between text-white/75">
+                                      <span>{lbl}</span>
+                                      <span className="tabular-nums font-bold">{Math.round(Number(val) * 100)}%</span>
+                                    </div>
+                                    <div className="h-1 overflow-hidden rounded-full bg-white/10">
+                                      <div
+                                        className={`h-full rounded-full ${cls}`}
+                                        style={{ width: `${Math.min(100, Math.round(Number(val) * 100))}%` }}
+                                      />
+                                    </div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
                         </div>
-                      ))}
-                    </div>
-                  )}
+                      ) : (
+                        <div className="space-y-2 text-meta text-white/55">
+                          <p className="font-bold text-white/80">Select any thread</p>
+                          <p>Click any outer title on the map to see why it matched.</p>
+                        </div>
+                      )}
 
-                  {/* Actions */}
-                  <div className="space-y-2">
-                    {shelvedIds.has(selected.pickId) ? (
-                      <div className="flex h-9 items-center justify-center gap-2 rounded-control border border-mint/40 bg-mint/10 px-4 text-meta font-bold text-mint">
-                        <Check size={15} />
-                        Added to {statusLabel(STATUS.notStarted, selected.pickType)}
-                      </div>
-                    ) : (
-                      <button type="button" disabled={busyAction} onClick={handleAddToShelf} className={`${CORAL} w-full`}>
-                        + {statusLabel(STATUS.notStarted, selected.pickType)}
-                      </button>
-                    )}
-                    <div className="grid grid-cols-2 gap-2">
-                      <Link
-                        to={mediaDetailPath(selected.pickType, selected.pickId)}
-                        state={mediaLinkState}
-                        className={`${GHOST} flex items-center justify-center`}
-                      >
-                        Open details
-                      </Link>
-                      <button
-                        type="button"
-                        disabled={busyAction}
-                        onClick={handleDismiss}
-                        className={`${QUIET} flex items-center justify-center gap-1.5`}
-                      >
-                        <Close size={14} />
-                        Not for me
-                      </button>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => switchDiscoverTab('tv', selected.pickId, selected.pickTitle)}
-                      className="flex h-[34px] w-full cursor-pointer items-center justify-center gap-2 rounded-[7px] border border-dashed border-coral/60 text-[13px] font-extrabold text-[#FF9A9A] transition-colors hover:border-solid hover:text-white focus-visible:outline-2 focus-visible:outline-coral"
-                    >
-                      <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
-                        <rect x="1.5" y="4.5" width="13" height="9" rx="2" />
-                        <path d="M5.5 1.5 8 4.5l2.5-3" />
-                      </svg>
-                      Tune Taste TV from this
-                    </button>
-                  </div>
-
-                  {/* Quick-switch queue of threads in current constellation */}
-                  {picks.length > 1 && (
-                    <div className="rounded-card border border-white/10 bg-raised/60 p-3 space-y-2">
-                      <div className="flex items-center justify-between text-micro">
-                        <span className="font-bold text-white/75">More recommendations</span>
-                        <span className="text-white/55">{picks.length} total</span>
-                      </div>
-                      <div className="space-y-1">
-                        {picks.filter(p => p.pickId !== selected.pickId).slice(0, 4).map(p => (
+                      <div className="mt-5 border-t border-white/10 pt-3.5 space-y-2 text-micro text-white/55">
+                        {isDevView && (
+                          <p>
+                            Powered by 384D gte-small pgvector + 84-theme Plot/Feel Ridge, 64D LSA &amp; 32D CF.
+                          </p>
+                        )}
+                        <div className="flex items-center justify-between gap-2">
                           <button
-                            key={p.pickId}
                             type="button"
-                            onClick={() => setSelectedId(p.pickId)}
-                            className="flex w-full cursor-pointer items-center gap-2.5 rounded-control px-2 py-1.5 text-left transition-colors hover:bg-white/6"
+                            disabled={pulling}
+                            onClick={handlePullFresh}
+                            className="text-left font-semibold text-white/70 transition-colors hover:text-coral"
                           >
-                            <Cover src={p.pickCover} alt={p.pickTitle} className="h-8 w-6 shrink-0 rounded-control" />
-                            <span className="min-w-0 flex-1 truncate text-micro font-semibold text-white/85">{p.pickTitle}</span>
-                            <span className="shrink-0 text-micro font-bold tabular-nums text-coral">{p.match}%</span>
+                            {pulling ? 'Checking catalogs…' : 'Check catalogs for fresh matches'}
                           </button>
-                        ))}
+                          <button
+                            type="button"
+                            onClick={() => switchDiscoverTab('tv')}
+                            className="shrink-0 font-semibold text-white/75 hover:text-white"
+                          >
+                            Taste TV →
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  )}
-
-                  {isDevView && (
-                    <div className="rounded-card border border-white/10 bg-sunk p-3.5 space-y-3">
-                      <p className="text-micro font-bold uppercase tracking-wider text-white/60">
-                        Why this matched (ML breakdown)
-                      </p>
-                      <div className="space-y-1.5 text-micro">
-                        {(selected.neuralScore > 0
-                          ? [
-                              ['384D Neural plot match (36%)', selected.neuralScore, 'bg-mint'],
-                              ['Theme IDF cosine (34%)', selected.themeScore, 'bg-coral'],
-                              ['64D Joint LSA (16%)', selected.svdScore, 'bg-white/70'],
-                              ['Taste DNA align (14%)', selected.tasteScore, 'bg-white/45']
-                            ]
-                          : [
-                              ['Theme IDF cosine (54%)', selected.themeScore, 'bg-coral'],
-                              ['64D Joint LSA (24%)', selected.svdScore, 'bg-white/70'],
-                              ['Taste DNA align (22%)', selected.tasteScore, 'bg-white/45']
-                            ]
-                        ).map(([lbl, val, cls]) => (
-                          <div key={String(lbl)} className="space-y-1">
-                            <div className="flex justify-between text-white/75">
-                              <span>{lbl}</span>
-                              <span className="tabular-nums font-bold">{Math.round(Number(val) * 100)}%</span>
-                            </div>
-                            <div className="h-1 overflow-hidden rounded-full bg-white/10">
-                              <div
-                                className={`h-full rounded-full ${cls}`}
-                                style={{ width: `${Math.min(100, Math.round(Number(val) * 100))}%` }}
-                              />
-                            </div>
-                          </div>
-                        ))}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              ) : (
-                <div className="space-y-2 text-meta text-white/55">
-                  <p className="font-bold text-white/80">Select any thread</p>
-                  <p>Click any outer title on the map to see why it matched.</p>
-                </div>
-              )}
-
-              <div className="mt-5 border-t border-white/10 pt-3.5 space-y-2 text-micro text-white/55">
-                {isDevView && (
-                  <p>
-                    Powered by 384D gte-small pgvector + 84-theme Plot/Feel Ridge, 64D LSA &amp; 32D CF.
-                  </p>
-                )}
-                <div className="flex items-center justify-between gap-2">
-                  <button
-                    type="button"
-                    disabled={pulling}
-                    onClick={handlePullFresh}
-                    className="text-left font-semibold text-white/70 transition-colors hover:text-coral"
-                  >
-                    {pulling ? 'Checking catalogs…' : 'Check catalogs for fresh matches'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => switchDiscoverTab('tv')}
-                    className="shrink-0 font-semibold text-coral hover:underline"
-                  >
-                    Taste TV →
-                  </button>
-                </div>
-              </div>
-            </aside>
+                    </aside>
       </div>
       </>
       )}

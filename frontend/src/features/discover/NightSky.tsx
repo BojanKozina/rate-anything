@@ -72,16 +72,30 @@ const prefersReducedMotion = () =>
   typeof window !== 'undefined' &&
   Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 
+// Background tabs/minimised windows should not keep canvas RAF loops alive.
+export function useDocHidden() {
+  const [hidden, setHidden] = useState(() => typeof document !== 'undefined' && document.hidden);
+  useEffect(() => {
+    const on = () => setHidden(document.hidden);
+    document.addEventListener('visibilitychange', on);
+    return () => document.removeEventListener('visibilitychange', on);
+  }, []);
+  return hidden;
+}
+
 export function NightSky({
   width,
   height,
-  showConstellations = true
+  showConstellations = true,
+  paused = false
 }: {
   width: number;
   height: number;
   showConstellations?: boolean;
+  paused?: boolean;
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
+  const hidden = useDocHidden();
   const w = Math.max(1, width);
   const h = Math.max(1, height);
 
@@ -92,14 +106,22 @@ export function NightSky({
     if (!ctx) return;
 
     const reduced = prefersReducedMotion();
+    const still = reduced || paused || hidden;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     canvas.width = Math.round(w * dpr);
     canvas.height = Math.round(h * dpr);
 
     let raf = 0;
+    let last = -Infinity;
     const t0 = performance.now();
 
     const draw = (now: number) => {
+      // Twinkle is slow; ~20fps is visually identical and a third of the work.
+      if (now - last < 50) {
+        raf = requestAnimationFrame(draw);
+        return;
+      }
+      last = now;
       const t = reduced ? 0 : (now - t0) / 1000;
       ctx.save();
       ctx.scale(dpr, dpr);
@@ -138,12 +160,12 @@ export function NightSky({
       }
 
       ctx.restore();
-      if (!reduced) raf = requestAnimationFrame(draw);
+      if (!still) raf = requestAnimationFrame(draw);
     };
 
     draw(t0);
     return () => cancelAnimationFrame(raf);
-  }, [w, h, showConstellations]);
+  }, [w, h, showConstellations, paused, hidden]);
 
   return (
     <canvas
@@ -192,6 +214,7 @@ export function ConstellationLoading({
 }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const prefersReduced = prefersReducedMotion();
+  const hidden = useDocHidden();
   const [stepIdx, setStepIdx] = useState(0);
 
   const w = Math.max(1, width);
@@ -381,12 +404,12 @@ export function ConstellationLoading({
       }
 
       ctx.restore();
-      if (!prefersReduced) raf = requestAnimationFrame(draw);
+      if (!prefersReduced && !hidden) raf = requestAnimationFrame(draw);
     };
 
     draw(t0);
     return () => cancelAnimationFrame(raf);
-  }, [w, h, cx, cy, nodes, prefersReduced]);
+  }, [w, h, cx, cy, nodes, prefersReduced, hidden]);
 
   const ratingLabel =
     ratingCount && ratingCount > 0
@@ -472,6 +495,7 @@ export function ConstellationQuickSkeleton({
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const barRef = useRef<HTMLElement>(null);
   const prefersReduced = prefersReducedMotion();
+  const hidden = useDocHidden();
 
   const w = Math.max(1, width);
   const h = Math.max(1, height);
@@ -728,12 +752,12 @@ export function ConstellationQuickSkeleton({
       ctx.fillText('YOU', cx, cy + 4.5);
 
       ctx.restore();
-      if (!prefersReduced) raf = requestAnimationFrame(draw);
+      if (!prefersReduced && !hidden) raf = requestAnimationFrame(draw);
     };
 
     draw(t0);
     return () => cancelAnimationFrame(raf);
-  }, [w, h, cx, cy, nodes, prefersReduced]);
+  }, [w, h, cx, cy, nodes, prefersReduced, hidden]);
 
   return (
     <div

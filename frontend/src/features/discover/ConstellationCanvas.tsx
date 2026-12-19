@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDocHidden } from './NightSky';
 import { MEDIUM_HEX, MEDIUM_NAME } from './api';
 import type { ConstellationPick } from './api';
 import type { MediaType } from '@/features/library/labels';
@@ -37,6 +38,7 @@ type Props = {
   onSelectPick: (pickId: number) => void;
   onOpenSeed: (seedType: MediaType, seedId: number) => void;
   onOpenPick: (pick: ConstellationPick) => void;
+  paused?: boolean;
 };
 
 const easeCubic = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2);
@@ -66,8 +68,10 @@ export function ConstellationCanvas({
   revealKey = 0,
   onSelectPick,
   onOpenSeed,
-  onOpenPick
+  onOpenPick,
+  paused = false
 }: Props) {
+  const hidden = useDocHidden();
   const hostRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const revealRef = useRef<{ key: number; t0: number } | null>(null);
@@ -462,7 +466,9 @@ export function ConstellationCanvas({
       }
 
       ctx.restore();
-      if (!reduced || (revElapsed !== null && revElapsed < 160)) {
+      // Only loop while something moves: the reveal sweep or the selected thread's pulse.
+      const revealing = revElapsed !== null && revElapsed < (reduced ? 160 : 750);
+      if (!hidden && !paused && (revealing || (!reduced && focusPickId !== null))) {
         raf = requestAnimationFrame(draw);
       }
     };
@@ -473,7 +479,7 @@ export function ConstellationCanvas({
       raf = requestAnimationFrame(draw);
     }
     return () => cancelAnimationFrame(raf);
-  }, [focusedKey, graph, hoveredKey, picks, revealKey, selectedPickId, size]);
+  }, [focusedKey, graph, hoveredKey, picks, revealKey, selectedPickId, size, hidden, paused]);
 
   const hitAt = (clientX: number, clientY: number): LayoutNode | null => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -533,14 +539,16 @@ export function ConstellationCanvas({
               <button
                 key={n.key}
                 type="button"
-                aria-label={`Rated ${MEDIUM_NAME[seedType].toLowerCase()}: ${n.label}${n.sub ? ` (${n.sub})` : ''}. Activate to open details.`}
-                onFocus={() => {
-                  setFocusedKey(n.key);
-                  const firstChild = picks.find(p => p.seedId === seedId);
-                  if (firstChild) onSelectPick(firstChild.pickId);
-                }}
+                aria-label={`Rated ${MEDIUM_NAME[seedType].toLowerCase()}: ${n.label}${n.sub ? ` (${n.sub})` : ''}. Activate to select its thread, activate again to open details.`}
+                onFocus={() => setFocusedKey(n.key)}
                 onBlur={() => setFocusedKey(prev => (prev === n.key ? null : prev))}
-                onClick={() => onOpenSeed(seedType, seedId)}
+                onClick={() => {
+                  // Mirror canvas click then double-click: first select the branch, then open.
+                  const firstChild = picks.find(p => p.seedId === seedId);
+                  const onBranch = picks.some(p => p.seedId === seedId && p.pickId === selectedPickId);
+                  if (firstChild && !onBranch) onSelectPick(firstChild.pickId);
+                  else onOpenSeed(seedType, seedId);
+                }}
               >
                 {n.label}
               </button>
@@ -553,13 +561,10 @@ export function ConstellationCanvas({
                 key={n.key}
                 type="button"
                 aria-pressed={p.pickId === selectedPickId}
-                aria-label={`Recommended ${MEDIUM_NAME[p.pickType].toLowerCase()}: ${p.pickTitle}, ${p.match}% match from ${p.seedTitle}. Activate to open details.`}
-                onFocus={() => {
-                  setFocusedKey(n.key);
-                  onSelectPick(p.pickId);
-                }}
+                aria-label={`Recommended ${MEDIUM_NAME[p.pickType].toLowerCase()}: ${p.pickTitle}, ${p.match}% match from ${p.seedTitle}. Activate to select, activate again to open details.`}
+                onFocus={() => setFocusedKey(n.key)}
                 onBlur={() => setFocusedKey(prev => (prev === n.key ? null : prev))}
-                onClick={() => onOpenPick(p)}
+                onClick={() => (p.pickId === selectedPickId ? onOpenPick(p) : onSelectPick(p.pickId))}
               >
                 {p.pickTitle}
               </button>

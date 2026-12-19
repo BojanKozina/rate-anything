@@ -24,6 +24,7 @@ export function LatentMapCanvas({ nodes, selectedPickId, onSelectPick, onOpenIte
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const [size, setSize] = useState({ w: 860, h: 620 });
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
+  const [focusedKey, setFocusedKey] = useState<string | null>(null);
 
   useEffect(() => {
     const el = hostRef.current;
@@ -137,7 +138,16 @@ export function LatentMapCanvas({ nodes, selectedPickId, onSelectPick, onOpenIte
       const color = MEDIUM_HEX[p.node.kind];
       const isPick = p.node.role === 'pick';
       const isSel = isPick && p.node.nodeId === selectedPickId;
-      const isHov = p.key === hoveredKey;
+      const isHov = p.key === hoveredKey || p.key === focusedKey;
+
+      if (p.key === focusedKey) {
+        // Keyboard focus ring for the sr-only mirror buttons.
+        ctx.beginPath();
+        ctx.arc(p.sx, p.sy, 17, 0, Math.PI * 2);
+        ctx.strokeStyle = '#ff7171';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
 
       if (isSel || isHov) {
         ctx.beginPath();
@@ -178,7 +188,7 @@ export function LatentMapCanvas({ nodes, selectedPickId, onSelectPick, onOpenIte
     const sorted = [...points].sort((a, b) => {
       const score = (p: ScreenPoint) =>
         (p.node?.nodeId === selectedPickId ? 100 : 0) +
-        (p.key === hoveredKey ? 80 : 0) +
+        (p.key === hoveredKey || p.key === focusedKey ? 80 : 0) +
         (p.node && p.node.role !== 'pick' ? 40 : 10);
       return score(b) - score(a);
     });
@@ -190,7 +200,7 @@ export function LatentMapCanvas({ nodes, selectedPickId, onSelectPick, onOpenIte
     for (const p of sorted) {
       if (p.isYou || !p.node || !Number.isFinite(p.sx) || !Number.isFinite(p.sy)) continue;
       const isSel = p.node.role === 'pick' && p.node.nodeId === selectedPickId;
-      const isHov = p.key === hoveredKey;
+      const isHov = p.key === hoveredKey || p.key === focusedKey;
       const isMine = p.node.role !== 'pick';
       const text = p.node.title.length > 22 ? `${p.node.title.slice(0, 20)}…` : p.node.title;
       ctx.font = `${isMine || isSel ? 700 : 500} 11px "Segoe UI", sans-serif`;
@@ -229,7 +239,7 @@ export function LatentMapCanvas({ nodes, selectedPickId, onSelectPick, onOpenIte
     }
 
     ctx.restore();
-  }, [hoveredKey, points, selectedPickId, size]);
+  }, [focusedKey, hoveredKey, points, selectedPickId, size]);
 
   const hitAt = (clientX: number, clientY: number): ScreenPoint | null => {
     const rect = canvasRef.current?.getBoundingClientRect();
@@ -268,6 +278,31 @@ export function LatentMapCanvas({ nodes, selectedPickId, onSelectPick, onOpenIte
           if (hit?.node) onOpenItem(hit.node.kind, hit.node.nodeId);
         }}
       />
+      <div className="sr-only" role="region" aria-label="2D taste map nodes">
+        {points.map(pt => {
+          const n = pt.node;
+          if (pt.isYou || !n) return null;
+          const isPick = n.role === 'pick';
+          return (
+            <button
+              key={pt.key}
+              type="button"
+              aria-pressed={isPick ? n.nodeId === selectedPickId : undefined}
+              aria-label={`${isPick ? 'Recommended' : 'Rated'} ${n.kind}: ${n.title}. Activate to open details.`}
+              onFocus={() => {
+                setFocusedKey(pt.key);
+                if (isPick) onSelectPick(n.nodeId);
+              }}
+              onBlur={() => setFocusedKey(prev => (prev === pt.key ? null : prev))}
+              onClick={() =>
+                isPick && n.nodeId !== selectedPickId ? onSelectPick(n.nodeId) : onOpenItem(n.kind, n.nodeId)
+              }
+            >
+              {n.title}
+            </button>
+          );
+        })}
+      </div>
       <div className="pointer-events-none absolute bottom-4 left-6 flex items-center gap-4 text-micro text-white/60">
         <span>◆ Your rated titles</span>
         <span>○ Recommended picks</span>
