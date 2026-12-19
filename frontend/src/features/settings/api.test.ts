@@ -1,6 +1,47 @@
 import { describe, expect, it, vi } from 'vitest';
-vi.mock('@/lib/supabaseClient', () => ({ supabase: {} }));
-import { deviceName, strength, takenEmail, toCsv } from './api';
+const { rpc, remove, profileName } = vi.hoisted(() => ({ rpc: vi.fn(), remove: vi.fn(), profileName: { v: 'shelf' } }));
+vi.mock('@/lib/supabaseClient', () => ({
+  supabase: {
+    rpc,
+    from: () => {
+      const q = { select: () => q, eq: () => q, single: async () => ({ data: { username: profileName.v }, error: null }) };
+      return q;
+    },
+    storage: { from: () => ({ list: async () => ({ data: [{ name: 'a.png' }] }), remove }) }
+  }
+}));
+import { deleteAccount, deviceName, strength, takenEmail, toCsv } from './api';
+
+describe('deleteAccount', () => {
+  const pwOk = (ok: boolean) =>
+    rpc.mockImplementation(async (name: string) => ({ data: name === 'password_ok' ? ok : null, error: null }));
+
+  it('keeps the avatar when the password is wrong', async () => {
+    rpc.mockReset();
+    remove.mockReset();
+    pwOk(false);
+    await expect(deleteAccount('me', 'shelf', 'bad')).rejects.toThrow();
+    expect(remove).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalledWith('delete_my_account', expect.anything());
+  });
+
+  it('keeps the avatar when the username does not match', async () => {
+    rpc.mockReset();
+    remove.mockReset();
+    pwOk(true);
+    await expect(deleteAccount('me', 'other', 'pw')).rejects.toThrow('doesn’t match');
+    expect(remove).not.toHaveBeenCalled();
+  });
+
+  it('removes avatar files then deletes the account when both checks pass', async () => {
+    rpc.mockReset();
+    remove.mockReset();
+    pwOk(true);
+    await deleteAccount('me', 'Shelf', 'pw');
+    expect(remove).toHaveBeenCalledWith(['me/a.png']);
+    expect(rpc).toHaveBeenCalledWith('delete_my_account', { confirm_username: 'Shelf', pw: 'pw' });
+  });
+});
 
 describe('settings helpers', () => {
   it('names devices from their user agent', () => {

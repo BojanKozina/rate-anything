@@ -269,7 +269,7 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
   return (
     <>
       {/* the screen stays visible behind; a click on it closes the panel */}
-      <div aria-hidden className="fixed inset-0 z-40 bg-black/45" onClick={onClose} />
+      <div aria-hidden className="fixed inset-0 z-40 bg-scrim/45" onClick={onClose} />
       <div
         ref={panel}
         role="dialog"

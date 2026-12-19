@@ -594,7 +594,7 @@ function Confirm({ modal, email, newEmail, others, username, delName, setDelName
     password: { t: 'Change your password?', a: 'Change password', l: ['You’ll stay signed in here.', `Every other device gets signed out${others ? ` (${others} right now).` : '.'}`] },
     device: { t: `Log out of ${modal.kind === 'device' ? modal.dev.name : ''}?`, a: 'Log out', l: ['Whoever is using it will have to sign in again within the hour.', 'Nothing on your account is lost.'] },
     others: { t: 'Log out everywhere else?', a: `Log out ${others} ${others === 1 ? 'device' : 'devices'}`, l: ['Every device except this one gets signed out.', 'If you don’t recognise one of them, change your password too.'] },
-    logout: { t: 'Are you sure you want to log out?', a: 'Yes', no: 'No', l: [] },
+    logout: { t: 'Log out of RateAnything?', a: 'Log out', no: 'Cancel', l: ['You can sign back in at any time. Nothing on your account is lost.'] },
     delete: { t: 'Delete your account?', a: 'Delete forever', l: ['Your account is deleted the moment you press the button.', 'Your ratings, reviews, shelves, diary and friends are gone for good.', 'There’s no way to get any of it back. Download your data first if you want a copy.'] }
   }[modal.kind] as { t: string; a: string; no?: string; l: string[] };
   const blocked = busy || (modal.kind === 'delete' && (delName.trim().toLowerCase() !== username || !delPw));

@@ -88,7 +88,7 @@ export function Row({
       <span className="min-w-0 truncate" title={ratedMatch[1]}>
         rated <span className="font-bold text-white">{ratedMatch[1]}</span>
       </span>
-      <span className="shrink-0 whitespace-nowrap font-bold text-amber">★ {ratedMatch[2]}</span>
+      <span className="shrink-0 whitespace-nowrap font-bold text-gold">★ {ratedMatch[2]}</span>
     </span>
   ) : pickedMatch ? (
     <span className="flex w-full min-w-0 items-baseline gap-1 text-meta leading-snug">

@@ -300,21 +300,24 @@ export async function enrichThinCatalogDetail(type: MediaType, detail: GameDetai
 
   if (!needsDetail || enrichedDetailOnce.has(detail.id)) return false;
 
-  enrichedDetailOnce.add(detail.id);
   const work = (async (): Promise<boolean> => {
     try {
       let hit: SearchHit | null = null;
+      // a transport or Edge error leaves the entry unlocked so a revisit can retry
+      let upstreamError = false;
 
       if (type === 'movie' && detail.externalSource === SOURCE.movie && detail.externalId) {
         const { data, error } = await supabase.functions.invoke(SEARCH_FN.movie, {
           body: { id: detail.externalId }
         });
-        if (!error && data?.result) hit = data.result as SearchHit;
+        if (error) upstreamError = true;
+        else if (data?.result) hit = data.result as SearchHit;
       } else if (type === 'game' && detail.externalSource === SOURCE.game && detail.externalId) {
         const { data, error } = await supabase.functions.invoke(SEARCH_FN.game, {
           body: { id: detail.externalId }
         });
-        if (!error && data?.result) hit = data.result as SearchHit;
+        if (error) upstreamError = true;
+        else if (data?.result) hit = data.result as SearchHit;
       } else if (type === 'book') {
         if (detail.externalSource === SOURCE.book && detail.externalId) {
           const got = await fetchBooks([detail.externalId]);
@@ -325,37 +328,40 @@ export async function enrichThinCatalogDetail(type: MediaType, detail: GameDetai
             const { data, error } = await supabase.functions.invoke(SEARCH_FN.book, {
               body: { query: clean }
             });
-            if (!error && Array.isArray(data?.results) && data.results.length) {
+            if (error) upstreamError = true;
+            else if (Array.isArray(data?.results) && data.results.length) {
               const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
               const target = norm(clean);
               const list = data.results as SearchHit[];
+              const authorCredits = detail.credits.filter(c => c.role === CREDIT_ROLES.book[0]);
+              const detailAuthors = (authorCredits.length ? authorCredits : detail.credits)
+                .map(c => norm(c.name))
+                .filter(Boolean);
+              const titleMatch = (r: SearchHit) => norm(r.title.replace(/\s*\([^)]*\)\s*$/, '')) === target;
+              const authorMatch = (r: SearchHit) =>
+                detailAuthors.length > 0 &&
+                (r.developers ?? []).some(a =>
+                  detailAuthors.some(da => norm(a) === da || norm(a).includes(da) || da.includes(norm(a)))
+                );
+              // a known author that matches nothing means a same-titled stranger: take no book over the wrong one
               hit =
-                list.find(r => norm(r.title.replace(/\s*\([^)]*\)\s*$/, '')) === target) ??
-                list[0] ??
+                list.find(r => titleMatch(r) && authorMatch(r)) ??
+                list.find(r => titleMatch(r) && !r.developers?.length) ??
+                (detailAuthors.length === 0 ? list[0] : null) ??
                 null;
             }
           }
         }
       }
 
-      if (!hit) return false;
+      if (!hit) {
+        if (!upstreamError) enrichedDetailOnce.add(detail.id);
+        return false;
+      }
 
       const covers = hit.covers?.length ? hit.covers : hit.cover ? [hit.cover] : [];
       await Promise.all([
-        hit.summary || hit.releaseDate || hit.rating != null || hit.ratingCount != null
-          ? supabase
-              .rpc('fill_missing_media_info', {
-                p_media_id: detail.id,
-                p_summary: hit.summary ?? null,
-                p_release_date: hit.releaseDate ?? null,
-                p_external_rating: hit.rating ?? null,
-                p_external_rating_count: hit.ratingCount ?? null
-              })
-              .then(
-                () => {},
-                () => {}
-              )
-          : Promise.resolve(),
+        hasFillable(hit) ? fillMissingMediaInfo(detail.id, hit) : Promise.resolve(),
         covers.length
           ? (async () => {
               await supabase
@@ -377,6 +383,7 @@ export async function enrichThinCatalogDetail(type: MediaType, detail: GameDetai
         saveCatalogDetail(detail.id, type, hit).catch(() => {})
       ]);
 
+      enrichedDetailOnce.add(detail.id);
       detailFailed.delete(detail.id);
       return true;
     } catch {
@@ -391,6 +398,60 @@ export async function enrichThinCatalogDetail(type: MediaType, detail: GameDetai
     enrichingInflight.delete(detail.id);
   }
 }
+
+/** Scores go through the Edge Function; the old browser RPC and then plain theme rows
+ *  are fallbacks so a search insert still lands before the server side is deployed. */
+async function saveMl(mediaId: number, hit: SearchHit) {
+  const edge = await supabase.functions
+    ?.invoke('discover-pull', {
+      body: { action: 'score_and_save_ml', mediaId, genres: hit.genres ?? [], rawThemes: hit.themes ?? [] }
+    })
+    .catch((e: unknown) => ({ error: e }));
+  if (edge && !edge.error) return;
+  const { error } = await supabase.rpc('save_media_ml', {
+    p_media_id: mediaId,
+    p_themes: hit.themeScores ?? {},
+    p_svd: hit.svd?.length ? hit.svd : null,
+    p_embedding: null,
+    p_semantic_hint: hit.semanticHint ?? null
+  });
+  if (!error) return;
+  const themes = await upsertNamed('themes', (hit.themes ?? []).map(name => ({ name })), 'name');
+  if (themes.length) {
+    const { error: themeError } = await supabase.from('media_themes').upsert(
+      themes.map(t => ({ media_id: mediaId, theme_id: t.id })),
+      { onConflict: 'media_id,theme_id', ignoreDuplicates: true }
+    );
+    if (themeError) throw themeError;
+  }
+}
+
+/** Fills blank catalog fields; the 5-arg call covers a database the series migration hasn't reached. */
+async function fillMissingMediaInfo(mediaId: number, hit: SearchHit) {
+  const base = {
+    p_media_id: mediaId,
+    p_summary: hit.summary ?? null,
+    p_release_date: hit.releaseDate ?? null,
+    p_external_rating: hit.rating ?? null,
+    p_external_rating_count: hit.ratingCount ?? null
+  };
+  try {
+    const { error } = await supabase.rpc('fill_missing_media_info', {
+      ...base,
+      p_series_id: hit.seriesId ?? null,
+      p_series_name: hit.seriesName ?? null,
+      p_series_position: hit.seriesPosition ?? null,
+      p_series_count: hit.seriesCount ?? null
+    });
+    if (!error) return;
+    await supabase.rpc('fill_missing_media_info', base);
+  } catch {
+    // best effort: a blank summary is not worth failing the page over
+  }
+}
+
+const hasFillable = (hit: SearchHit) =>
+  !!(hit.summary || hit.releaseDate || hit.rating != null || hit.ratingCount != null || hit.seriesId != null || hit.seriesName);
 
 /**
  * Finds the catalog row for a search hit, inserting it only if nobody has added this
@@ -416,20 +477,7 @@ export async function catalogRow(type: MediaType, source: string, hit: SearchHit
   if (findError) throw findError;
   if (found) {
     // Seeded catalog entries may arrive without a summary; backfill missing fields from search hits cleanly.
-    if (!found.summary && (hit.summary || hit.releaseDate || hit.rating != null || hit.ratingCount != null)) {
-      await supabase
-        .rpc('fill_missing_media_info', {
-          p_media_id: found.id as number,
-          p_summary: hit.summary ?? null,
-          p_release_date: hit.releaseDate ?? null,
-          p_external_rating: hit.rating ?? null,
-          p_external_rating_count: hit.ratingCount ?? null
-        })
-        .then(
-          () => {},
-          () => {}
-        );
-    }
+    if (!found.summary && hasFillable(hit)) await fillMissingMediaInfo(found.id as number, hit);
     return found.id as number;
   }
 
@@ -728,13 +776,7 @@ async function saveCatalogDetail(mediaId: number, type: MediaType, hit: SearchHi
         )
       : null,
     hasMlScores || hit.svd?.length
-      ? supabase.rpc('save_media_ml', {
-          p_media_id: mediaId,
-          p_themes: hit.themeScores ?? {},
-          p_svd: hit.svd?.length ? hit.svd : null,
-          p_embedding: null,
-          p_semantic_hint: hit.semanticHint ?? null
-        })
+      ? saveMl(mediaId, hit)
       : themes.length
         ? supabase.from('media_themes').upsert(
             themes.map(t => ({ media_id: mediaId, theme_id: t.id })),
@@ -804,9 +846,11 @@ async function upsertNamed(
 /** Taking a game off the shelf takes the review with it: a review is what the owner
  *  thought of something they were tracking, and leaving it behind would keep their
  *  verdict public on a game they no longer list. Reviews live in their own table with
- *  no cascade from this one, so both deletes are explicit. The shelf row goes first —
- *  if the second call fails the review is still there to see, rather than silently gone. */
+ *  no cascade from this one, so both deletes are explicit. The review goes first: if
+ *  either call fails the shelf and cache stay as they were, so nothing is half-removed
+ *  where the user can't see it. */
 export async function removeFromLibrary(userId: string, mediaId: number) {
+  await deleteReview(userId, mediaId);
   const { error } = await supabase
     .from('user_media')
     .delete()
@@ -816,7 +860,6 @@ export async function removeFromLibrary(userId: string, mediaId: number) {
   cache = cache.filter(i => i.mediaId !== mediaId);
   detailFailed.delete(mediaId);
   published();
-  await deleteReview(userId, mediaId);
 }
 
 // ---------------------------------------------------------------- details page

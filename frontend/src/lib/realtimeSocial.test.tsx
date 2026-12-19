@@ -28,6 +28,10 @@ vi.mock('./supabaseClient', () => ({
   supabase: {
     auth: { getUser: async () => ({ data: { user: { id: 'me' } } }) },
     channel: () => mockChannel,
+    from: () => {
+      const q = { select: () => q, eq: () => q, or: async () => ({ data: [{ follower_id: 'me', followee_id: 'friend1' }], error: null }) };
+      return q;
+    },
     removeChannel: (ch: unknown) => removeChannel(ch)
   }
 }));
@@ -88,9 +92,22 @@ describe('useRealtimeSocial', () => {
     expect(feedEvents).toHaveBeenCalledTimes(1);
     expect(friendsEvents).toHaveBeenCalledTimes(1);
 
-    // Friend user_media updates activity + feed
+    // Strangers are ignored; a burst of friend writes coalesces into one debounced refresh
+    vi.useFakeTimers();
+    feedEvents.mockClear();
+    forgetFriends.mockClear();
+    listeners.get('user_media')!({ new: { user_id: 'stranger', media_id: 1 } });
     listeners.get('user_media')!({ new: { user_id: 'friend1', media_id: 99 } });
+    listeners.get('user_media')!({ new: { user_id: 'friend1', media_id: 100 } });
+    expect(activityEvents).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(250);
     expect(activityEvents).toHaveBeenCalledTimes(1);
+    expect(feedEvents).toHaveBeenCalledTimes(1);
+    expect(forgetFriends).toHaveBeenCalledTimes(1);
+    listeners.get('user_media')!({ new: { user_id: 'stranger', media_id: 2 } });
+    vi.advanceTimersByTime(250);
+    expect(activityEvents).toHaveBeenCalledTimes(1);
+    vi.useRealTimers();
 
     // Sign-out removes channel
     await act(async () => {

@@ -1,6 +1,7 @@
 #include <saucer/smartview.hpp>
 #include <saucer/window.hpp>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <thread>
 
@@ -69,8 +70,30 @@ coco::stray start(saucer::application *app)
 #endif
 
 #ifdef _WIN32
-    webview->expose("check_and_install_update", [app](saucer::executor<std::string> exec) {
-        std::thread([app, exec = std::move(exec)]() mutable {
+    struct UpdateGuard
+    {
+        std::mutex mu;
+        bool alive{true};
+    };
+    auto guard = std::make_shared<UpdateGuard>();
+
+    // The worker thread can outlive the event loop; it only hands results back via
+    // app->post while the app is still alive, and resolve/quit run on the main thread.
+    webview->expose("check_and_install_update", [app, guard](saucer::executor<std::string> exec) {
+        std::thread([app, guard, exec = std::move(exec)]() mutable {
+            auto finish = [&](std::string result, bool restart) {
+                std::lock_guard lock(guard->mu);
+                if (!guard->alive)
+                    return;
+                app->post([app, guard, exec = std::move(exec), result = std::move(result), restart]() mutable {
+                    std::lock_guard lock(guard->mu);
+                    if (!guard->alive)
+                        return;
+                    exec.resolve(result);
+                    if (restart)
+                        app->quit();
+                });
+            };
             try
             {
                 auto source = std::make_unique<Velopack::GithubSource>("https://github.com/BojanKozina/rate-anything");
@@ -78,17 +101,16 @@ coco::stray start(saucer::application *app)
                 auto update = manager.CheckForUpdates();
                 if (!update)
                 {
-                    exec.resolve("up_to_date");
+                    finish("up_to_date", false);
                     return;
                 }
                 manager.DownloadUpdates(*update);
                 manager.WaitExitThenApplyUpdates(*update, true, true);
-                exec.resolve("restarting");
-                app->quit();
+                finish("restarting", true);
             }
             catch (const std::exception &e)
             {
-                exec.resolve(std::string("error:") + e.what());
+                finish(std::string("error:") + e.what(), false);
             }
         }).detach();
     });
@@ -97,6 +119,13 @@ coco::stray start(saucer::application *app)
     webview->on<saucer::webview::event::load>([&](auto) { window->show(); });
 
     co_await app->finish();
+
+#ifdef _WIN32
+    {
+        std::lock_guard lock(guard->mu);
+        guard->alive = false;
+    }
+#endif
 }
 
 int main()

@@ -14,6 +14,19 @@ type ModelShape = {
 
 const M = model as unknown as ModelShape;
 
+export const CANONICAL_THEMES: readonly string[] = M.themes;
+export const CANONICAL_THEME_SET: ReadonlySet<string> = new Set(M.themes);
+const CANONICAL_BY_LOWER = new Map(M.themes.map(t => [t.toLowerCase(), t]));
+
+/** Case/whitespace-insensitive lookup; null when the name is not a canonical theme. */
+export function canonicalThemeOf(name: string): string | null {
+  return CANONICAL_BY_LOWER.get(name.trim().toLowerCase()) ?? null;
+}
+
+export function isCanonicalTheme(name: string): boolean {
+  return canonicalThemeOf(name) !== null;
+}
+
 const STOPWORDS = new Set([
   'the', 'and', 'for', 'with', 'that', 'this', 'from', 'into', 'his', 'her',
   'she', 'him', 'they', 'them', 'their', 'are', 'was', 'were', 'been', 'being',

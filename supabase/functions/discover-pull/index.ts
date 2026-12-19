@@ -5,7 +5,7 @@
 //      canonical theme at most once every 24h globally per (source, theme).
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { buildSemanticPrompt, embedText, explainMediaText, hasEmbedSignal, scoreMediaML } from '../_shared/ml.ts';
+import { buildSemanticPrompt, canonicalThemeOf, embedText, explainMediaText, hasEmbedSignal, scoreMediaML } from '../_shared/ml.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -54,6 +54,28 @@ async function getIgdbToken(id: string, secret: string) {
   const b = await res.json();
   igdbTok = { value: b.access_token, expires: Date.now() + b.expires_in * 1000 };
   return igdbTok.value;
+}
+
+// Client-supplied tag lists are untrusted: strings only, trimmed, bounded.
+function cleanStrings(v: unknown, max = 12): string[] {
+  if (!Array.isArray(v)) return [];
+  return v
+    .filter((x): x is string => typeof x === 'string')
+    .map(x => x.trim().slice(0, 80))
+    .filter(Boolean)
+    .slice(0, max);
+}
+
+let tmdbGenreNames: Map<number, string> | null = null;
+async function getTmdbGenres(token: string) {
+  if (tmdbGenreNames) return tmdbGenreNames;
+  const res = await fetch('https://api.themoviedb.org/3/genre/movie/list?language=en-US', {
+    headers: { Authorization: `Bearer ${token}`, accept: 'application/json' }
+  });
+  if (!res.ok) return new Map<number, string>();
+  const b = await res.json();
+  tmdbGenreNames = new Map((b.genres ?? []).map((g: { id: number; name: string }) => [g.id, g.name]));
+  return tmdbGenreNames;
 }
 
 function themeSearchTerm(theme: string): string {
@@ -298,12 +320,65 @@ serve(async req => {
       return json({ hydrated });
     }
 
+    if (body.action === 'score_and_save_ml') {
+      const mediaId = Number(body.mediaId);
+      if (!Number.isInteger(mediaId) || mediaId <= 0) return json({ error: 'Invalid mediaId' }, 400);
+      const { data: row } = await admin
+        .from('media')
+        .select('id, media_type, name, summary, svd, embedding, media_categories(categories(name))')
+        .eq('id', mediaId)
+        .maybeSingle();
+      if (!row) return json({ error: 'Title not found' }, 404);
+      // Never overwrite catalog ML data another write already settled.
+      if (row.svd && row.embedding) return json({ ok: true, skipped: true });
+
+      const dbGenres = ((row as { media_categories?: { categories?: { name?: string } | null }[] }).media_categories ?? [])
+        .map(c => c.categories?.name)
+        .filter((n): n is string => !!n);
+      const genres = dbGenres.length ? dbGenres : cleanStrings(body.genres);
+      const ml = scoreMediaML({
+        title: row.name,
+        summary: row.summary,
+        genres,
+        rawThemes: cleanStrings(body.rawThemes, 24),
+        keywords: cleanStrings(body.keywords, 24),
+        gameModes: cleanStrings(body.gameModes),
+        perspectives: cleanStrings(body.perspectives)
+      });
+      const embedding =
+        !row.embedding &&
+        hasEmbedSignal({ genres, themes: ml.promptThemes, semanticHint: ml.semanticHint, summary: row.summary })
+          ? await embedText(
+              buildSemanticPrompt({
+                mediaType: row.media_type,
+                title: row.name,
+                genres,
+                themes: ml.promptThemes,
+                semanticHint: ml.semanticHint,
+                summary: row.summary
+              })
+            )
+          : null;
+      const { error: saveErr } = await admin.rpc('save_media_ml', {
+        p_media_id: row.id,
+        p_themes: row.svd ? {} : ml.themeScores,
+        p_svd: !row.svd ? ml.svd : null,
+        p_embedding: !row.embedding ? embedding : null,
+        p_semantic_hint: ml.semanticHint
+      });
+      if (saveErr) throw saveErr;
+      return json({ ok: true });
+    }
+
     if (body.action === 'refill') {
       const kind = body.kind as 'game' | 'movie' | 'book';
-      const theme = typeof body.theme === 'string' ? body.theme.trim() : '';
-      if (!['game', 'movie', 'book'].includes(kind) || !theme) {
+      const rawTheme = typeof body.theme === 'string' ? body.theme.trim() : '';
+      if (!['game', 'movie', 'book'].includes(kind) || !rawTheme) {
         return json({ pulled: 0, cached: false });
       }
+      // Only canonical themes may create discover_cache rows or spend external quota.
+      const theme = canonicalThemeOf(rawTheme);
+      if (!theme) return json({ error: 'Invalid canonical theme', pulled: 0, cached: false }, 400);
 
       const { data: cacheRow } = await admin
         .from('discover_cache')
@@ -331,7 +406,7 @@ serve(async req => {
         const csec = Deno.env.get('IGDB_CLIENT_SECRET');
         if (cid && csec) {
           const tok = await getIgdbToken(cid, csec);
-          const safe = term.replaceAll('"', '');
+          const safe = term.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
           const res = await fetch('https://api.igdb.com/v4/games', {
             method: 'POST',
             headers: { 'Client-ID': cid, Authorization: `Bearer ${tok}` },
@@ -368,6 +443,7 @@ serve(async req => {
           );
           if (res.ok) {
             const data = await res.json();
+            const genreNames = await getTmdbGenres(tmdbToken);
             for (const m of (data.results ?? []).filter((x: { poster_path?: string; vote_count?: number }) => x.poster_path && (x.vote_count ?? 0) >= 80).slice(0, 12)) {
               await persistCatalogItem(admin, {
                 mediaType: 'movie',
@@ -378,8 +454,8 @@ serve(async req => {
                 externalId: String(m.id),
                 externalRating: m.vote_average ? Math.round(m.vote_average * 10) : null,
                 cover: TMDB_IMG(m.poster_path),
-                genres: [],
-                keywords: [term]
+                genres: ((m.genre_ids ?? []) as number[]).map(id => genreNames.get(id)).filter((n): n is string => !!n),
+                keywords: []
               });
               pulled++;
             }

@@ -117,4 +117,13 @@ describe('notifications api (table + notification_seen)', () => {
       [42]
     );
   });
+
+  it('coalesces concurrent fetchFeed(true) calls into one query round', async () => {
+    const [a, b, c] = await Promise.all([fetchFeed(true), fetchFeed(true), fetchFeed(true)]);
+    expect(notifRows).toHaveBeenCalledTimes(1);
+    expect(b).toBe(a);
+    expect(c).toBe(a);
+    await fetchFeed(true);
+    expect(notifRows).toHaveBeenCalledTimes(2);
+  });
 });

@@ -80,6 +80,15 @@ export async function changePassword(current: string, next: string) {
 }
 
 export async function deleteAccount(me: string, username: string, pw: string) {
+  // check both confirmations before the avatar files go, since that step cannot be undone
+  await checkPassword(pw);
+  const { data: prof, error: profErr } = await supabase
+    .from('profiles')
+    .select('username')
+    .eq('id', me)
+    .single<{ username: string }>();
+  if (profErr) throw profErr;
+  if (prof.username !== username.trim().toLowerCase()) throw new Error('That username doesn’t match.');
   // the avatar files are not rows: the database cannot reach them, so they go first
   const { data: files } = await supabase.storage.from('avatars').list(me);
   if (files?.length) await supabase.storage.from('avatars').remove(files.map(f => `${me}/${f.name}`));

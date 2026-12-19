@@ -70,7 +70,7 @@ export async function fetchFeed(force = false): Promise<Feed> {
   if (!me) return { me: '', notes: [], prefs: ALL_ON };
   if (!force && kept?.who === me && Date.now() - kept.at < FRESH_MS) return kept.value;
   // every dock badge asks at once; share one round of five queries between them
-  if (!force && feedInFlight?.who === me) return feedInFlight.feed;
+  if (feedInFlight?.who === me) return feedInFlight.feed;
   const feed = askFeed(me);
   feedInFlight = { who: me, feed };
   try {
