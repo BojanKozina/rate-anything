@@ -1,4 +1,6 @@
 import { useBadge } from '@/features/notifications/api';
+import { MainTopNav, useDiscoverNewCount } from '@/components/MainTopNav';
+import type { TopNavTab } from '@/components/MainTopNav';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { supabase } from '@/lib/supabaseClient';
@@ -58,6 +60,7 @@ export default function HomePage() {
   const [items, setItems] = useState<LibraryItem[]>(cachedLibrary());
   const [loadError, setLoadError] = useState('');
   const [narrow, setNarrow] = useState(() => window.innerWidth < 1500);
+  const unseenDiscover = useDiscoverNewCount(uid, items.length, false);
 
   const session = useRef('');
 
@@ -248,6 +251,7 @@ export default function HomePage() {
             {i === 0 ? (
               <HomeContent
                 live={i === page && phase === 'idle'}
+                onDiscover={() => navigate('/discover')}
                 username={username}
                 userId={uid}
                 items={items}
@@ -271,6 +275,19 @@ export default function HomePage() {
           </div>
         ))}
       </div>
+
+      {/* Top center page tabs (Home · Games · Movies · Books · Discover) */}
+      {revealed && !loading && !editing && (
+        <div className="pointer-events-none absolute inset-x-0 top-3.5 z-30 flex justify-center">
+          <div className="pointer-events-auto">
+            <MainTopNav
+              active={(['home', 'games', 'movies', 'books'] as const)[page] as TopNavTab}
+              unseenDiscover={unseenDiscover}
+              onSelectHomeTab={next => goTo(next, next > page ? 1 : -1)}
+            />
+          </div>
+        </div>
+      )}
 
       {/* Paging away mid-rearrange would strand the edit; the dock goes with them. */}
       {!editing && arrow(-1)}
@@ -312,10 +329,11 @@ type HomeProps = {
   editing: boolean;
   onEditing: (editing: boolean) => void;
   onAdd: (preset?: MediaType | null) => void;
+  onDiscover: () => void;
 };
 
 function HomeContent({
-  live, username, userId, items, ready, loadError, editing, onEditing, onAdd
+  live, username, userId, items, ready, loadError, editing, onEditing, onAdd, onDiscover
 }: HomeProps & { live: boolean }) {
   // a warm start already holds the shelves; a cold one must not flash the welcome
   const known = ready || items.length > 0;
@@ -371,7 +389,7 @@ function HomeContent({
           )}
 
           {/* Discover leads the page now, above the widgets. */}
-          {!editing && known && (unlocked ? <DiscoverRow /> : <DiscoverLocked count={items.length} />)}
+          {!editing && known && (unlocked ? <DiscoverRow onOpen={onDiscover} /> : <DiscoverLocked count={items.length} />)}
 
           {/* Nothing on any shelf yet: ten empty widgets would be a dead end, so the
               three add tiles stay until there is something to count. */}
@@ -393,21 +411,25 @@ function HomeContent({
   );
 }
 
-function DiscoverRow() {
+function DiscoverRow({ onOpen }: { onOpen: () => void }) {
   return (
-    <div
-      className="flex items-center justify-between gap-8 rounded-panel border border-white/12 bg-panel px-8 py-5 text-left"
+    <button
+      type="button"
+      onClick={onOpen}
+      className="group flex w-full cursor-pointer items-center justify-between gap-8 rounded-panel border border-white/12 bg-panel px-8 py-5 text-left transition-colors hover:border-coral/70"
     >
       <span className="min-w-0">
-        <span className="block text-title font-extrabold">Discover</span>
+        <span className="block text-title font-extrabold text-white transition-colors group-hover:text-coral">
+          Discover
+        </span>
         <span className="mt-1 block max-w-150 text-body leading-relaxed text-white/78">
           Suggestions grown from what you’ve rated. Follow the threads to your next game, film or book.
         </span>
       </span>
-      {/* Not a button: there is no Discover screen behind it yet, and a white pill
-          that does nothing when pressed reads as broken. */}
-      <span className="shrink-0 text-meta font-semibold text-white/65">Coming soon</span>
-    </div>
+      <span className="shrink-0 rounded-control bg-coral px-4 py-2 text-meta font-bold text-ink-inverse transition-colors group-hover:bg-coral-hover">
+        Explore
+      </span>
+    </button>
   );
 }
 

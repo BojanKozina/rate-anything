@@ -58,9 +58,57 @@ vi.mock('./data', () => ({
   // the three that ask the server about other people: empty unless a test says so
   fetchHotTakes: vi.fn(async () => []),
   fetchPicks: vi.fn(async () => []),
+  hydratePicksCovers: vi.fn(async () => ({})),
   fetchTwins: vi.fn(async () => []),
   fetchSkipped: vi.fn(async () => new Set<number>()),
-  skipRating: vi.fn(async () => {})
+  skipRating: vi.fn(async () => {}),
+  bingoKey: (userId: string, month: string) => `bingo:${userId}:${month}`,
+  fetchBingoCard: vi.fn(async () => null),
+  saveBingoCard: vi.fn(async (_userId: string, _month: string, themes: string[]) => themes),
+  fetchCanonicalThemes: vi.fn(async () => [
+    'Action & Adventure', 'Stealth', 'Drama', 'Science Fiction',
+    'Mystery', 'Fantasy', 'Comedy', 'Horror',
+    'Thriller', 'Romance', 'Historical', 'Crime & Heist',
+    'Survival', 'Dystopian', 'Dark Fantasy', 'Revenge'
+  ]),
+  fetchBingoPick: vi.fn(async () => ({
+    mediaId: 901,
+    title: 'Thief II: The Metal Age',
+    type: 'game' as const,
+    cover: null,
+    year: '2000',
+    rating: 89
+  }))
+}));
+
+vi.mock('@/features/discover/api', () => ({
+  fetchTasteTvPool: vi.fn(async () => ({
+    seed: {
+      id: 1,
+      title: 'Dishonored',
+      kind: 'game',
+      year: '2012',
+      cover: null,
+      dims: [
+        { id: 1, name: 'Stealth', start: 95 },
+        { id: 2, name: 'Action & Adventure', start: 90 },
+        { id: 3, name: 'Steampunk', start: 85 },
+        { id: 4, name: 'Drama', start: 40 }
+      ]
+    },
+    candidates: [
+      {
+        id: 77,
+        title: 'Thief II: The Metal Age',
+        kind: 'game',
+        year: '2000',
+        cover: null,
+        rating: 89,
+        baseScore: 0.91,
+        vec: [0.95, 0.9, 0.85, 0.4]
+      }
+    ]
+  }))
 }));
 
 // api.ts boots a Supabase client at import time, which needs a browser it does not
@@ -74,6 +122,7 @@ vi.mock('@/features/library/api', () => ({
   libraryOwner: () => 'me',
   // what the shelf holds right now: the backlog buttons ask it before writing
   cachedLibrary: vi.fn(() => []),
+  onLibraryChange: vi.fn(() => () => {}),
   removeFromLibrary: vi.fn(async () => {}),
   setShelfState: vi.fn(async () => {})
 }));
@@ -1182,6 +1231,22 @@ describe('press and hold to edit', () => {
     const tile = await holdTile(onEditing);
     await act(async () => {
       tile.dispatchEvent(new window.WheelEvent('wheel', { bubbles: true, deltaY: 120 }));
+    });
+    await outlast();
+    expect(onEditing).not.toHaveBeenCalled();
+  });
+
+  it('does not open edit mode when holding on Portable TV dials or bottom bar', async () => {
+    const onEditing = vi.fn();
+    await only('tvport', 4, 2);
+    await mount(grid({ onEditing, items: [shelf({ mediaId: 1, title: 'Dishonored', status: 'finished', rating: 5 })] }));
+    await act(async () => {});
+    const dial = host.querySelector('[data-tile="tvport"] [role="slider"]')!;
+    expect(dial).toBeTruthy();
+    await act(async () => {
+      dial.dispatchEvent(
+        new window.MouseEvent('pointerdown', { bubbles: true, clientX: 200, clientY: 200, button: 0 })
+      );
     });
     await outlast();
     expect(onEditing).not.toHaveBeenCalled();
@@ -2481,6 +2546,46 @@ describe('the four newest widgets', () => {
     expect(text('because')).toContain('Rate something ★5');
   });
 
+  it('Because renders featured + grid at height 3 and shows a skeleton while switching seeds', async () => {
+    const { fetchPicks } = await import('./data');
+    vi.mocked(fetchPicks).mockResolvedValue([
+      { ...pick(), mediaId: 11, title: 'Outer Wilds', year: '2019', themes: ['Space', 'Mystery'] },
+      { ...pick(), mediaId: 12, title: 'Return of the Obra Dinn', match: 86 }
+    ] as never);
+
+    await only('because', 12, 3);
+    await mount(grid({
+      items: [
+        shelf({ mediaId: 3, title: 'Disco Elysium', rating: 5, ratedAt: '2026-11-02T12:00:00Z' }),
+        shelf({ mediaId: 4, title: 'Portal 2', rating: 5, ratedAt: '2026-10-01T12:00:00Z' })
+      ]
+    }));
+    expect(text('because')).toContain('Because you rated Disco Elysium ★5.');
+    expect(text('because')).toContain('Open');
+
+    let resolveNext!: (rows: unknown[]) => void;
+    vi.mocked(fetchPicks).mockReturnValueOnce(
+      new Promise(res => {
+        resolveNext = res;
+      }) as never
+    );
+    await click(btn('because', 'Another'));
+    expect(tile('because').querySelector('[role="status"][aria-label="Updating recommendations"]')).not.toBeNull();
+    await act(async () => resolveNext([pick()]));
+  });
+
+  it('Because renders compact strip cards at height 1', async () => {
+    const { fetchPicks } = await import('./data');
+    vi.mocked(fetchPicks).mockResolvedValue([pick()] as never);
+
+    await only('because', 10, 1);
+    await mount(grid({
+      items: [shelf({ mediaId: 3, title: 'Disco Elysium', rating: 5, ratedAt: '2026-11-02T12:00:00Z' })]
+    }));
+    expect(text('because')).toContain('Outer Wilds');
+    expect(btn('because', 'Backlog').getAttribute('aria-pressed')).toBe('false');
+  });
+
   // --------------------------------------------------------- taste twin
 
   it('Taste twin shows the match, the agreement and what they loved', async () => {
@@ -2663,5 +2768,57 @@ describe('the four newest widgets', () => {
     await only('qrate', 6, 2);
     await mount(grid({ items: [finished({ rating: 5 })] }));
     expect(text('qrate')).toContain('Nothing to rate');
+  });
+
+  it('Taste TV Portable renders an empty screen until rated, then shows top pick & dial readout', async () => {
+    await only('tvport', 4, 2);
+    await mount(grid({ items: [] }));
+    expect(text('tvport')).toContain('Rate something to tune in.');
+    expect(btn('tvport', 'Rate something')).toBeTruthy();
+
+    await mount(grid({ items: [finished({ mediaId: 1, title: 'Dishonored', rating: 5, favourited: true })] }));
+    await act(async () => {});
+    expect(text('tvport')).toContain('Thief II: The Metal Age');
+    expect(tile('tvport').querySelectorAll('[role="slider"]')).toHaveLength(4);
+  });
+
+  it('Taste bingo builds a 4x4 card, fills current-month finished themes, and offers + Backlog picks', async () => {
+    const { fetchBingoCard } = await import('./data');
+    vi.mocked(fetchBingoCard).mockResolvedValueOnce([
+      'Stealth', 'Sci-fi', 'Drama', 'Fantasy',
+      'Mystery', 'Comedy', 'Horror', 'Thriller',
+      'Romance', 'Historical', 'Crime & Heist', 'Survival',
+      'Dystopian', 'Dark Fantasy', 'Revenge', 'Action & Adventure'
+    ] as never);
+
+    const now = new Date();
+    const y = now.getFullYear();
+    const m = String(now.getMonth() + 1).padStart(2, '0');
+    await only('bingo', 4, 2);
+    await mount(
+      grid({
+        items: [
+          finished({
+            mediaId: 1,
+            title: 'Dishonored',
+            rating: 5,
+            finishedAt: `${y}-${m}-05T12:00:00Z`
+          })
+        ]
+      })
+    );
+    await act(async () => {});
+
+    const cells = tile('bingo').querySelectorAll('[aria-label="Bingo card"] button');
+    expect(cells).toHaveLength(16);
+    expect(text('bingo')).toContain('Taste bingo');
+    expect(text('bingo')).toContain('2 of 16');
+
+    const emptyCell = [...cells].find(c => c.getAttribute('aria-label')?.includes(': empty')) as HTMLElement;
+    expect(emptyCell).toBeTruthy();
+    await click(emptyCell);
+    await act(async () => {});
+    expect(text('bingo')).toContain('Thief II: The Metal Age');
+    expect(btn('bingo', '+ Backlog')).toBeTruthy();
   });
 });

@@ -54,7 +54,9 @@ const BIN_OPEN = 84;
 /** Only the part of a widget the grid owns. Media filters are saved the same way but
  *  never move a tile, so they are compared separately. */
 const shape = (l: readonly Widget[]) =>
-  JSON.stringify(l.map(w => [w.kind, w.x, w.y, w.w, w.h, w.media, w.age ?? '']));
+  JSON.stringify(
+    l.map(w => [w.kind, w.x, w.y, w.w, w.h, w.media, w.age ?? '', w.seed ?? null, w.dials ?? null])
+  );
 
 /**
  * Where each underlay cell goes.
@@ -376,11 +378,12 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
 
   const ctx = useMemo(
     () => ({
+      userId,
       items: items as Logged[],
       themes, friends, friendsError, now,
       finish, setStatus, shelve, rate, skip
     }),
-    [items, themes, friends, friendsError, now, finish, setStatus, shelve, rate, skip]
+    [userId, items, themes, friends, friendsError, now, finish, setStatus, shelve, rate, skip]
   );
 
   // Read through a ref so these two can be the same functions for the life of the
@@ -402,6 +405,14 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
     (kind: Kind, age: Age) => {
       const l = asItStands.current;
       if (l) commit(l.map(w => (w.kind === kind ? { ...w, age } : w)));
+    },
+    [commit]
+  );
+
+  const setTvState = useCallback(
+    (kind: Kind, patch: { seed: number; dials: number[] }) => {
+      const l = asItStands.current;
+      if (l) commit(l.map(w => (w.kind === kind ? { ...w, seed: patch.seed, dials: patch.dials } : w)));
     },
     [commit]
   );
@@ -491,7 +502,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
   const startHold = (e: React.PointerEvent) => {
     if (editing || e.button !== 0) return;
     // A press on a control inside the tile is aimed at that control, not at the grid.
-    if ((e.target as HTMLElement).closest('button,a,input,[role="menu"]')) return;
+    if ((e.target as HTMLElement).closest('button,a,input,[role="button"],[role="slider"],[role="menu"],.no-drag')) return;
     const { clientX: x, clientY: y } = e;
     held.current = { timer: setTimeout(() => onEditing(true), HOLD_MS), x, y };
   };
@@ -804,11 +815,14 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
                     />
                   ) : (
                   <div
-                    className={`h-full w-full rounded-panel ${editing && !reduced ? 'ra-wiggle' : ''}`}
+                    className={`h-full w-full rounded-panel ${editing && !reduced && sizing?.kind !== w.kind ? 'ra-wiggle' : ''}`}
                     style={
                       editing
                         ? {
-                            outline: '2px dashed rgba(255,255,255,.16)',
+                            outline:
+                              sizing?.kind === w.kind
+                                ? '2px dashed rgba(255,113,113,.5)'
+                                : '2px dashed rgba(255,255,255,.16)',
                             outlineOffset: 3,
                             // a hash of the name, so no two tiles tick together
                             ['--wig-dur' as string]: `${520 + (hash(w.kind) % 160)}ms`,
@@ -825,10 +839,13 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
                         ctx={ctx}
                         media={w.media}
                         age={w.age ?? AGE_DEFAULT}
-                        w={w.w}
-                        h={w.h}
+                        w={sizing?.kind === w.kind ? sizing.w : w.w}
+                        h={sizing?.kind === w.kind ? sizing.h : w.h}
+                        seed={w.seed}
+                        dials={w.dials}
                         onMedia={setMedia}
                         onAge={setAge}
+                        onTvState={setTvState}
                       />
                     </div>
 
@@ -856,7 +873,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
                   </div>
                   )}
 
-                  {sizing?.kind === w.kind && (
+                  {sizing?.kind === w.kind ? (
                     <div
                       aria-hidden
                       className="pointer-events-none absolute -inset-1 flex items-end justify-end rounded-[18px] border-2 border-coral p-3"
@@ -865,7 +882,14 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
                         {sizing.w} × {sizing.h} · {sizeName(sizing.w, sizing.h)}
                       </span>
                     </div>
-                  )}
+                  ) : editing && LIM[w.kind][0] === LIM[w.kind][1] && LIM[w.kind][2] === LIM[w.kind][3] ? (
+                    <span
+                      aria-hidden
+                      className="pointer-events-none absolute right-2.5 bottom-2.5 z-10 flex h-6 items-center whitespace-nowrap rounded-control border border-white/14 bg-panel/90 px-2 text-micro font-bold text-ink-muted"
+                    >
+                      {w.w} × {w.h} · {sizeName(w.w, w.h)} · fixed
+                    </span>
+                  ) : null}
                 </div>
               ))}
             </GridLayout>

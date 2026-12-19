@@ -29,8 +29,11 @@ export const Body = memo(function Body({
   age,
   w,
   h,
+  seed,
+  dials,
   onMedia,
-  onAge
+  onAge,
+  onTvState
 }: {
   kind: Kind;
   ctx: React.ComponentProps<typeof WidgetBody>['ctx'];
@@ -38,8 +41,11 @@ export const Body = memo(function Body({
   age: Age;
   w: number;
   h: number;
+  seed?: number;
+  dials?: number[];
   onMedia: (kind: Kind, media: Media) => void;
   onAge: (kind: Kind, age: Age) => void;
+  onTvState?: (kind: Kind, patch: { seed: number; dials: number[] }) => void;
 }) {
   return (
     <Tile>
@@ -53,6 +59,9 @@ export const Body = memo(function Body({
         onAge={a => onAge(kind, a)}
         w={w}
         h={h}
+        savedSeed={seed}
+        savedDials={dials}
+        onTvState={onTvState ? p => onTvState(kind, p) : undefined}
       />
       </WidgetBoundary>
     </Tile>

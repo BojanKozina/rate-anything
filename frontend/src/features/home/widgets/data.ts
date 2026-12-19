@@ -41,6 +41,7 @@ export const takesKey = (media: string) => `takes:${media}`;
 export const twinsKey = (media: string) => `twins:${media}`;
 export const picksKey = (seedId: number, media: string) => `picks:${seedId}:${media}`;
 export const skippedKey = (userId: string) => `skipped:${userId}`;
+export const bingoKey = (userId: string, month: string) => `bingo:${userId}:${month}`;
 
 export const cachedLayout = (userId: string) => remembered<Widget[]>(layoutKey(userId));
 export const cachedFriends = (userId: string) => remembered<FriendEvent[]>(friendsKey(userId));
@@ -340,6 +341,8 @@ export type Pick = {
   /** 0-100. Scaled against the best match in the same answer, not an absolute score. */
   match: number;
   reason: string;
+  year?: string;
+  themes?: string[];
 };
 
 export async function fetchPicks(seedId: number, media: string): Promise<Pick[]> {
@@ -347,17 +350,78 @@ export async function fetchPicks(seedId: number, media: string): Promise<Pick[]>
   if (held) return held;
   const { data, error } = await supabase.rpc('recommendations_for', {
     seed_id: seedId,
-    media
+    media,
+    want: 12
   });
   if (error) throw error;
-  return remember(picksKey(seedId, media), (data ?? []).map((r: Record<string, unknown>) => ({
+
+  const base: Pick[] = (data ?? []).map((r: Record<string, unknown>) => ({
     mediaId: Number(r.media_id),
     title: String(r.title),
     type: r.kind as Logged['type'],
     cover: (r.cover as string) ?? null,
     match: Number(r.match ?? 0),
     reason: String(r.reason ?? '')
-  })));
+  }));
+
+  if (!base.length) return remember(picksKey(seedId, media), base);
+
+  // Best-effort enrichment for Height 3 featured year & theme chips without altering RPC schema.
+  const ids = base.map(p => p.mediaId);
+  const [metaRes, themeRes] = await Promise.all([
+    supabase.from('media').select('id, release_date').in('id', ids),
+    supabase
+      .from('media_themes')
+      .select('media_id, accuracy, themes(name)')
+      .in('media_id', ids)
+      .gte('accuracy', 0.4)
+      .order('accuracy', { ascending: false })
+  ]);
+
+  const yearMap = new Map<number, string>();
+  for (const row of metaRes.data ?? []) {
+    const raw = (row as { id: number; release_date?: string | null }).release_date;
+    const yr = raw ? String(raw).slice(0, 4) : '';
+    if (/^\d{4}$/.test(yr)) yearMap.set(Number((row as { id: number }).id), yr);
+  }
+
+  const themeMap = new Map<number, string[]>();
+  for (const row of themeRes.data ?? []) {
+    const typed = row as { media_id: number; themes?: { name?: string | null } | null };
+    const name = typed.themes?.name?.trim();
+    if (!name) continue;
+    const list = themeMap.get(typed.media_id) ?? [];
+    if (list.length < 3 && !list.includes(name)) {
+      list.push(name);
+      themeMap.set(typed.media_id, list);
+    }
+  }
+
+  return remember(
+    picksKey(seedId, media),
+    base.map(p => ({
+      ...p,
+      year: yearMap.get(p.mediaId),
+      themes: themeMap.get(p.mediaId)
+    }))
+  );
+}
+
+/** Best-effort lazy cover upgrade via discover-pull (e.g. starter MovieLens & Book Genome titles). */
+export async function hydratePicksCovers(
+  mediaIds: number[]
+): Promise<Record<number, { cover: string | null }>> {
+  const unique = [...new Set(mediaIds)].slice(0, 12);
+  if (!unique.length) return {};
+  try {
+    const { data, error } = await supabase.functions.invoke('discover-pull', {
+      body: { action: 'hydrate', mediaIds: unique }
+    });
+    if (error || !data?.hydrated) return {};
+    return data.hydrated as Record<number, { cover: string | null }>;
+  } catch {
+    return {};
+  }
 }
 
 export type Twin = {
@@ -438,4 +502,113 @@ export async function fetchSkipped(userId: string): Promise<ReadonlySet<number>>
     .not('rating_skipped_at', 'is', null);
   if (error) throw error;
   return remember<ReadonlySet<number>>(skippedKey(userId), new Set((data ?? []).map(r => Number(r.media_id))));
+}
+
+// --------------------------------------------------------------- taste bingo
+
+export type BingoPick = {
+  mediaId: number;
+  title: string;
+  type: Logged['type'];
+};
+
+export async function fetchBingoCard(userId: string, month: string): Promise<string[] | null> {
+  const key = bingoKey(userId, month);
+  const held = fresh<string[]>(key);
+  if (held) return held;
+  const localKey = `ra:bingo:${userId}:${month}`;
+  try {
+    const { data, error } = await supabase
+      .from('bingo_cards')
+      .select('themes')
+      .eq('user_id', userId)
+      .eq('month', month)
+      .maybeSingle<{ themes: string[] }>();
+    if (!error && Array.isArray(data?.themes) && data.themes.length === 16) {
+      return remember(key, data.themes.map(String));
+    }
+  } catch {
+    // Fall back to local persistence if migration has not run yet.
+  }
+  try {
+    const raw = localStorage.getItem(localKey);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length === 16) return remember(key, parsed.map(String));
+    }
+  } catch {
+    // Ignore localStorage failures.
+  }
+  return null;
+}
+
+export async function saveBingoCard(userId: string, month: string, themes: string[]): Promise<string[]> {
+  const key = bingoKey(userId, month);
+  const localKey = `ra:bingo:${userId}:${month}`;
+  try {
+    localStorage.setItem(localKey, JSON.stringify(themes));
+  } catch {
+    // Ignore localStorage failures.
+  }
+  try {
+    await supabase
+      .from('bingo_cards')
+      .insert({ user_id: userId, month, themes })
+      .select('themes')
+      .maybeSingle();
+  } catch {
+    // Local fallback already stored.
+  }
+  return remember(key, themes);
+}
+
+export async function fetchCanonicalThemes(): Promise<string[]> {
+  const held = fresh<string[]>('bingo:canonical-themes');
+  if (held) return held;
+  const { data, error } = await supabase
+    .from('themes')
+    .select('name')
+    .eq('canonical', true)
+    .order('name');
+  if (error) throw error;
+  return remember('bingo:canonical-themes', (data ?? []).map(r => String(r.name)));
+}
+
+export async function fetchBingoPick(
+  themeName: string,
+  excludeIds: ReadonlySet<number>
+): Promise<BingoPick | null> {
+  const { data: tRow, error: tErr } = await supabase
+    .from('themes')
+    .select('id')
+    .eq('name', themeName)
+    .maybeSingle<{ id: number }>();
+  if (tErr || !tRow?.id) return null;
+
+  const { data, error } = await supabase
+    .from('media_themes')
+    .select('media_id, accuracy, media!inner(id, title, media_type, external_rating)')
+    .eq('theme_id', tRow.id)
+    .gte('accuracy', 0.45)
+    .order('accuracy', { ascending: false })
+    .limit(40);
+  if (error) throw error;
+
+  type Row = {
+    media_id: number;
+    accuracy: number;
+    media:
+      | { id: number; title: string; media_type: Logged['type']; external_rating: number | null }
+      | { id: number; title: string; media_type: Logged['type']; external_rating: number | null }[];
+  };
+  let best: { score: number; pick: BingoPick } | null = null;
+  for (const r of (data ?? []) as Row[]) {
+    const m = Array.isArray(r.media) ? r.media[0] : r.media;
+    if (!m || excludeIds.has(m.id)) continue;
+    const score = (Number(r.accuracy) || 0) * 100 + (m.external_rating ?? 60) * 0.45;
+    if (!best || score > best.score) {
+      best = { score, pick: { mediaId: m.id, title: m.title, type: m.media_type } };
+    }
+  }
+  return best?.pick ?? null;
 }

@@ -479,7 +479,7 @@ export default function CategoryPage({ category, live, items, ready = true, load
       />
 
       <div ref={scroller} className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin">
-        <div className="mx-auto flex max-w-[1480px] flex-col gap-14 px-30 pb-40 pt-10">
+        <div className="mx-auto flex max-w-[1480px] flex-col gap-14 px-30 pb-40 pt-16">
 
           <h1 className="text-display font-bold">{cat.name}</h1>
 

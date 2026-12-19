@@ -161,6 +161,27 @@ const SKETCH: Record<Kind, () => React.ReactNode> = {
       <Cover i={2} className="h-full w-20" />
       <div className="flex flex-1 flex-col gap-3"><Line w="70%" strong /><Stars n={0} size={20} /><Line w="35%" /></div>
     </div>
+  ),
+  tvport: () => (
+    <div className="flex h-full flex-col justify-between rounded-[14px] bg-[#D9D2C3] p-3">
+      <div className="flex items-center gap-3 rounded-[10px] bg-[#2B2826] p-2.5">
+        <Cover i={0} className="h-14 w-10" />
+        <div className="flex flex-1 flex-col gap-1.5"><Line w="65%" strong /><Line w="40%" /></div>
+      </div>
+      <div className="flex justify-between px-2">
+        {[0, 1, 2, 3].map(i => <span key={i} className="size-7 rounded-full bg-[#3A3632]" />)}
+      </div>
+    </div>
+  ),
+  bingo: () => (
+    <div className="grid h-full grid-cols-4 grid-rows-4 gap-1.5">
+      {Array.from({ length: 16 }, (_, i) => (
+        <span
+          key={i}
+          className={`rounded-[5px] ${i % 5 === 0 ? 'border border-coral bg-coral/20' : i % 3 === 1 ? 'bg-white/15' : 'border border-dashed border-white/15'}`}
+        />
+      ))}
+    </div>
   )
 };
 

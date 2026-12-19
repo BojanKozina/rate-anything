@@ -9,7 +9,7 @@
 
 export const KINDS = [
   'continue', 'year', 'friends', 'taste', 'ratings', 'streak', 'favs', 'otd', 'nudge', 'spin',
-  'hot', 'because', 'twin', 'qrate'
+  'hot', 'because', 'twin', 'qrate', 'tvport', 'bingo'
 ] as const;
 export type Kind = (typeof KINDS)[number];
 
@@ -35,6 +35,8 @@ export const AGE_DEFAULT: Age = 'half';
  */
 export type Widget = {
   kind: Kind; x: number; y: number; w: number; h: number; media: Media; age?: Age;
+  /** Optional saved Taste TV — Portable seed id and 4 dial positions (0–100). */
+  seed?: number; dials?: number[];
 };
 
 export const COLS = 12;
@@ -55,7 +57,9 @@ export const NAMES: Record<Kind, string> = {
   hot: 'Hot takes',
   because: 'Because you liked…',
   twin: 'Taste twin',
-  qrate: 'Quick rate'
+  qrate: 'Quick rate',
+  tvport: 'Taste TV — Portable',
+  bingo: 'Taste bingo'
 };
 
 export const DESC: Record<Kind, string> = {
@@ -72,7 +76,9 @@ export const DESC: Record<Kind, string> = {
   hot: 'Where your rating differs most from everyone else’s.',
   because: 'Games, movies and books picked from what you rated highest.',
   twin: 'The friend whose ratings match yours best, and one thing they loved.',
-  qrate: 'Things you finished but never rated. Tap the stars.'
+  qrate: 'Things you finished but never rated. Tap the stars.',
+  tvport: 'A tiny Taste TV for Home: four dials, one pick.',
+  bingo: 'A new card of themes every month. Finish things to fill it.'
 };
 
 /** [minW, maxW, minH, maxH] in grid cells. */
@@ -90,14 +96,16 @@ export const LIM: Record<Kind, [number, number, number, number]> = {
   hot: [4, 8, 1, 2],
   because: [8, 12, 1, 3],
   twin: [4, 8, 1, 2],
-  qrate: [3, 6, 1, 2]
+  qrate: [3, 6, 1, 2],
+  tvport: [4, 4, 2, 2],
+  bingo: [4, 6, 2, 3]
 };
 
 /** The size a widget arrives at from the add sheet. */
 export const DEF_SIZE: Record<Kind, [number, number]> = {
   continue: [8, 2], year: [4, 2], friends: [4, 2], taste: [8, 1], ratings: [4, 1],
   streak: [8, 1], favs: [8, 1], otd: [4, 1], nudge: [4, 1], spin: [4, 1],
-  hot: [4, 1], because: [8, 1], twin: [4, 1], qrate: [4, 1]
+  hot: [4, 1], because: [8, 1], twin: [4, 1], qrate: [4, 1], tvport: [4, 2], bingo: [4, 2]
 };
 
 /** Named sizes, shown on the resize label and the add sheet's size buttons. */
@@ -157,8 +165,10 @@ export const LAYOUTS: [string, string, Rows][] = [
     ['spin', 4, 2, 4, 1],
     ['otd', 8, 2, 4, 1],
     // finished but unrated is the other thing waiting on you, and what to start next
-    ['qrate', 0, 3, 4, 1],
-    ['because', 4, 3, 8, 1]
+    ['qrate', 0, 3, 4, 2],
+    ['tvport', 4, 3, 4, 2],
+    ['bingo', 8, 3, 4, 2],
+    ['because', 0, 5, 12, 1]
   ]],
   ['Stats', 'Your year in numbers: the activity grid, totals and how you rate.', [
     ['streak', 0, 0, 12, 2],
@@ -340,7 +350,7 @@ export function validate(raw: unknown): Widget[] {
 
   for (const row of raw) {
     if (!row || typeof row !== 'object') return defaultLayout();
-    const { kind, x, y, w, h, media, age } = row as Record<string, unknown>;
+    const { kind, x, y, w, h, media, age, seed, dials } = row as Record<string, unknown>;
 
     if (!KINDS.includes(kind as Kind) || seen.has(kind as string)) return defaultLayout();
     if (![x, y, w, h].every(n => Number.isInteger(n))) return defaultLayout();
@@ -350,6 +360,13 @@ export function validate(raw: unknown): Widget[] {
     if (!fits(kind as Kind, box.w, box.h)) return defaultLayout();
 
     seen.add(kind as string);
+    const validSeed = typeof seed === 'number' && Number.isInteger(seed) && seed > 0 ? seed : undefined;
+    const validDials =
+      Array.isArray(dials) &&
+      dials.length === 4 &&
+      dials.every(n => typeof n === 'number' && Number.isFinite(n))
+        ? dials.map(n => Math.max(0, Math.min(100, Math.round(n))))
+        : undefined;
     // An unreadable filter is not worth discarding a whole layout over: it only decides
     // what one tile counts, and "All media" is what a tile shows before anyone picks.
     out.push({
@@ -357,7 +374,9 @@ export function validate(raw: unknown): Widget[] {
       ...box,
       media: isMedia(media) ? media : 'all',
       // same reasoning as media: a filter nobody can read is not worth a reset
-      ...(isAge(age) ? { age } : {})
+      ...(isAge(age) ? { age } : {}),
+      ...(validSeed !== undefined ? { seed: validSeed } : {}),
+      ...(validDials !== undefined ? { dials: validDials } : {})
     });
   }
 

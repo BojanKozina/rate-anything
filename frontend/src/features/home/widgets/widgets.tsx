@@ -24,6 +24,9 @@ import { DayBloom } from './bloom';
 import type { Origin } from './bloom';
 import type { DayEvent } from './stats';
 import { Because, HotTakes, SINGULAR, TasteTwin } from './community';
+import { TasteTvPortable } from './tvport';
+import type { TvPortProps } from './tvport';
+import { TasteBingo } from './bingo';
 import { cachedRemote, fetchSkipped, skippedKey } from './data';
 import type { FriendEvent } from './data';
 import { Toast } from '@/features/notifications/parts';
@@ -68,6 +71,7 @@ import {
 import type { Day, Logged } from './stats';
 
 export type WidgetCtx = {
+  userId: string;
   items: Logged[];
   themes: ReadonlyMap<number, readonly string[]>;
   friends: FriendEvent[];
@@ -1587,7 +1591,7 @@ function QuickRate({ ctx, media, onMedia, h }: WidgetProps) {
   );
 }
 
-const BODIES: Record<Kind, (p: WidgetProps) => React.ReactElement> = {
+const BODIES: Record<Kind, (p: TvPortProps) => React.ReactElement> = {
   continue: Continue,
   year: Year,
   friends: Friends,
@@ -1601,10 +1605,12 @@ const BODIES: Record<Kind, (p: WidgetProps) => React.ReactElement> = {
   hot: HotTakes,
   because: Because,
   twin: TasteTwin,
-  qrate: QuickRate
+  qrate: QuickRate,
+  tvport: TasteTvPortable,
+  bingo: TasteBingo
 };
 
-export function WidgetBody({ kind, ...props }: WidgetProps & { kind: Kind }) {
+export function WidgetBody({ kind, ...props }: TvPortProps & { kind: Kind }) {
   const Body = BODIES[kind];
   return <Body {...props} />;
 }

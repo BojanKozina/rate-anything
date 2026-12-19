@@ -11,7 +11,8 @@ import type { Kind, Rows, Widget } from './layout';
 const KCOLOR: Record<Kind, string> = {
   continue: '#FF7171', year: '#B57BFF', friends: '#8FD9B6', taste: '#D2AEFF', ratings: '#F5C451',
   streak: '#FF8A3D', favs: '#FF9AA2', otd: '#9CC3FF', nudge: '#E3C7A0', spin: '#5B9BFF',
-  hot: '#FF9A9A', because: '#BFF0D2', twin: '#A8E6FF', qrate: '#F5C451'
+  hot: '#FF9A9A', because: '#BFF0D2', twin: '#A8E6FF', qrate: '#F5C451',
+  tvport: '#D9D2C3', bingo: '#7BDCA0'
 };
 
 /** The layout at a glance: one coloured block per widget on a twelve-column grid. */
