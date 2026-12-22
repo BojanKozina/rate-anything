@@ -53,6 +53,7 @@ vi.mock('./data', () => ({
   forgetCommunity: () => {},
   loadLayout: vi.fn(async () => defaultLayout()),
   saveLayout: vi.fn(async (...args: unknown[]) => void saved(...args)),
+  fetchBlurbs: vi.fn(async () => ({})),
   fetchThemes: vi.fn(async () => new Map([[1, ['Stealth', 'Sci-fi']]])),
   fetchFriendFeed: vi.fn(async () => []),
   // the three that ask the server about other people: empty unless a test says so
@@ -234,7 +235,7 @@ describe('every widget body', () => {
     await mount(grid());
     expect(host.querySelectorAll('[data-tile]')).toHaveLength(KINDS.length);
     // and each one said something rather than rendering a blank box
-    expect(host.textContent).toContain('Pick up where you left off');
+    expect(host.textContent).toContain('On the go');
     expect(host.textContent).toContain('Your ratings');
   });
 
@@ -244,7 +245,7 @@ describe('every widget body', () => {
     vi.mocked(loadLayout).mockResolvedValueOnce(all);
 
     await mount(grid());
-    expect(host.textContent).toContain('You’re all caught up.');
+    expect(host.textContent).toContain('Nothing on the go');
     expect(host.textContent).toContain('No favourites yet');
     expect(host.textContent).toContain('Follow someone and what they log turns up here.');
     // each empty state hands over a next step rather than a dead end
@@ -416,22 +417,29 @@ describe('widgets against real data', () => {
     }));
     expect(host.textContent).toContain('Dishonored 2');
     expect(host.textContent).toContain('Playing'); // a game is played, not watched
-    // one dot per item, the first one current, so the title keeps its room
-    expect(host.querySelectorAll('[aria-label^="Show "]')).toHaveLength(2);
-    expect(host.querySelector('[aria-current="true"]')!.getAttribute('aria-label')).toBe('Show Dishonored 2');
-    expect(host.textContent).not.toContain('1 of 2');
-    expect(host.textContent).toContain('Pick up where you left off');
+    // one open, the other a spine beside it
+    expect(host.querySelector('[aria-label="Open Dishonored 2"]')).not.toBeNull();
+    expect(host.querySelectorAll('[aria-label^="Show "]')).toHaveLength(1);
   });
 
-  it('Continue wraps around with the arrows', async () => {
+  it('Continue opens the spine that is clicked', async () => {
     await only('continue');
     await mount(grid({
       items: [shelf({ mediaId: 1, title: 'First' }), shelf({ mediaId: 2, title: 'Second' })]
     }));
-    await click(host.querySelector('[aria-label="Previous"]'));
-    // back one from the first lands on the last, not out of bounds
-    expect(host.querySelector('[aria-current="true"]')!.getAttribute('aria-label')).toBe('Show Second');
-    expect(host.textContent).toContain('Second');
+    await click(host.querySelector('[aria-label="Show Second"]'));
+    expect(host.querySelector('[aria-label="Open Second"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Show First"]')).not.toBeNull();
+  });
+
+  it('Continue turns to the ones that did not fit, and back round', async () => {
+    await only('continue', 6, 1); // room for two
+    await mount(grid({ items: [1, 2, 3].map(n => shelf({ mediaId: n, title: `T${n}` })) }));
+    const more = () => click(host.querySelector('[aria-label$="more in progress"]'));
+    await more();
+    expect(host.querySelector('[aria-label="Open T3"]')).not.toBeNull();
+    await more();
+    expect(host.querySelector('[aria-label="Open T1"]')).not.toBeNull();
   });
 
   const markFinished = async (label = 'Mark finished') =>
@@ -592,7 +600,7 @@ describe('widgets against real data', () => {
     // what really follows: the shelf cache updates and the item leaves the carousel.
     // Same tree, new props, so the widget keeps the undo it is holding.
     await mount(grid({ items: [] }));
-    expect(host.textContent).toContain('You’re all caught up.');
+    expect(host.textContent).toContain('Nothing on the go');
     expect(host.textContent).toContain('Undo last');
   });
 
@@ -600,7 +608,7 @@ describe('widgets against real data', () => {
     await only('streak', 12, 2);
     await mount(grid({ items: [] }));
     expect(host.textContent).toContain('No streak yet');
-    expect(host.textContent).not.toContain('0-day streak');
+    expect(host.textContent).not.toContain('0 day streak');
   });
 
   it('Activity counts a run of days up to today', async () => {
@@ -614,7 +622,7 @@ describe('widgets against real data', () => {
     await mount(grid({
       items: [shelf({ mediaId: 1, addedAt: d(0) }), shelf({ mediaId: 2, addedAt: d(1) })]
     }));
-    expect(host.textContent).toContain('2-day streak');
+    expect(host.textContent).toContain('2 day streak');
   });
 
   it('Year counts what was finished this year, by type', async () => {
@@ -629,9 +637,9 @@ describe('widgets against real data', () => {
     }));
     const text = host.textContent!;
     expect(text).toContain('2finished');     // the big number, not three
-    expect(text).toContain('Games1');
-    expect(text).toContain('Books1');
-    expect(text).toContain('Movies0');
+    expect(text).toContain('1 game');
+    expect(text).toContain('1 book');
+    expect(text).toContain('0 movies');
   });
 
   it('Ratings averages the rated and ignores the rest', async () => {
@@ -691,6 +699,49 @@ describe('widgets against real data', () => {
     expect(setShelfState).toHaveBeenCalledWith('me', 9, { status: 'in_progress' });
     expect(host.textContent).toContain('Playing now. Good pick.');
   });
+
+  it('Can’t pick spins, and lands on something else from the backlog', async () => {
+    await only('spin', 6, 1);
+    await mount(grid({ items: [
+      shelf({ mediaId: 9, title: 'MGSV', status: 'not_started' }),
+      shelf({ mediaId: 10, title: 'Tunic', status: 'not_started' })
+    ] }));
+    const button = (t: string) => [...host.querySelectorAll('button')].find(b => b.textContent === t) as HTMLButtonElement;
+    vi.useFakeTimers();
+    try {
+      await click(button('Spin'));
+      expect(host.textContent).toContain('Spinning…');
+      expect(host.querySelector('.reel')!.children).toHaveLength(13);
+      // nothing to start while it is still going round
+      expect(button('Start it').disabled).toBe(true);
+      await act(async () => void vi.advanceTimersByTime(1700));
+    } finally {
+      vi.useRealTimers();
+    }
+    expect(host.querySelector('.reel')).toBeNull();
+    expect(host.textContent).toContain('Tunic');
+  });
+
+  it('Year opens a month, and hands the keyboard back to its column', async () => {
+    await only('year', 4, 2);
+    const y = new Date().getFullYear();
+    await mount(grid({ items: [shelf({ mediaId: 1, title: 'Tunic', status: 'finished', finishedAt: `${y}-01-05T12:00:00Z` })] }));
+    const col = host.querySelector('[data-tile="year"] [role="button"]') as HTMLElement;
+    await click(col);
+    const panel = host.querySelector('[role="dialog"]')!;
+    expect(panel.textContent).toContain('Tunic');
+    await press(panel, 'Escape');
+    expect(host.querySelector('[role="dialog"]')).toBeNull();
+    expect(document.activeElement).toBe(col);
+  });
+
+  it('Favourites drops a title when its heart is pressed', async () => {
+    const { setShelfState } = await import('@/features/library/api');
+    await only('favs', 8, 1);
+    await mount(grid({ items: [shelf({ mediaId: 9, title: 'MGSV', favourited: true })] }));
+    await click(host.querySelector('[aria-label="Remove MGSV from favourites"]'));
+    expect(setShelfState).toHaveBeenCalledWith('me', 9, { favourited: false });
+  });
 });
 
 describe('the media filter', () => {
@@ -711,11 +762,11 @@ describe('the media filter', () => {
   it('narrows the widget to one medium', async () => {
     await only('continue');
     await mount(grid({ items: twoKinds }));
-    expect(host.querySelectorAll('[aria-label^="Show "]')).toHaveLength(2);
+    expect(host.querySelectorAll('[aria-label^="Show "]')).toHaveLength(1);
 
     await openFilter();
     await click([...host.querySelectorAll('[role="menuitemradio"]')].find(b => b.textContent?.includes('Books'))!);
-    // one left, so the dots go away entirely
+    // one left, so no spine stands beside it
     expect(host.querySelectorAll('[aria-label^="Show "]')).toHaveLength(0);
     expect(host.textContent).toContain('A Book');
   });
@@ -725,7 +776,7 @@ describe('the media filter', () => {
     await mount(grid({ items: [shelf({ mediaId: 1, type: 'game' })] }));
     await openFilter();
     await click([...host.querySelectorAll('[role="menuitemradio"]')].find(b => b.textContent?.includes('Movies'))!);
-    expect(host.textContent).toContain('No movies in progress.');
+    expect(host.textContent).toContain('No movies in progress');
   });
 
   it('is saved, so it is still there next visit', async () => {
@@ -795,7 +846,7 @@ describe('rearranging', () => {
 
     await press(tile, 'ArrowRight');
     expect(host.querySelector('p.sr-only[aria-live="polite"]')!.textContent)
-      .toBe('Continue moved to column 2, row 1');
+      .toBe('On the go moved to column 2, row 1');
   });
 
   it('resizes with shift and the arrows, stopping at the widget’s limit', async () => {
@@ -924,8 +975,8 @@ describe('the dashed underlay', () => {
     await mount(grid({ editing: true }));
     const a = cellAt(0, 0);
     const b = cellAt(1, 0);
-    expect(b.left - (a.left + a.width)).toBe(18);
-    expect(cellAt(0, 1).top - (a.top + a.height)).toBe(18);
+    expect(b.left - (a.left + a.width)).toBe(GAP);
+    expect(cellAt(0, 1).top - (a.top + a.height)).toBe(GAP);
   });
 });
 
@@ -960,7 +1011,7 @@ describe('the backlog window', () => {
 
     await pick('A month');
     expect(host.textContent).toContain('Recent');
-    expect(host.textContent).toContain('Shelved over a month ago');
+    expect(host.textContent).toMatch(/Since \w+ \d{4}/);
   });
 
   it('is saved like the media filter', async () => {
@@ -984,7 +1035,7 @@ describe('the backlog window', () => {
 
     // widening brings back things already judged, so the counter has to reset
     await pick('A month');
-    expect(host.textContent).toContain('1 of 2');
+    expect(host.textContent).toContain('Old');
     expect(host.textContent).not.toContain('Backlog sorted.');
   });
 });
@@ -1023,13 +1074,13 @@ describe('the year picker', () => {
         shelf({ mediaId: 3, status: 'finished', finishedAt: finished(new Date().getFullYear()) })
       ]
     }));
-    expect(host.textContent).toContain('1finished so far');
+    expect(host.textContent).toContain('1finished');
 
     await click(host.querySelector('[aria-label^="Year: "]'));
     await click([...host.querySelectorAll('[role="menuitemradio"]')].find(b => b.textContent === '2024')!);
     expect(host.textContent).toContain('2finished');
-    expect(host.textContent).not.toContain('finished so far'); // 2024 is over
-    expect(host.textContent).toContain('Books1');
+    expect(host.textContent).not.toContain('so far'); // 2024 is over
+    expect(host.textContent).toContain('1 book');
   });
 
   it('is not saved, because a stored year goes stale the moment the next one starts', async () => {
@@ -1132,32 +1183,6 @@ describe('Continue\u2019s layout', () => {
     shelf({ mediaId: 1, title: 'Metal Gear Solid V' }),
     shelf({ mediaId: 2, title: 'Iron Gold', type: 'book' })
   ];
-
-  it('puts the header across the tile, above the cover, not beside it', async () => {
-    await only('continue');
-    await mount(grid({ items: two }));
-    const cover = host.querySelector('[aria-label="Open Metal Gear Solid V"]')!;
-    const title = [...host.querySelectorAll('span')].find(n => n.textContent === 'Pick up where you left off')!;
-
-    // the header spans the tile, not just the text column beside the cover
-    expect(cover.parentElement!.contains(title)).toBe(false);
-    expect(title.compareDocumentPosition(cover) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-  });
-
-  it('centres the dots under the whole tile, not under the text', async () => {
-    await only('continue');
-    await mount(grid({ items: two }));
-    const dots = host.querySelector('[aria-label="Show Iron Gold"]')!.parentElement!;
-    expect(dots.className).toContain('justify-center');
-    // a sibling of the cover row, so they count the cover too
-    expect(dots.contains(host.querySelector('[aria-label="Open Metal Gear Solid V"]'))).toBe(false);
-  });
-
-  it('spells the filter out in full', async () => {
-    await only('continue');
-    await mount(grid({ items: two }));
-    expect(host.querySelector('[aria-label="Filter: All media"]')!.textContent).toContain('All media');
-  });
 
   it('still opens the item from both the cover and the title', async () => {
     await only('continue');
@@ -1303,7 +1328,7 @@ describe('dragging a widget out of the sheet', () => {
     // so the ghost has to measure exactly the same as a real tile of that span
     const eightWide = box(host.querySelector('[data-tile="continue"]')!.closest('.react-grid-item')!).width;
     expect(Math.round(parseFloat(ghostEl()!.style.width))).toBe(eightWide);
-    expect(ghostEl()!.style.height).toBe('180px');
+    expect(ghostEl()!.style.height).toBe('182px');
   });
 
   it('gets out of its own way: the sheet drops and the card dims', async () => {
@@ -1917,8 +1942,7 @@ describe('the activity heatmap year', () => {
   const future = () => cells().filter(s => (s as HTMLElement).style.pointerEvents === 'none');
   const stepper = () => act_().querySelector('[aria-live="polite"]')!.textContent;
   const head = () =>
-    [...act_().querySelectorAll('span')].map(s => s.textContent ?? '')
-      .find(t => /streak|active day/.test(t)) ?? '';
+    act_().querySelector('[data-says]')!.textContent;
 
   const year = new Date().getFullYear();
 
@@ -2093,7 +2117,7 @@ describe('the activity heatmap year', () => {
     await click(activeCell());
 
     // 400 wide, less the 44px rails, plus the gap the last card does not owe:
-    // 328 / (132 + 16) = 2 per page, so 8 covers make 4 pages
+    // 328 / (132 + 18) = 2 per page, so 8 covers make 4 pages
     const row = sizeCovers(400, 132);
     await repage();
 
@@ -2102,7 +2126,7 @@ describe('the activity heatmap year', () => {
     expect(dots()[0].getAttribute('aria-current')).toBe('true');
 
     await click(bloomOf()!.querySelector('[aria-label="Next covers"]'));
-    expect((row.scrollTo as Mock).mock.calls[0][0].left).toBe(1 * 2 * 148);
+    expect((row.scrollTo as Mock).mock.calls[0][0].left).toBe(1 * 2 * 150);
     expect(dots()[1].getAttribute('aria-current')).toBe('true');
 
     // the arrows wrap, the way the Continue widget's do
@@ -2127,17 +2151,6 @@ describe('the activity heatmap year', () => {
     const panel = bloomOf()!;
     expect(panel.querySelector('[aria-label="Next covers"]')).toBeNull();
     expect(panel.querySelector('[aria-label^="Covers page"]')).toBeNull();
-    // and without dots underneath, the panel keeps its ordinary bottom padding
-    expect((panel as HTMLElement).style.paddingBottom).toBe('clamp(12px, 4cqh, 20px)');
-  });
-
-  it('makes room under the cards for the dots', async () => {
-    await only('streak', 12, 2);
-    await mount(busyDay(8));
-    await click(activeCell());
-    sizeCovers(400, 132);
-    await repage();
-    expect((bloomOf() as HTMLElement).style.paddingBottom).toBe('clamp(22px, 7cqh, 32px)');
   });
 
   it('leaves the wheel to the page', async () => {
@@ -2178,22 +2191,13 @@ describe('the activity heatmap year', () => {
     expect(bloomOf()).not.toBeNull();
   });
 
-  it('leaves the squares alone on a one-row tile', async () => {
-    // a cover is taller than the room one row leaves, so there is no panel to open into
+  it('opens a day on a one-row tile too', async () => {
     await only('streak', 12, 1);
     await mount(grid({
       items: [shelf({ mediaId: 1, title: 'Tunic', addedAt: `${year}-03-04T09:00:00Z` })]
     }));
-
-    // activeCell looks for role=button, which is exactly what must be missing here
-    const cell = [...host.querySelectorAll('[data-tile="streak"] .grid > span')].find(
-      c => c.getAttribute('data-day') === `${year}-03-04`
-    ) as HTMLElement;
-    expect(cell).toBeDefined();
-    expect(cell.getAttribute('role')).toBeNull();
-    expect(cell.style.cursor).toBe('default');
-    await click(cell);
-    expect(bloomOf()).toBeNull();
+    await click(activeCell());
+    expect(bloomOf()!.textContent).toContain('Tunic');
   });
 
   it('closes the day panel when the year moves out from under it', async () => {
@@ -2231,14 +2235,11 @@ describe('the activity heatmap year', () => {
         c => c.getAttribute('data-day') === key
       )!;
 
-    const status = () => act_().querySelector('.text-meta.text-right') as HTMLElement;
-    const says = () => status().textContent;
-    const tint = status().style.color;
-    expect(tint).toBe('rgb(255, 154, 154)'); // #FF9A9A, the All-media wash
+    const big = () => act_().querySelector('[data-says]')!;
+    const says = () => `${big().textContent} · ${big().nextElementSibling!.textContent}`;
 
     await hover(dayOf(`${year}-03-04`));
     expect(says()).toBe('4 Mar · 2 things'); // the filter is All, so they are things
-    expect(status().style.color).toBe('rgb(255, 255, 255)'); // white, not the tint
 
     await hover(dayOf(`${year}-05-05`));
     expect(says()).toBe('5 May · 1 thing'); // singular at one
@@ -2247,12 +2248,10 @@ describe('the activity heatmap year', () => {
     expect(says()).toBe('5 Mar · nothing');
 
     // leaving the grid puts the streak back
-    const area = status().closest('[data-tile]')!.querySelector('.grid')!.parentElement!;
+    const area = act_().querySelector('.grid')!.parentElement!.parentElement!;
     await act(async () => void area.dispatchEvent(new window.MouseEvent('mouseout', { bubbles: true })));
     await act(async () => void area.dispatchEvent(new window.MouseEvent('mouseleave', { bubbles: true })));
-    expect(says()).not.toContain('·');
-    expect(says()).toMatch(/streak|active day/);
-    expect(status().style.color).toBe(tint);
+    expect(head()).toMatch(/streak/);
   });
 
   it('fills the squares in thirds of the busiest day', async () => {
@@ -2289,7 +2288,7 @@ describe('the activity heatmap year', () => {
     const cell = cells()[0] as HTMLElement;
     expect(cell.style.transform).toBe('');
     await hover(cell);
-    expect(cell.style.transform).toBe('scale(1.3)');
+    expect(cell.style.transform).toBe('scale(1.55)');
     expect(cell.style.transition).toContain('transform 0.12s');
   });
 
@@ -2432,10 +2431,9 @@ describe('the four newest widgets', () => {
     await mount(grid({ items: [] }));
 
     expect(text('hot')).toContain('Pentiment');
-    expect(text('hot')).toContain('1 of 2');
     // both sides of the disagreement, and which way round it is
-    expect(text('hot')).toContain('★ 2');
-    expect(text('hot')).toContain('★ 4.3');
+    expect(text('hot')).toContain('You 2');
+    expect(text('hot')).toContain('All 4.3');
     expect(text('hot')).toContain('Harsher than 94% of players');
   });
 
@@ -2461,7 +2459,6 @@ describe('the four newest widgets', () => {
     await click([...tile('hot').querySelectorAll('[aria-label="Previous"]')][0]);
     // one back from the first is the last
     expect(text('hot')).toContain('Tunic');
-    expect(text('hot')).toContain('2 of 2');
   });
 
   it('Hot takes says you agree with everyone when a filter empties it', async () => {
@@ -2489,8 +2486,8 @@ describe('the four newest widgets', () => {
 
     expect(text('because')).toContain('Disco Elysium'); // the seed
     expect(text('because')).toContain('Outer Wilds'); // the pick
-    expect(text('because')).toContain('94% match');
-    expect(text('because')).toContain('Slow mystery about time');
+    expect(text('because')).toContain('Game, 94%');
+    expect(tile('because').querySelector('[title="Slow mystery about time"]')).not.toBeNull();
   });
 
   it('Because asks a different seed when Another is pressed', async () => {
@@ -2549,7 +2546,7 @@ describe('the four newest widgets', () => {
     expect(text('because')).toContain('Rate something ★5');
   });
 
-  it('Because renders featured + grid at height 3 and shows a skeleton while switching seeds', async () => {
+  it('Because shows a skeleton while switching seeds', async () => {
     const { fetchPicks } = await import('./data');
     vi.mocked(fetchPicks).mockResolvedValue([
       { ...pick(), mediaId: 11, title: 'Outer Wilds', year: '2019', themes: ['Space', 'Mystery'] },
@@ -2563,8 +2560,7 @@ describe('the four newest widgets', () => {
         shelf({ mediaId: 4, title: 'Portal 2', rating: 5, ratedAt: '2026-10-01T12:00:00Z' })
       ]
     }));
-    expect(text('because')).toContain('Because you rated Disco Elysium ★5.');
-    expect(text('because')).toContain('Open');
+    expect(text('because')).toContain('Return of the Obra Dinn');
 
     let resolveNext!: (rows: unknown[]) => void;
     vi.mocked(fetchPicks).mockReturnValueOnce(
@@ -2599,7 +2595,7 @@ describe('the four newest widgets', () => {
 
     expect(text('twin')).toContain('noor');
     expect(text('twin')).toContain('87%');
-    expect(text('twin')).toContain('You agree on 34 of 39 shared titles');
+    expect(text('twin')).toContain('Agree on 34 of 39');
     expect(text('twin')).toContain('Aftersun');
     // the ring is the match, said out loud for anyone who cannot see it
     expect(tile('twin').querySelector('[role="img"]')!.getAttribute('aria-label')).toBe('87% match');
@@ -2617,7 +2613,7 @@ describe('the four newest widgets', () => {
     await click(btn('twin', 'Backlog'));
     expect(btn('twin', 'In backlog')).toBeTruthy();
 
-    await click(btn('twin', 'Next twin'));
+    await click(tile('twin').querySelector('[aria-label="Next twin"]'));
     expect(text('twin')).toContain('sam');
     // the pick changed, so the button must not still claim the last one was added
     expect(btn('twin', 'Backlog').getAttribute('aria-pressed')).toBe('false');
@@ -2776,7 +2772,7 @@ describe('the four newest widgets', () => {
   it('Taste TV Portable renders an empty screen until rated, then shows top pick & dial readout', async () => {
     await only('tvport', 4, 2);
     await mount(grid({ items: [] }));
-    expect(text('tvport')).toContain('Rate something to tune in.');
+    expect(text('tvport')).toContain('Nothing to tune from yet');
     expect(btn('tvport', 'Rate something')).toBeTruthy();
 
     await mount(grid({ items: [finished({ mediaId: 1, title: 'Dishonored', rating: 5, favourited: true })] }));
@@ -2814,7 +2810,7 @@ describe('the four newest widgets', () => {
 
     const cells = tile('bingo').querySelectorAll('[aria-label="Bingo card"] button');
     expect(cells).toHaveLength(16);
-    expect(text('bingo')).toContain('Taste bingo');
+    expect(text('bingo')).toContain(`${now.toLocaleDateString(undefined, { month: 'long' })} bingo`);
 
     const emptyCell = [...cells].find(c => c.getAttribute('aria-label')?.includes(': empty')) as HTMLElement;
     expect(emptyCell).toBeTruthy();

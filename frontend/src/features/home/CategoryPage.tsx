@@ -4,19 +4,23 @@ import Scanner from '@/components/Scanner';
 import { Skeleton } from '@/components/Skeleton';
 import { CATEGORIES, typeOf } from './homeData';
 import type { CategoryKey } from './homeData';
-import { EmptyShelf, ShelfCard } from './cards';
-import { ChevronLeft, ChevronRight, Close, Heart } from '@/components/icons';
-import { DASHED, PILL, Picker, Spinner } from '@/components/controls';
+import { EmptyShelf, NowPanel, ShelfCard } from './cards';
+import { cachedThemes, fetchThemes } from './widgets/data';
+import { openAdd } from '@/app/layout/openAdd';
+import { ChevronLeft, ChevronRight, Heart } from '@/components/icons';
+import { DASHED, PILL, Picker } from '@/components/controls';
 import type { Option } from '@/components/controls';
 import { STATUS, matches, statusLabel } from '@/features/library/api';
 import type { LibraryItem, MediaType, Status } from '@/features/library/api';
 
-const PAGE = 4; // cards visible in a paged row
+const PER = 6; // posters on one line, at every window size
 /** Backlog filters, kept at module scope: the page wipe and a trip to a game both
  *  unmount this tree, and rebuilding a filter from memory on every item is the
  *  browse loop's worst tax. */
 const kept: Partial<Record<MediaType, { status: string; stars: string; sort: Sort; q: string; favOnly: boolean }>> = {};
-const GRID = 'grid gap-5 grid-cols-3 min-[1180px]:grid-cols-4';
+const GRID = 'grid grid-cols-6 gap-x-4 gap-y-7 min-[1180px]:gap-x-6 min-[1180px]:gap-y-8.5';
+const BOX =
+  'flex h-10 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-control border border-white/20 px-4.5 text-meta font-bold transition-colors hover:border-white/50 disabled:cursor-default disabled:opacity-35 disabled:hover:border-white/20';
 
 const STATUS_FILTERS: Status[] = [
   STATUS.notStarted,
@@ -33,21 +37,12 @@ const SORTS = [
 ] as const;
 type Sort = (typeof SORTS)[number];
 
-const newest = (a: LibraryItem, b: LibraryItem) => b.addedAt.localeCompare(a.addedAt);
+const TAB =
+  '-mb-px flex h-10.5 cursor-pointer items-center gap-1.5 whitespace-nowrap border-b-2 text-meta font-bold transition-colors disabled:cursor-default disabled:opacity-45';
+const TAB_ON = 'border-coral text-white';
+const TAB_OFF = 'border-transparent text-white/72 enabled:hover:text-white';
 
-const Arrow = ({ dir, onClick, off, className = '' }: { dir: -1 | 1; onClick: () => void; off: boolean; className?: string }) => (
-  <button
-    type="button"
-    onClick={onClick}
-    disabled={off}
-    aria-label={dir < 0 ? 'Previous' : 'Next'}
-    className={`${className} flex h-9 w-9 xl:h-11 xl:w-11 shrink-0 items-center justify-center rounded-full border border-white/20 bg-raised/60 text-title leading-none ${
-      off ? 'cursor-default opacity-30' : 'cursor-pointer hover:bg-white/12'
-    }`}
-  >
-    {dir < 0 ? <ChevronLeft /> : <ChevronRight />}
-  </button>
-);
+const newest = (a: LibraryItem, b: LibraryItem) => b.addedAt.localeCompare(a.addedAt);
 
 /** Animated backgrounds only run on the visible page. */
 function Background({ category, live }: { category: CategoryKey; live: boolean }) {
@@ -102,79 +97,75 @@ function Background({ category, live }: { category: CategoryKey; live: boolean }
   );
 }
 
-/** A row of 4 that pages with arrows, or the whole set once "See all" is on. */
-function PagedRow({
-  title,
-  items,
-  lead,
-  compact,
-  empty
-}: {
-  title: string;
-  /** small posters, five to a row (six squeezes the stars off the card) — favourites are for recognising, not reading */
-  compact?: boolean;
-  items: LibraryItem[];
-  /** the row that answers "what now" — fewer, bigger cards and a heavier heading */
-  lead?: boolean;
-  empty: string;
-}) {
+/** A shelf's heading: its name, and whatever moves the shelf, over a hairline. */
+const Heading = ({ title, children }: { title: string; children?: React.ReactNode }) => (
+  <div className="mb-5 flex min-h-10 items-center justify-between gap-5 border-b border-white/10 pb-3.5">
+    <h2 className="whitespace-nowrap text-[26px] font-bold tracking-[-0.015em]">{title}</h2>
+    {children && <div className="flex gap-2">{children}</div>}
+  </div>
+);
+
+/** One line of posters that pages with arrows, or the whole set once "See all" is on. */
+function PagedRow({ title, items, empty }: { title: string; items: LibraryItem[]; empty: string }) {
   const [first, setFirst] = useState(0);
   const [all, setAll] = useState(false);
-  const per = lead ? 3 : compact ? 5 : PAGE;
-  const pageable = items.length > per;
-  const last = Math.max(0, items.length - per);
+  const last = Math.max(0, items.length - PER);
   const start = Math.min(first, last);
-  const arrows = pageable && !all;
-  const cardWidth = `calc((100% - ${(per - 1) * 20}px) / ${per})`;
 
   return (
-    // no panel: a hairline under the heading and the spacing between rows do the
-    // separating, so covers are the only objects on the page
     <section>
-      <div className="mb-5 flex items-end justify-between gap-4 border-b border-white/10 pb-3">
-        <div className="min-w-0">
-          <h2 className={`whitespace-nowrap font-bold ${lead ? 'text-section' : 'text-title'}`}>
-            {title}
-          </h2>
-        </div>
-        {pageable && (
-          <button type="button" onClick={() => setAll(a => !a)} className={PILL}>
-            {all ? 'Show less' : 'See all'}
-          </button>
+      <Heading title={title}>
+        {items.length > PER && (
+          <>
+            <button type="button" onClick={() => setAll(a => !a)} className={BOX}>
+              {all ? 'Show less' : 'See all'}
+            </button>
+            {!all &&
+              ([-1, 1] as const).map(d => (
+                <button
+                  key={d}
+                  type="button"
+                  aria-label={d < 0 ? 'Previous' : 'Next'}
+                  disabled={d < 0 ? start === 0 : start >= last}
+                  onClick={() => setFirst(Math.max(0, Math.min(last, start + d * PER)))}
+                  className={`${BOX} w-10 !px-0`}
+                >
+                  {d < 0 ? <ChevronLeft size={16} /> : <ChevronRight size={16} />}
+                </button>
+              ))}
+          </>
         )}
-      </div>
-
+      </Heading>
       {items.length === 0 ? (
         <p className={DASHED}>{empty}</p>
       ) : (
-        /* The arrows sit in the page's own side padding rather than in a reserved
-           gutter, so every card on the page — row and grid — shares one left edge. */
-        <div className="relative flex items-center">
-          {arrows && (
-            <Arrow dir={-1} off={start === 0} onClick={() => setFirst(Math.max(0, start - per))}
-                   className="absolute -left-9 xl:-left-15 top-1/2 -translate-y-1/2" />
-          )}
-          {/* a short row starts under its heading, as a band reads left to right; the
-              width keeps each card exactly as wide as it would be in a full row */}
-          <div className="flex min-w-0 flex-1 flex-wrap gap-5">
-            {(all ? items : items.slice(start, start + per)).map(i => (
-              <div key={i.mediaId} style={{ width: cardWidth }}>
-                <ShelfCard item={i} fill lead={lead} />
-              </div>
-            ))}
-          </div>
-          {arrows && (
-            <Arrow dir={1} off={start >= last} onClick={() => setFirst(Math.min(last, start + per))}
-                   className="absolute -right-9 xl:-right-15 top-1/2 -translate-y-1/2" />
-          )}
+        <div className={GRID}>
+          {(all ? items : items.slice(start, start + PER)).map(i => <ShelfCard key={i.mediaId} item={i} />)}
         </div>
       )}
     </section>
   );
 }
 
+/** What is on the go, two at a time: the row that answers "what now". */
+function NowRow({ items }: { items: LibraryItem[] }) {
+  const [all, setAll] = useState(false);
+  return (
+    <section>
+      <Heading title="Pick up where you left off" />
+      <div className="grid grid-cols-2 gap-5">
+        {(all ? items : items.slice(0, 2)).map(i => <NowPanel key={i.mediaId} item={i} />)}
+      </div>
+      {items.length > 2 && (
+        <button type="button" onClick={() => setAll(a => !a)} className={`${BOX} mt-5`}>
+          {all ? 'Show less' : `Show all ${items.length}`}
+        </button>
+      )}
+    </section>
+  );
+}
 
-function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: MediaType; live: boolean; scroller: React.RefObject<HTMLDivElement | null> }) {
+function Backlog({ items, type, scroller }: { items: LibraryItem[]; type: MediaType; scroller: React.RefObject<HTMLDivElement | null> }) {
   const saved = kept[type];
   const [status, setStatus] = useState(saved?.status ?? 'all');
   const [stars, setStars] = useState(saved?.stars ?? 'any');
@@ -186,25 +177,10 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
   const [expanded, setExpanded] = useState(false);
   const [limit, setLimit] = useState(24);
   const sentinel = useRef<HTMLDivElement>(null);
-  const search = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     kept[type] = { status, stars, sort, q, favOnly };
   }, [type, status, stars, sort, q, favOnly]);
-
-  useEffect(() => {
-    if (!live) return;
-    const onKey = (e: KeyboardEvent) => {
-      const el = e.target as HTMLElement | null;
-      if (e.key !== '/' || e.ctrlKey || e.metaKey) return;
-      if (el?.closest('input,textarea,[contenteditable]')) return;
-      e.preventDefault();
-      search.current?.focus();
-      search.current?.select();
-    };
-    document.addEventListener('keydown', onKey);
-    return () => document.removeEventListener('keydown', onKey);
-  }, [live]);
 
   // Debounced even though the filter is in-memory: re-filtering and re-rendering
   // the grid on every keystroke is the cost here, not a request.
@@ -213,13 +189,27 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
     return () => clearTimeout(t); // a newer keystroke retires the pending one
   }, [q]);
 
+  // Themes are only worth a request once somebody is searching. Without them the
+  // search still works on titles and makers, so a failure needs no message.
+  const [themes, setThemes] = useState<ReadonlyMap<number, readonly string[]>>(() => cachedThemes(items.map(i => i.mediaId)) ?? new Map());
+  const wantThemes = applied.length >= 4;
+  useEffect(() => {
+    if (!wantThemes) return;
+    let alive = true;
+    fetchThemes(items.map(i => i.mediaId)).then(t => alive && setThemes(t)).catch(() => {});
+    return () => {
+      alive = false;
+    };
+  }, [wantThemes, items]);
+
   const needle = applied;
   const filtering = q.trim().toLowerCase() !== applied;
-  // the search narrows the pool the filters and their counts work from
-  // favourites narrow the pool alongside the search, so the facet counts stay true
   // Matched against title, makers and series rather than the title alone — "howey"
-  // finds the Silo books, and so does "silo", which is in none of their titles.
-  const searched = needle ? items.filter(i => matches(i.search, needle)) : items;
+  // finds the Silo books, and so does "silo", which is in none of their titles. Theme
+  // names join in from four letters: "war" would otherwise bring half the shelf.
+  const searched = needle
+    ? items.filter(i => matches(i.search, needle) || (wantThemes && themes.get(i.mediaId)?.some(t => t.toLowerCase().includes(needle))))
+    : items;
   const pool = favOnly ? searched.filter(i => i.favourited) : searched;
   const byStatus = (l: LibraryItem[]) => (status === 'all' ? l : l.filter(i => i.status === status));
   const byStars = (l: LibraryItem[]) =>
@@ -242,7 +232,7 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
       if (!a.rating !== !b.rating) return a.rating ? -1 : 1;
       return (a.rating - b.rating) * dir || newest(a, b);
     });
-  }, [items, needle, status, stars, sort, favOnly]);
+  }, [items, needle, status, stars, sort, favOnly, themes]);
 
   // changing what is being shown starts the list over
   useEffect(() => {
@@ -251,15 +241,10 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
   }, [needle, status, stars, sort, favOnly]);
 
   const shown = expanded ? filtered.slice(0, limit) : filtered.slice(0, 12);
-  const narrowed = status !== 'all' || stars !== 'any' || favOnly || !!needle;
-  const faceted = status !== 'all' || stars !== 'any' || favOnly;
-  const clearFacets = () => {
+  const clear = () => {
     setStatus('all');
     setStars('any');
     setFavOnly(false);
-  };
-  const clear = () => {
-    clearFacets();
     setQ('');
   };
   const more = expanded && limit < filtered.length;
@@ -278,12 +263,13 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
     return () => io.disconnect();
   }, [more, limit, scroller]);
 
+  // counted over the whole shelf, so typing never makes the tabs jump about
   const statusOptions: Option[] = [
-    { value: 'all', label: 'All', count: byStars(pool).length },
+    { value: 'all', label: 'All', count: items.length },
     ...STATUS_FILTERS.map(s => ({
       value: s,
       label: statusLabel(s, type),
-      count: byStars(pool).filter(i => i.status === s).length
+      count: items.filter(i => i.status === s).length
     }))
   ];
   const starOptions: Option[] = [
@@ -298,47 +284,37 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
   const noun = CATEGORIES[`${type}s` as CategoryKey].name.toLowerCase();
 
   return (
-    <section className="border-t border-white/10 pt-7">
-      <div className="mb-4 flex items-baseline justify-between gap-4">
-        <h2 className="whitespace-nowrap text-title font-bold">
-          Everything in here
-          {/* only when the filters hide something: then the number is news */}
-          {narrowed && (
-            <span className="ml-2 text-body font-normal text-white/55">
-              {filtered.length} of {items.length} {noun}
-            </span>
-          )}
-        </h2>
-      </div>
+    // tall enough that filtering down to nothing does not throw the page upwards
+    <section data-backlog className="min-h-[calc(100vh-150px)]">
+      <h2 className="mb-1.5 text-[26px] font-bold tracking-[-0.015em]">Everything in here</h2>
 
-      {/* search and the order on top; status as one-click chips below, because
-          "show me what I'm playing" should be one click, not open-pick-close */}
-      <div className="sticky top-0 z-40 -mx-4 mb-6 flex flex-col gap-3 border-b border-white/8 bg-ground/92 px-4 pb-3 pt-2.5 backdrop-blur-[10px]">
-        <div className="flex items-center gap-2.5">
-          <div className="relative min-w-0 flex-1">
+      {/* solid, not see-through: covers slide under it. On a short window it would eat
+          a third of the page, so there it scrolls away with the rest. */}
+      <div className="sticky top-0 z-40 -mx-4 mb-6.5 border-b border-white/12 bg-ground px-4 pt-4 [@media(max-height:700px)]:static">
+        <div className="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)] gap-2.5">
+          <div className="flex h-10 items-center rounded-control border border-white/20 transition-colors focus-within:border-coral focus-within:shadow-ring hover:border-white/50">
             <input
-              ref={search}
               value={q}
               onChange={e => setQ(e.target.value)}
+              onKeyDown={e => {
+                if (e.key !== 'Escape' || !q) return;
+                e.stopPropagation();
+                setQ('');
+              }}
               placeholder={`Search your ${noun}`}
               aria-label={`Search your ${noun}`}
-              className="h-10 w-full rounded-control border border-white/14 bg-panel/85 pl-3.5 pr-16 text-meta text-white outline-none transition-colors placeholder:text-ink-faint focus:border-coral focus:shadow-ring"
+              className="h-full min-w-0 flex-1 bg-transparent px-3.5 text-body font-semibold text-white outline-none! placeholder:font-medium placeholder:text-white/58"
             />
-            <div className="absolute inset-y-0 right-3 flex items-center gap-2">
-              {filtering && <Spinner label="Filtering" />}
-              {q ? (
-                <button
-                  type="button"
-                  onClick={() => setQ('')}
-                  aria-label="Clear search"
-                  className="flex h-6 w-6 cursor-pointer items-center justify-center rounded-full text-body text-white/45 hover:bg-white/10 hover:text-white"
-                >
-                  <Close size={14} />
-                </button>
-              ) : (
-                <kbd className="rounded-[3px] border border-white/16 px-1.5 text-micro text-white/45">/</kbd>
-              )}
-            </div>
+            {q && (
+              <button
+                type="button"
+                onClick={() => setQ('')}
+                aria-label="Clear search"
+                className="h-full cursor-pointer px-3.5 text-meta font-bold text-white/62 hover:text-white"
+              >
+                Clear
+              </button>
+            )}
           </div>
           <Picker wide name="Rating" value={stars} options={starOptions} active={stars !== 'any'}
                   openId={openId} setOpenId={setOpenId} onPick={setStars} />
@@ -347,49 +323,36 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
                   openId={openId} setOpenId={setOpenId} onPick={v => setSort(v as Sort)} />
         </div>
 
-        <div role="radiogroup" aria-label="Status" className="flex flex-wrap items-center gap-x-5 gap-y-1">
-          {statusOptions.map(o => {
-            const on = status === o.value;
-            return (
-              <button
-                key={o.value}
-                type="button"
-                role="radio"
-                aria-checked={on}
-                disabled={!on && o.count === 0}
-                onClick={() => setStatus(o.value)}
-                // plain text with an underline for the one you are on: no pills
-                className={`flex h-8 cursor-pointer items-center gap-1.5 border-b-2 text-meta font-semibold transition-colors disabled:cursor-default disabled:opacity-35 ${
-                  on ? 'border-coral text-white' : 'border-transparent text-white/60 hover:text-white'
-                }`}
-              >
-                {o.label}
-                <span className="tabular-nums text-white/40">{o.count}</span>
-              </button>
-            );
-          })}
-          <span className="h-4 w-px bg-white/12" aria-hidden />
+        <div className="mt-2 flex items-center gap-4 min-[1180px]:gap-5.5">
+          <div role="radiogroup" aria-label="Status" className="flex items-center gap-4 min-[1180px]:gap-5.5">
+            {statusOptions.map(o => {
+              const on = status === o.value;
+              return (
+                <button
+                  key={o.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={on}
+                  disabled={!on && o.count === 0}
+                  onClick={() => setStatus(o.value)}
+                  className={`${TAB} ${on ? TAB_ON : TAB_OFF}`}
+                >
+                  {o.label}
+                  <span className="font-semibold tabular-nums text-white/55">{o.count}</span>
+                </button>
+              );
+            })}
+          </div>
+          <span className="h-4 w-px bg-white/22" aria-hidden />
           <button
             type="button"
             aria-pressed={favOnly}
             onClick={() => setFavOnly(f => !f)}
-            className={`flex h-8 cursor-pointer items-center gap-1.5 border-b-2 text-meta font-semibold transition-colors ${
-              favOnly ? 'border-coral text-coral-soft' : 'border-transparent text-white/60 hover:text-white'
-            }`}
+            className={`${TAB} ${favOnly ? TAB_ON : TAB_OFF}`}
           >
-            <Heart size={13} on={favOnly} />
+            <Heart size={15} on={favOnly} className={favOnly ? 'text-coral' : ''} />
             Favourites
-            <span className="tabular-nums text-white/40">{searched.filter(i => i.favourited).length}</span>
           </button>
-          {narrowed && (
-            <button
-              type="button"
-              onClick={clear}
-              className="ml-auto cursor-pointer px-2 text-meta font-semibold text-white/60 transition-colors hover:text-white"
-            >
-              Clear filters
-            </button>
-          )}
         </div>
       </div>
 
@@ -398,17 +361,15 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
       </p>
 
       {shown.length === 0 ? (
-        <div className={`${DASHED} flex min-h-105 flex-col items-center justify-center gap-4`}>
-          {applied ? `No ${noun} match \u201c${applied}\u201d.` : `No ${noun} with those filters.`}
-          <div className="flex flex-wrap justify-center gap-2.5">
+        <div className="flex flex-col items-start gap-5 py-10">
+          <p className="text-title font-bold">
+            {applied ? `No ${noun} here match “${applied}”` : `No ${noun} with those filters`}
+          </p>
+          <div className="flex flex-wrap gap-2.5">
+            <button type="button" onClick={clear} className={BOX}>Clear</button>
             {applied && (
-              <button type="button" onClick={() => setQ('')} className={PILL}>
-                Clear search
-              </button>
-            )}
-            {faceted && (
-              <button type="button" onClick={clearFacets} className={PILL}>
-                Clear filters
+              <button type="button" onClick={() => openAdd(null, q.trim())} className={BOX}>
+                Search everything instead
               </button>
             )}
           </div>
@@ -416,7 +377,7 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
       ) : (
         <>
           <div className={GRID}>
-            {shown.map(i => <ShelfCard key={i.mediaId} item={i} fill />)}
+            {shown.map(i => <ShelfCard key={i.mediaId} item={i} />)}
           </div>
 
           {!expanded && filtered.length > 12 && (
@@ -424,7 +385,7 @@ function Backlog({ items, type, live, scroller }: { items: LibraryItem[]; type: 
               <button
                 type="button"
                 onClick={() => setExpanded(true)}
-                className="h-[46px] cursor-pointer rounded-control border border-white/20 bg-white/6 px-7 text-body font-bold hover:bg-white/12"
+                className={BOX}
               >
                 Show all {filtered.length}
               </button>
@@ -470,19 +431,15 @@ export default function CategoryPage({ category, live, items, ready = true, load
 
   return (
     <>
-      <div className="absolute inset-0 overflow-hidden">
-        <Background category={category} live={live} />
-      </div>
-      <div
-        aria-hidden
-        className="absolute inset-0"
-        style={{ background: 'linear-gradient(180deg, rgba(13,11,12,.7) 0%, rgba(13,11,12,.84) 40%, rgba(13,11,12,.96) 75%)' }}
-      />
-
+      <div className="absolute inset-0 overflow-hidden"><Background category={category} live={live} /></div>
+      <div className="pointer-events-none absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(13,11,12,.7) 0%, rgba(13,11,12,.84) 40%, rgba(13,11,12,.96) 75%)' }} />
       <div ref={scroller} className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin">
-        <div className="mx-auto flex max-w-[1480px] flex-col gap-14 px-10 xl:px-30 pb-20 pt-11">
+        <div className="mx-auto flex max-w-[1320px] flex-col gap-14 px-8 pb-24 pt-9 min-[1180px]:px-10">
 
-          <h1 className="text-display font-bold">{cat.name}</h1>
+          <h1 className="text-[68px] font-bold leading-[0.98] tracking-[-0.035em]">
+            {cat.name}
+            {mine.length > 0 && <span style={{ color: cat.accent }}> {mine.length}</span>}
+          </h1>
 
           {loadError ? (
             <div className="flex flex-col items-start gap-3 rounded-panel border border-coral-soft/35 bg-coral-soft/8 p-5">
@@ -510,31 +467,26 @@ export default function CategoryPage({ category, live, items, ready = true, load
           ) : !ready && items.length === 0 ? (
             <div aria-busy="true" aria-label="Loading shelf" className="flex flex-col gap-10">
               <div className="flex gap-5">
-                {[0, 1, 2].map(i => <Skeleton key={i} h={180} className="flex-1" delay={i * 0.04} />)}
+                {[0, 1].map(i => <Skeleton key={i} h={250} className="flex-1" delay={i * 0.04} />)}
               </div>
               <div className={GRID}>
-                {[0, 1, 2, 3].map(i => <Skeleton key={i} variant="cover" delay={0.12 + i * 0.04} />)}
+                {[0, 1, 2, 3, 4, 5].map(i => <Skeleton key={i} variant="cover" delay={0.12 + i * 0.04} />)}
               </div>
             </div>
           ) : mine.length === 0 ? (
             <EmptyShelf category={category} onAdd={onAdd} />
           ) : (
             <>
-              <PagedRow
-                title="Pick up where you left off"
-                items={playing}
-                lead
-                empty={`Nothing in progress yet.`}
-              />
+              {playing.length > 0 && <NowRow items={playing} />}
               {favourites.length > 0 && (
-                <PagedRow title="Your favourites" items={favourites} compact empty="" />
+                <PagedRow title="Your favourites" items={favourites} empty="" />
               )}
               <PagedRow
                 title={`Recently ${statusLabel(STATUS.finished, type).toLowerCase()}`}
                 items={finished}
                 empty={`Nothing ${statusLabel(STATUS.finished, type).toLowerCase()} yet.`}
               />
-              <Backlog items={mine} type={type} live={live} scroller={scroller} />
+              <Backlog items={mine} type={type} scroller={scroller} />
             </>
           )}
         </div>

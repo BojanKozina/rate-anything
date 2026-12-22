@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { GHOST } from '@/components/controls';
 import { useDialog } from '@/components/overlay';
-import { openAdd } from '@/app/layout/LiquidAdd';
+import { openAdd } from '@/app/layout/openAdd';
 import { errText } from '@/features/library/api';
 import { acceptFriend, dropFriend } from '@/features/profile/api';
 import { cachedFeed, clearFeedCache, dismiss, dismissAll, FEED_CHANGED, fetchFeed, markRead, restore, restoreAll, savePrefs } from './api';

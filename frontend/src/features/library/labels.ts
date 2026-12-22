@@ -31,14 +31,13 @@ const fill = (name: string) => ({
 export const STATUS_META: Record<Status, {
   label: string;
   dot: string;
-  help: string;
   pill: { background: string; color: string };
 }> = {
-  not_started: { label: 'Not started', dot: v('status-not-started'), help: 'On the shelf, not opened yet', pill: fill('status-not-started') },
-  shelved:     { label: 'Shelved',     dot: v('status-shelved'),     help: 'Paused, and you mean to come back', pill: fill('status-shelved') },
-  in_progress: { label: 'Playing',     dot: v('status-playing'),     help: 'Going through it right now', pill: fill('status-playing') },
-  finished:    { label: 'Finished',    dot: v('status-finished'),    help: 'Reached the end', pill: fill('status-finished') },
-  gave_up:     { label: 'Gave up',     dot: v('status-gave-up'),     help: 'Stopped, and not going back', pill: fill('status-gave-up') }
+  not_started: { label: 'Not started', dot: v('status-not-started'), pill: fill('status-not-started') },
+  shelved:     { label: 'Shelved',     dot: v('status-shelved'),     pill: fill('status-shelved') },
+  in_progress: { label: 'Playing',     dot: v('status-playing'),     pill: fill('status-playing') },
+  finished:    { label: 'Finished',    dot: v('status-finished'),    pill: fill('status-finished') },
+  gave_up:     { label: 'Gave up',     dot: v('status-gave-up'),     pill: fill('status-gave-up') }
 };
 
 /** The statuses a user can choose, in order: a shelf life from untouched to

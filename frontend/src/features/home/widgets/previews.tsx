@@ -163,13 +163,13 @@ const SKETCH: Record<Kind, () => React.ReactNode> = {
     </div>
   ),
   tvport: () => (
-    <div className="flex h-full flex-col justify-between rounded-[14px] bg-[#D9D2C3] p-3">
-      <div className="flex items-center gap-3 rounded-[10px] bg-[#2B2826] p-2.5">
+    <div className="flex h-full flex-col justify-between rounded-[14px] bg-[#241c19] p-3">
+      <div className="flex items-center gap-3 rounded-[10px] bg-[#0d0c0e] p-2.5">
         <Cover i={0} className="h-14 w-10" />
         <div className="flex flex-1 flex-col gap-1.5"><Line w="65%" strong /><Line w="40%" /></div>
       </div>
       <div className="flex justify-between px-2">
-        {[0, 1, 2, 3].map(i => <span key={i} className="size-7 rounded-full bg-[#3A3632]" />)}
+        {[0, 1, 2, 3].map(i => <span key={i} className="size-7 rounded-full border-2 border-[#1a1411] bg-[#3a2f2a]" />)}
       </div>
     </div>
   ),

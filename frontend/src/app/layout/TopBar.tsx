@@ -1,15 +1,17 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { HugeiconsIcon } from '@hugeicons/react';
-import { Notification01Icon, PlusSignIcon } from '@hugeicons/core-free-icons';
+import { Notification01Icon, Search01Icon } from '@hugeicons/core-free-icons';
 import logo from '@/assets/loader/logo-mark-coral.svg';
 import { MainTopNav, useDiscoverNewCount } from '@/components/MainTopNav';
 import { cachedLibrary, libraryOwner, onLibraryChange } from '@/features/library/api';
 import { useBadge } from '@/features/notifications/api';
 import { Avatar } from '@/features/profile/parts';
 import { supabase } from '@/lib/supabaseClient';
-import LiquidAdd from './LiquidAdd';
+import { OPEN_SEARCH } from './openAdd';
+import type { OpenSearch } from './openAdd';
 
+const SearchScreen = lazy(() => import('./SearchScreen'));
 const NotificationsPanel = lazy(() => import('@/features/notifications/NotificationsPage'));
 
 type Me = { username: string; profile_image_url: string | null; avatar_color: string | null };
@@ -40,14 +42,12 @@ function useMe() {
   return me;
 }
 
-/** The one bar every signed-in screen shares: pages, add, notifications, profile. */
+/** The one bar every signed-in screen shares: pages, search, notifications, profile. */
 export default function TopBar({ inert }: { inert: boolean }) {
   const navigate = useNavigate();
   const { pathname, state } = useLocation();
-  const plus = useRef<HTMLSpanElement>(null);
-  const toggle = useRef<(() => void) | null>(null);
-  const [adding, setAdding] = useState(false);
-  const [covered, setCovered] = useState(false);
+  const [search, setSearch] = useState<OpenSearch | null>(null);
+  const searchButton = useRef<HTMLButtonElement>(null);
   const badge = useBadge();
   const me = useMe();
   const [shelf, setShelf] = useState(() => ({ uid: libraryOwner(), count: cachedLibrary().length }));
@@ -66,6 +66,29 @@ export default function TopBar({ inert }: { inert: boolean }) {
     const { notes: _, ...usr } = h.usr;
     window.history.replaceState({ ...h, usr }, '');
   }, [landed]);
+
+  useEffect(() => {
+    const on = (e: Event) => {
+      setNotes(false);
+      setSearch((e as CustomEvent<OpenSearch>).detail);
+    };
+    window.addEventListener(OPEN_SEARCH, on);
+    return () => window.removeEventListener(OPEN_SEARCH, on);
+  }, []);
+  useEffect(() => {
+    if (inert) return;
+    const on = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
+      if ((e.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
+      // a question already on screen gets answered first
+      if (document.querySelector('[aria-modal=true]')) return;
+      e.preventDefault();
+      setNotes(false);
+      setSearch({ type: null, query: '' });
+    };
+    document.addEventListener('keydown', on);
+    return () => document.removeEventListener('keydown', on);
+  }, [inert]);
 
   const mine = me && pathname.toLowerCase() === `/@${me.username.toLowerCase()}`;
 
@@ -89,21 +112,17 @@ export default function TopBar({ inert }: { inert: boolean }) {
 
         <div className="ml-auto flex shrink-0 items-center gap-2.5">
           <button
+            ref={searchButton}
             type="button"
-            aria-label="Add something"
-            aria-expanded={adding}
-            title="Add something"
-            onClick={() => toggle.current?.()}
-            className="cursor-pointer rounded-control"
+            aria-label="Search"
+            aria-expanded={!!search}
+            aria-keyshortcuts="/"
+            onClick={() => setSearch({ type: null, query: '' })}
+            className="flex h-10.5 cursor-pointer items-center gap-3 rounded-control bg-raised px-3.5 text-body font-semibold text-white/75 transition-colors hover:bg-overlay hover:text-white min-[1180px]:w-65"
           >
-            {/* while the picker is up, LiquidAdd draws the + in its place */}
-            <span
-              ref={plus}
-              className="flex h-10 w-11 items-center justify-center rounded-control bg-coral text-ink-inverse transition-colors hover:bg-coral-hover"
-              style={{ opacity: covered ? 0 : 1 }}
-            >
-              <HugeiconsIcon icon={PlusSignIcon} size={20} strokeWidth={2.6} />
-            </span>
+            <HugeiconsIcon icon={Search01Icon} size={18} strokeWidth={2.2} />
+            Search
+            <kbd className="ml-auto hidden rounded-[4px] border border-white/25 px-1.5 font-sans text-micro min-[1180px]:block">/</kbd>
           </button>
 
           <button
@@ -135,12 +154,20 @@ export default function TopBar({ inert }: { inert: boolean }) {
         </div>
       </header>
 
-      <LiquidAdd
-        anchor={() => plus.current}
-        toggle={toggle}
-        onPhase={p => setAdding(p !== 'closed')}
-        onCovered={setCovered}
-      />
+      {search && (
+        <Suspense fallback={null}>
+          <SearchScreen
+            // asked for again while open, say with other words: start over
+            key={`${search.type}:${search.query}`}
+            start={search}
+            onClose={() => {
+              setSearch(null);
+              // opened with / there is nothing else to hand focus back to
+              requestAnimationFrame(() => document.activeElement === document.body && searchButton.current?.focus());
+            }}
+          />
+        </Suspense>
+      )}
       {notes && (
         <Suspense fallback={null}>
           <NotificationsPanel onClose={() => setNotes(false)} />

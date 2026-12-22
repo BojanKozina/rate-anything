@@ -1,134 +1,66 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
-import { PageLoader, Skeleton } from '@/components/Skeleton';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
-import { supabase } from '@/lib/supabaseClient';
+import { Cover, Spinner, TOAST, UNDO } from '@/components/controls';
+import { CoverTint } from '@/components/coverTint';
+import { NotFound, ServerError } from '@/components/errors/pages';
+import { ChevronDown, Heart } from '@/components/icons';
+import { useDialog, useMenu } from '@/components/overlay';
+import { PageLoader, Skeleton } from '@/components/Skeleton';
+import { StarPicker } from '@/components/stars';
+import { CATS } from '@/features/home/homeData';
+import { fetchPicks } from '@/features/home/widgets/data';
+import type { Pick } from '@/features/home/widgets/data';
 import {
   CREDIT_ROLES,
+  REVIEW_PAGE,
   STATUS,
   STATUS_META,
   STATUS_ORDER,
   cacheCover,
   castPhoto,
   detailError,
+  enrichThinCatalogDetail,
   errText,
   fetchGameDetail,
   finishedLabel,
   openSeriesBook,
   releaseState,
   removeFromLibrary,
-  REVIEW_PAGE,
-  shelfWrite,
   saveReview,
-  deleteReview,
-  enrichThinCatalogDetail,
   setShelfState,
-  shelveMedia,
+  shelfWrite,
   statusLabel
 } from '@/features/library/api';
-import { BODY_MAX, TITLE_MAX, over, overflowNote } from '@/features/library/review';
-import { StatusOptions } from '@/features/library/StatusOptions';
-import { CATS } from '@/features/home/homeData';
 import type { Asset, Finish, GameDetail, MediaType, ShelfPatch, Status } from '@/features/library/api';
-import { Check, ChevronDown, Close, Heart, Play, Star } from '@/components/icons';
-import { StarPicker, Stars } from '@/components/stars';
-import { DASHED, MENU, Picker, Spinner, TOAST, UNDO, activeEdge } from '@/components/controls';
-import type { Option } from '@/components/controls';
-import { useDialog, useMenu } from '@/components/overlay';
-import { useReducedMotion } from '@/components/motion';
-import { NotFound, ServerError } from '@/components/errors/pages';
-import { createPortal } from 'react-dom';
-import { Toast } from '@/features/notifications/parts';
-import { mute, mutedIds, undoBlock, unmute } from '@/features/profile/safety';
-import { ActionMenu, BIN_ICON, BlockDialog, MoreMenu as PersonMenu, PEN_ICON, ReportDialog } from '@/features/profile/safetyUi';
-import type { Who } from '@/features/profile/safetyUi';
+import { FinishPopup } from '@/features/library/FinishDialog';
+import { MENU_ROW, StatusOptions } from '@/features/library/StatusOptions';
+import { BODY_MAX, TITLE_MAX, over, overflowNote } from '@/features/library/review';
+import { saveShelf } from '@/features/profile/api';
+import { supabase } from '@/lib/supabaseClient';
+import { ON_REVIEW, Reviews } from './Reviews';
+import { Stage } from './Stage';
+import { CORAL, DROP, EDGE, Expandable, HEAD } from './parts';
 
-/** Shown when a catalog row predates external_source being stored. */
-const SOURCE_LABEL: Record<MediaType, string> = { game: 'IGDB', movie: 'TMDb', book: 'Hardcover' };
+const SOURCE_LABEL: Record<MediaType, string> = { game: 'IGDB', movie: 'TMDB', book: 'Hardcover' };
+const KIND: Record<MediaType, string> = { game: 'Game', movie: 'Movie', book: 'Book' };
+/** Each source's score on its own scale; all three are stored out of 100. */
+const sourceScore = (type: MediaType, n: number) =>
+  type === 'game' ? String(Math.round(n)) : (n / (type === 'movie' ? 10 : 20)).toFixed(1);
 /** Fewer than this and the source's score says more about who voted than about the title. */
 const MIN_RATINGS = 10;
-/** A frame grabbed from the thing itself, whatever the thing is. */
-const SHOTS_LABEL: Record<MediaType, string> = { game: 'Screenshots', movie: 'Stills', book: 'Images' };
-/** Opens the nudge to write the first review, so it has to match the medium. */
-const DID_IT: Record<MediaType, string> = { game: 'Played it?', movie: 'Seen it?', book: 'Read it?' };
-/** Above this many names, "Full cast" is offered: fewer than this fits one row on
- *  any sane width, so the toggle would reveal nothing. */
+/** Above this many names, "Full cast" is offered. */
 const CAST_PREVIEW = 8;
-const CORAL =
-  'h-10 cursor-pointer rounded-control bg-coral px-[18px] text-body font-bold text-ink-inverse hover:bg-coral-hover';
-const PANEL = 'rounded-control border border-white/8 bg-panel/62';
-const HEAD = 'text-title font-bold';
-// rgba() inside an arbitrary value makes Tailwind drop the rule, so the ring is hex-alpha
+/** Long titles step down so four lines always fit beside the cover. */
+const titleSize = (n: number) => (n > 90 ? 32 : n > 44 ? 42 : n > 22 ? 62 : n > 14 ? 78 : 96);
 const FIELD =
-  'bg-sunk text-body text-white outline-none rounded-control border border-line ' +
-  'transition-[border-color,box-shadow] duration-150 placeholder:text-ink-faint ' +
-  'focus:border-coral focus:shadow-ring';
-const AVATAR_BG = ['var(--color-gold)', 'var(--color-games)', 'var(--color-coral)', 'var(--color-status-finished)', 'var(--color-books)'];
-// only states that say something about having played it belong on a review
-const ON_REVIEW: Status[] = [STATUS.inProgress, STATUS.finished, STATUS.gaveUp];
-const RV_SORTS = ['Most recent', 'Highest rated', 'Lowest rated'] as const;
-type RvSort = (typeof RV_SORTS)[number];
-/** A review body is user text with no spaces guaranteed, so it has to be allowed
- *  to break mid-word; without this one unbroken run widens the whole column. */
-const PROSE = '[overflow-wrap:anywhere] whitespace-pre-line';
-type Review = GameDetail['reviews'][number];
-/** Own review first, then whatever order the fetch gave (newest first). */
-const mineFirst = (userId: string) => (a: Review, b: Review) =>
-  Number(b.user_id === userId) - Number(a.user_id === userId);
-const SPOILER_BADGE =
-  'w-fit rounded-control border border-coral/25 bg-coral/14 px-2 py-0.5 ' +
-  'text-micro font-extrabold text-coral-soft';
-
-const ROW_H = 86;
-const STEP = ROW_H + 10; // row plus gap
-const VIEW_H = 3.5 * ROW_H + 3 * 10; // three rows and half of the next
-
-/** A watch URL carries only the id; IGDB supplies the name, stored on the asset. */
-const ytId = (url: string) => {
-  try {
-    return new URL(url).searchParams.get('v') ?? '';
-  } catch {
-    return '';
-  }
-};
-/** maxresdefault.jpg is 1280x720 and exists far more reliably than the webp copies —
- *  measured across this library's own trailers, webp was a 120x90 grey placeholder for
- *  three of five while every jpg size was real. A sub-720p upload has no maxres at all,
- *  and YouTube signals that two different ways (a clean 404, or that same placeholder at
- *  HTTP 200), so both are handled. The ref matters because a cached image can finish
- *  before React attaches onLoad, which is why the featured slot stayed grey. */
-function Thumb({ url, big, className }: { url: string; big?: boolean; className?: string }) {
-  const id = ytId(url);
-  const [fallen, setFallen] = useState(false);
-  useEffect(() => setFallen(false), [id]);
-
-  const verify = (img: HTMLImageElement | null) => {
-    if (img && !fallen && img.complete && img.naturalWidth > 0 && img.naturalWidth <= 120) {
-      setFallen(true);
-    }
-  };
-
-  return (
-    <img
-      ref={verify}
-      src={
-        fallen
-          ? `https://i.ytimg.com/vi/${id}/hqdefault.jpg`
-          : `https://i.ytimg.com/vi/${id}/${big ? 'maxresdefault' : 'mqdefault'}.jpg`
-      }
-      alt=""
-      loading="lazy"
-      className={className}
-      onError={() => setFallen(true)}
-      onLoad={e => verify(e.currentTarget)}
-    />
-  );
-}
-const trailerName = (t: Asset, i: number) => t.name || `Trailer ${i + 1}`;
+  'w-full border-0 border-b border-ink/20 bg-transparent py-2 text-ink outline-none! placeholder:text-ink/50 focus:border-coral aria-invalid:border-coral-soft';
+/** The first sentence, for the line under the title. */
+const firstLine = (text: string | null) =>
+  (text ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().split(/(?<=[.!?])\s+(?=[A-Z"“])/)[0];
+const MISSING = 'missing';
 
 /** One page for every medium: the catalog row, the shelf row and the review list are
  *  the same shape whatever it is. `type` only picks the wording and the credit roles. */
-const MISSING = 'missing';
-
 export default function MediaDetailsPage({ type }: { type: MediaType }) {
   // Keyed on the id: the series strip moves between books on the same route, and a
   // page carried over would show the last book while writing to the next one.
@@ -137,10 +69,6 @@ export default function MediaDetailsPage({ type }: { type: MediaType }) {
 }
 
 function Details({ type }: { type: MediaType }) {
-  const TYPE = type;
-  // the design shows these two roles only, in this order
-  const ROLES = CREDIT_ROLES[type];
-  const ACCENT = `var(--color-${type}s)`;
   const { id } = useParams();
   const navigate = useNavigate();
   const mediaId = Number(id);
@@ -186,8 +114,9 @@ function Details({ type }: { type: MediaType }) {
         : navigate('/home', { state: { page } });
 
   const [userId, setUserId] = useState('');
-  const [muted, setMuted] = useState<ReadonlySet<string>>(new Set());
   const [game, setGame] = useState<GameDetail | null>(null);
+  /** The source is being asked for what this title is missing. */
+  const [filling, setFilling] = useState(false);
   const [err, setErr] = useState('');
   const [saveErr, setSaveErr] = useState('');
   const [composing, setComposing] = useState(false);
@@ -202,17 +131,18 @@ function Details({ type }: { type: MediaType }) {
   }>({ title: '', body: '', spoiler: false, status: null, rating: 0 });
   /** true = just added, false = just removed, null = no toast. */
   const [favNote, setFavNote] = useState<boolean | null>(null);
-  const reducedMotion = useReducedMotion();
   const [pop, setPop] = useState(false);
   const favTimer = useRef<number | null>(null);
   /** Set when hearting an unshelved game had to create the shelf row, so Undo can
    *  take it back out instead of leaving a Not started game nobody added. */
   const addedByHeart = useRef(false);
   const [draftErr, setDraftErr] = useState('');
-  const [revealed, setRevealed] = useState<number[]>([]);
-  const rv = useReviewFilters();
   const [picking, setPicking] = useState(false);
   const [confirming, setConfirming] = useState(false);
+  /** The finish question is open, and what to do once it is answered: rating or
+   *  reviewing something you have not started means you finished it. */
+  const [asking, setAsking] = useState<{ rating?: number; write?: boolean } | null>(null);
+  const [peek, setPeek] = useState(0);
   const composer = useRef<HTMLFormElement>(null);
 
   /** How many reviews the last fetch asked for. A ref, so the reloads after posting
@@ -224,12 +154,14 @@ function Details({ type }: { type: MediaType }) {
   const enrich = useCallback(
     (detail: GameDetail, uid: string, wantCovers = false) => {
       const reqId = loadReq.current;
+      setFilling(true);
       void enrichThinCatalogDetail(type, detail, wantCovers)
         .then(updated => (updated ? fetchGameDetail(mediaId, uid, reviewCap.current) : null))
         .then(full => {
           if (full && reqId === loadReq.current) setGame(full);
         })
-        .catch(() => {});
+        .catch(() => {})
+        .finally(() => reqId === loadReq.current && setFilling(false));
     },
     [mediaId, type]
   );
@@ -267,7 +199,9 @@ function Details({ type }: { type: MediaType }) {
   }, [load]);
 
   useEffect(() => {
-    if (composing) composer.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    if (!composing) return;
+    composer.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    composer.current?.querySelector<HTMLInputElement>('input[type=text]')?.focus({ preventScroll: true });
   }, [composing]);
 
   useEffect(() => () => {
@@ -289,35 +223,33 @@ function Details({ type }: { type: MediaType }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownReview]);
 
-  useEffect(() => {
-    mutedIds().then(setMuted).catch(() => {});
-  }, []);
-
   if (err === MISSING) return <NotFound />;
   if (err && !game) return <ServerError onRetry={async () => !!userId && !!(await load(userId))} />;
-  // An empty box for the second the fetch takes reads as a page that has broken, not
-  // one that is working. Same shell, so the back arrow is there throughout.
+  // Same shell while it loads, so the way back is there throughout.
   if (!game)
     return (
       <Shell type={type} to={backTo} onBack={back}>
-        <HereTitle.Provider value="">
-          <PageLoader loading skeleton={<MediaSkeleton />} cell={PAGE_CELL} onTimeout={() => setErr('Timed out')} />
-        </HereTitle.Provider>
+        <PageLoader loading skeleton={<MediaSkeleton />} onTimeout={() => setErr('Timed out')} />
       </Shell>
     );
 
   const myReview = game.reviews.find(r => r.user_id === userId) ?? null;
   const rating = game.mine?.rating ?? 0;
+  const status = game.mine?.status ?? null;
   const cover = (game.mine?.coverAssetId
     ? game.covers.find(c => c.id === game.mine!.coverAssetId)?.path
     : null) ?? game.covers[0]?.path ?? null;
-  const credits = ROLES.flatMap((role, idx) =>
-    game.credits.filter(c => c.role === role).slice(0, idx === 1 ? 2 : 3)
-  );
-  const madeBy = game.credits.find(c => c.role === ROLES[0])?.name;
-  const releasedBy = game.credits.find(c => c.role === ROLES[1])?.name;
-  const meta = [game.releaseDate?.slice(0, 4), madeBy, releasedBy].filter(Boolean).join(' · ');
   const out = releaseState(game.releaseDate);
+  // the design shows these two roles only, in this order
+  const credits = CREDIT_ROLES[type]
+    .map((role, i) => ({ role, names: [...new Set(game.credits.filter(c => c.role === role).map(c => c.name))].slice(0, i ? 2 : 3) }))
+    .filter(c => c.names.length);
+  const year = game.releaseDate?.slice(0, 4);
+  const meta = [KIND[type], year, credits.find(c => c.role === CREDIT_ROLES[type][0])?.names[0]].filter(Boolean).join(', ');
+  const line = firstLine(game.description || game.summary);
+  const themes = game.themes.filter(t => t.accuracy > 0.1).slice(0, 6);
+  const about = [game.description, game.summary].filter((t, i, a): t is string => !!t && a.indexOf(t) === i);
+  const scored = game.externalRating !== null && (game.externalRatingCount ?? 0) >= MIN_RATINGS;
 
   // search results open here before being added, so there may be no shelf row at all
   const shelved = !!game.mine;
@@ -325,35 +257,21 @@ function Details({ type }: { type: MediaType }) {
    *  control it had: dates move, and stranding somebody's row because a provider
    *  pushed a release back would be worse than the thing this prevents. */
   const shelvable = out.released || shelved;
-  // nothing to say about a game you have not touched yet
-  const untouched = !game.mine?.status || game.mine.status === STATUS.notStarted;
+  const untouched = !status || status === STATUS.notStarted;
   const tooLong = !!over(draft.title, TITLE_MAX) || !!over(draft.body, BODY_MAX);
 
-  // exclude muted reviewers from the summary average, histogram, and recent cards
-  const shownReviews = game.reviews.filter(r => r.user_id === userId || !muted.has(r.user_id));
-  const recent = [...shownReviews].sort(mineFirst(userId)).slice(0, 4);
-  // a trailer whose URL carries no YouTube id would render an empty black player
-  const playable = game.trailers.filter(t => ytId(t.path));
-
-  const counts = [5, 4, 3, 2, 1].map(
-    n => shownReviews.filter(r => Math.round(r.rating) === n).length
-  );
-  const avg = shownReviews.length
-    ? shownReviews.reduce((sum, r) => sum + r.rating, 0) / shownReviews.length
-    : 0;
-
-  const openCompose = () => {
+  const openCompose = (as: Status | null = status, score = rating) => {
     setDraft({
       title: myReview?.title ?? '',
       body: myReview?.body ?? '',
       spoiler: myReview?.spoiler ?? false,
       // an edit reopens what was posted; a new review starts from the shelf
-      status: myReview?.progress ?? game.mine?.status ?? null,
-      rating: myReview?.rating ?? rating
+      status: myReview?.progress ?? as,
+      rating: myReview?.rating ?? score
     });
     setComposing(true);
   };
-
+  const write = !shelvable ? null : () => (untouched && !myReview ? setAsking({ write: true }) : openCompose());
 
   // optimistic: the control should move under the cursor, not after a round-trip
   const patchMine = async (patch: ShelfPatch) => {
@@ -395,9 +313,18 @@ function Details({ type }: { type: MediaType }) {
     }
   };
 
+  const pickRating = (n: number) =>
+    untouched ? setAsking({ rating: n }) : void patchMine({ rating: n === rating ? null : n });
+
+  async function finish(finished: Finish) {
+    const then = asking;
+    setAsking(null);
+    const ok = await patchMine({ status: STATUS.finished, finished, ...(then?.rating ? { rating: then.rating } : {}) });
+    if (ok && then?.write) openCompose(STATUS.finished);
+  }
+
   async function toggleFav(next: boolean) {
-    setPop(true);
-    window.setTimeout(() => setPop(false), 220);
+    setPop(next);
     // the upsert creates the row if liking is the first thing you do here
     const fresh = !game!.mine;
     if (fresh && !shelvable) return; // a heart is the other way onto a shelf
@@ -422,8 +349,6 @@ function Details({ type }: { type: MediaType }) {
     }
     await patchMine({ favourited: back });
   }
-
-  const pickRating = (n: number) => patchMine({ rating: n === rating ? null : n });
 
   async function saveCover(assetId: number | null) {
     const before = game!.mine;
@@ -451,17 +376,6 @@ function Details({ type }: { type: MediaType }) {
     }
   }
 
-  async function addToShelf() {
-    if (!shelvable) return;
-    setSaveErr('');
-    try {
-      await shelveMedia(userId, mediaId, STATUS.notStarted);
-      await load(userId);
-    } catch (e) {
-      setSaveErr(errText(e, `Could not add this ${type}.`));
-    }
-  }
-
   /** Reload rather than patch `mine` to null: the review list has to lose the
    *  removed review too, and `load` already fetches both. */
   async function removeGame() {
@@ -481,7 +395,7 @@ function Details({ type }: { type: MediaType }) {
   }
 
   async function postReview() {
-    if (!draft.rating) return setDraftErr('Pick a star rating for this review first.');
+    if (!draft.rating) return setDraftErr('Pick a star rating first.');
     // The disabled button is a hint, not a rule: Enter in the title field submits the
     // form without the pointer ever going near it.
     const long = overflowNote(draft.title, TITLE_MAX, 'title') || overflowNote(draft.body, BODY_MAX, 'review');
@@ -503,507 +417,344 @@ function Details({ type }: { type: MediaType }) {
     }
   }
 
+  const form = composing && (
+    <form
+      ref={composer}
+      onSubmit={e => {
+        e.preventDefault();
+        postReview();
+      }}
+      className="mb-7 flex flex-col gap-3.5 rounded-xl bg-[#1a1617] px-6 py-5.5"
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+        <b className="text-[20px]">Your review</b>
+        <span className="flex items-center gap-3">
+          <StatusMenu
+            small
+            type={type}
+            options={ON_REVIEW}
+            value={draft.status}
+            onPick={s => setDraft({ ...draft, status: s })}
+          />
+          <span className="-my-1.5 flex items-center py-1.5">
+            <StarPicker
+              value={draft.rating}
+              onPick={(n: number) => setDraft({ ...draft, rating: n })}
+              size={24}
+              gap={6}
+              box="h-9"
+            />
+          </span>
+        </span>
+        <span className="w-full text-[13px] text-ink/62">
+          These belong to the review. Your shelf keeps the status and rating you set above.
+        </span>
+      </div>
+      <input
+        value={draft.title}
+        onChange={e => setDraft({ ...draft, title: e.target.value })}
+        placeholder="Title (optional)"
+        aria-label="Review title (optional)"
+        aria-describedby="rv-title-count rv-title-error"
+        aria-invalid={!!over(draft.title, TITLE_MAX)}
+        className={`${FIELD} text-[18px] font-bold`}
+      />
+      <Limit id="rv-title" value={draft.title} max={TITLE_MAX} what="title" />
+      <textarea
+        value={draft.body}
+        onChange={e => setDraft({ ...draft, body: e.target.value })}
+        placeholder="What stuck with you?"
+        aria-label="Your review"
+        rows={4}
+        aria-describedby="rv-body-count rv-body-error"
+        aria-invalid={!!over(draft.body, BODY_MAX)}
+        className={`${FIELD} resize-y text-[16px] leading-[1.55]`}
+      />
+      <Limit id="rv-body" value={draft.body} max={BODY_MAX} what="review" />
+      <label className="flex w-fit cursor-pointer select-none items-center gap-2.5 text-[14px] font-bold">
+        <input
+          type="checkbox"
+          checked={draft.spoiler}
+          onChange={e => setDraft({ ...draft, spoiler: e.target.checked })}
+          className="ckb"
+        />
+        Contains spoilers
+      </label>
+      {draftErr && <span role="alert" className="text-[14px] text-coral-soft">{draftErr}</span>}
+      <div className="flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={() => {
+            setComposing(false);
+            setDraftErr('');
+          }}
+          className={EDGE}
+        >
+          Cancel
+        </button>
+        <button
+          type="submit"
+          disabled={tooLong}
+          title={tooLong ? 'Trim it under the limit first' : undefined}
+          className={CORAL}
+        >
+          Post review
+        </button>
+      </div>
+    </form>
+  );
+
   return (
     <Shell cover={cover} type={type} to={backTo} onBack={back}>
-      <HereTitle.Provider value={game.name}>
-      <PageLoader loading={false} skeleton={<MediaSkeleton />} cell={PAGE_CELL}>
-      {/* hero */}
-      {/* z-50, not z-10: the action bar below uses backdrop-filter, which opens a
-          stacking context, and the finish-date panel is tall enough to overlap the
-          sections after this one. */}
-      <section className="relative z-50 flex flex-wrap items-end gap-11">
-        <div className="flex w-65 shrink-0 flex-col gap-2.5">
-          {cover ? (
-            <img src={cover} alt="" className="w-full rounded-control shadow-lifted" />
-          ) : (
-            <div className="aspect-3/4 w-full rounded-control bg-white/6" />
-          )}
-          {shelved && game.covers.length > 0 && (
-            <button
-              type="button"
-              onClick={() => { setPicking(true); if (userId) enrich(game, userId, true); }}
-              className="flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-control border border-white/16 bg-panel/70 text-meta font-bold backdrop-blur-[10px] hover:bg-raised/90"
-            >
-              <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <circle cx="8.5" cy="8.5" r="1.5" />
-                <path d="M21 15l-5-5L5 21" />
-              </svg>
-              Change cover
-              {game.covers.length > 1 && <span className="text-white/50">{game.covers.length}</span>}
-            </button>
-          )}
-        </div>
-        <div className="flex min-w-80 flex-1 flex-col gap-4">
-          <h1 className="text-hero font-extrabold">{game.name}</h1>
-          {game.seriesName && (
-            <div className="-mt-2 text-body text-white/72">
-              {game.seriesPosition ? <span className="font-bold">#{game.seriesPosition}</span> : 'Part of'}
-              {game.seriesPosition && game.seriesCount ? ` of ${game.seriesCount}` : ''} in{' '}
-              <span className="font-bold">{game.seriesName}</span>
-            </div>
-          )}
-          {(meta || !out.released) && (
-            <div className="flex flex-wrap items-center gap-2.5 text-body text-white/72">
-              {!out.released && (
-                <span
-                  className="rounded-control px-2 py-0.5 text-meta font-bold text-ink-inverse"
-                  style={{ background: 'var(--color-gold)' }}
-                >
-                  {out.label}
-                </span>
-              )}
-              {meta && <span>{meta}</span>}
-            </div>
-          )}
-
-          <div className="flex flex-wrap items-baseline gap-2">
-            {avg > 0 && (
-              <>
-                <span className="text-section font-extrabold">{avg.toFixed(1)}</span>
-                <Stars n={Math.round(avg * 2) / 2} size={18} />
-              </>
-            )}
-            <span className="text-meta text-ink-muted">
-              {game.reviews.length} {game.reviews.length === 1 ? 'review' : 'reviews'} here
-              {game.externalRating !== null && (game.externalRatingCount ?? 0) >= MIN_RATINGS
-                ? ` · ${SOURCE_LABEL[type]} ${Math.round(game.externalRating)}/100 from ${game.externalRatingCount!.toLocaleString('en-US')} ratings`
-                : ''}
-            </span>
-          </div>
-
-          {/* action bar */}
-          <div className="mt-1.5 flex flex-wrap items-center gap-5 rounded-control border border-white/8 bg-panel/70 p-4 backdrop-blur-[14px]">
-            <StatusMenu
-              askFinish
-              type={type}
-              value={game.mine?.status ?? null}
-              finished={
-                game.mine?.status === STATUS.finished
-                  ? { at: game.mine.finishedAt, precision: game.mine.finishedPrecision }
-                  : null
-              }
-              releasedOn={game.releaseDate}
-              disabled={!shelved}
-              onPick={(status, finished) => patchMine({ status, finished })}
-            />
-
-            <div
-              className={`flex shrink-0 items-center gap-2.5 ${composing || untouched ? 'opacity-40' : ''}`}
-              title={untouched ? 'Set a status before rating this' : undefined}
-            >
-              <span className="whitespace-nowrap text-meta text-ink-muted">Your rating</span>
-              <StarPicker
-                value={rating}
-                onPick={pickRating}
-                size={24}
-                box="h-10"
-                disabled={composing || untouched}
+      <PageLoader loading={false} skeleton={<MediaSkeleton />}>
+        <div className="flex flex-col gap-[var(--gap)]">
+          {/* above the sections after it: the status menu is tall enough to reach them */}
+          <div className="md-cols relative z-20">
+            <div>
+              <Cover
+                key={cover}
+                src={cover}
+                alt={game.name}
+                className={`${type === 'book' ? 'aspect-2/3' : 'aspect-3/4'} w-full rounded-control ring-1 ring-ink/13 motion-safe:animate-[skIn_.35s_ease-out]`}
               />
+              {shelved && game.covers.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPicking(true);
+                    if (userId) enrich(game, userId, true);
+                  }}
+                  className={`${EDGE} mt-3.5 w-full`}
+                >
+                  Change cover {game.covers.length > 1 && <span className="text-ink/62">{game.covers.length}</span>}
+                </button>
+              )}
             </div>
 
-            <div className="ml-auto flex shrink-0 items-center gap-2.5">
-              {/* shown before adding too: liking something shelves it as Not started */}
-              {(
+            <div className="flex min-w-0 flex-col">
+              <div className="flex h-[calc(var(--band)-var(--top))] flex-col justify-end gap-3.5 pb-8.5 max-[1180px]:pb-6.5">
+                <span className="flex items-center gap-2.5 text-[16px] font-bold text-ink/85">
+                  {meta}
+                  {!out.released && (
+                    <span className="rounded-md bg-gold px-2 py-0.5 text-[13px] text-ink-inverse">{out.label}</span>
+                  )}
+                </span>
+                <h1
+                  title={game.name}
+                  className="title-in line-clamp-4 pb-[.08em] font-bold leading-[1.04] tracking-[-0.035em] [overflow-wrap:anywhere]"
+                  style={{ fontSize: `min(${titleSize(game.name.length)}px, var(--h1))` }}
+                >
+                  {game.name}
+                </h1>
+                {line ? (
+                  <p className="line-clamp-2 max-w-200 text-[20px] leading-[1.4] text-ink/90">{line}</p>
+                ) : filling && <Skeleton w="min(420px,70%)" h={18} />}
+                {game.seriesName && (
+                  <span className="text-[16px] font-bold">
+                    {game.seriesPosition
+                      ? `#${game.seriesPosition}${game.seriesCount ? ` of ${game.seriesCount}` : ''} in `
+                      : 'Part of '}
+                    {game.seriesName}
+                  </span>
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-3.5 pb-[18px] pt-6.5">
+                <StatusMenu
+                  value={status}
+                  type={type}
+                  disabled={!shelvable}
+                  onPick={s => (s === STATUS.finished ? setAsking({}) : void patchMine({ status: s }))}
+                  onRemove={shelved ? () => setConfirming(true) : undefined}
+                />
+                <span className="flex items-center gap-2.5" title={shelvable ? undefined : `It is not out yet, so there is no ${type} to rate`}>
+                  <StarPicker
+                    label="Your rating"
+                    value={rating}
+                    onPick={pickRating}
+                    onHover={setPeek}
+                    size={36}
+                    gap={10}
+                    box="h-12"
+                    disabled={!shelvable}
+                  />
+                  <b className="min-w-7.5 text-[20px] tabular-nums text-gold">{(shelvable && peek) || rating || ''}</b>
+                </span>
                 <button
                   type="button"
                   aria-pressed={!!game.mine?.favourited}
                   aria-label={game.mine?.favourited ? 'Remove from favourites' : 'Add to favourites'}
-                  title={game.mine?.favourited ? 'Remove from favourites' : 'Add to favourites'}
-                  onClick={() => toggleFav(!game.mine?.favourited)}
+                  onClick={() => void toggleFav(!game.mine?.favourited)}
                   disabled={!shelvable}
-                  className={`flex h-10 w-10 items-center justify-center rounded-control border transition-colors not-disabled:cursor-pointer not-disabled:hover:border-coral not-disabled:hover:text-coral disabled:cursor-not-allowed disabled:opacity-40 ${
-                    game.mine?.favourited
-                      ? 'border-coral/50 bg-coral/14 text-coral'
-                      : 'border-white/16 text-white/80'
-                  }`}
+                  className={`${EDGE} hover:[&_svg]:text-coral ${game.mine?.favourited ? '!border-coral bg-[#4a2224] text-[#ffb3b3]' : ''}`}
                 >
-                  <Heart
-                    on={game.mine?.favourited}
-                    style={{
-                      transform: pop && !reducedMotion ? 'scale(1.3)' : 'scale(1)',
-                      transition: reducedMotion ? 'none' : 'transform .22s cubic-bezier(.3,1.8,.5,1)'
-                    }}
-                  />
+                  <span className="relative">
+                    <Heart
+                      size={18}
+                      on={game.mine?.favourited}
+                      className={`${game.mine?.favourited ? 'text-coral' : ''} ${pop ? 'motion-safe:animate-[favPop_.45s_ease-out]' : ''}`}
+                    />
+                    {pop && (
+                      <span aria-hidden className="motion-reduce:hidden">
+                        {Array.from({ length: 8 }, (_, i) => (
+                          <i key={i} className="fav-ray" style={{ '--a': `${i * 45}deg` } as React.CSSProperties} />
+                        ))}
+                      </span>
+                    )}
+                  </span>
+                  {game.mine?.favourited ? 'Favourite' : 'Add to favourites'}
                 </button>
+
+                <span className="flex items-center gap-2.5 min-[1181px]:ml-auto">
+                  <button
+                    type="button"
+                    onClick={() => navigate(`/discover?view=tv&seed=${mediaId}`, { state: { tuneSeedTitle: game.name } })}
+                    className={EDGE}
+                  >
+                    Tune Taste TV
+                  </button>
+                  {shelved && <MoreMenu userId={userId} mediaId={mediaId} onRemove={() => setConfirming(true)} />}
+                  <button type="button" onClick={() => write?.()} disabled={!write} className={CORAL}>
+                    {!shelvable ? out.label : myReview ? 'Edit review' : 'Write a review'}
+                  </button>
+                </span>
+              </div>
+
+              {(scored || status === STATUS.finished) && (
+                <div className="mb-6.5 flex min-h-10 flex-wrap items-center gap-x-6.5 gap-y-1 text-[15px]">
+                  {scored && (
+                    <span>
+                      <b className="text-[20px]">{SOURCE_LABEL[type]} {sourceScore(type, game.externalRating!)}</b>
+                      <span className="text-ink/62">, {game.externalRatingCount!.toLocaleString('en-US')} ratings</span>
+                    </span>
+                  )}
+                  {status === STATUS.finished && (
+                    <span className="text-ink/62">
+                      {statusLabel(status, type)}{' '}
+                      <button
+                        type="button"
+                        onClick={() => setAsking({})}
+                        className="cursor-pointer text-[14px] font-bold text-ink underline decoration-ink/35 underline-offset-4 hover:decoration-ink"
+                      >
+                        {finishedLabel(game.mine!.finishedAt, game.mine!.finishedPrecision) || 'No date. Add one'}
+                      </button>
+                    </span>
+                  )}
+                </div>
               )}
-              {shelved && <MoreMenu onRemove={() => setConfirming(true)} />}
-              {shelved ? (
-                <button
-                  type="button"
-                  onClick={openCompose}
-                  disabled={untouched}
-                  title={untouched ? 'Set a status before reviewing this' : undefined}
-                  className={`${CORAL} whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-coral`}
-                >
-                  {myReview ? 'Edit review' : 'Write a review'}
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={addToShelf}
-                  disabled={!shelvable}
-                  title={shelvable ? undefined : `${out.label} — there is no ${type} to shelve yet`}
-                  className={`${CORAL} whitespace-nowrap disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-coral`}
-                >
-                  {shelvable ? `Add ${type}` : out.label}
-                </button>
+              {saveErr && <p role="alert" className="mb-4 text-[14px] text-coral-soft">{saveErr}</p>}
+              {detailError(mediaId) && (
+                <p className="mb-4 text-[14px] text-coral-soft">
+                  Some details could not be saved, so parts of this page may be missing. Open it from search to try again.
+                </p>
               )}
+
+              {themes.length ? (
+                <div className="grid grid-cols-2 gap-x-12 gap-y-[18px] max-[1180px]:grid-cols-1 max-[1180px]:gap-y-3">
+                  {themes.map(t => (
+                    <div key={t.name} className="grid grid-cols-[minmax(0,216px)_minmax(80px,1fr)] items-center gap-3.5 text-[14px] font-bold leading-tight">
+                      {t.name}
+                      <span className="h-2 overflow-hidden rounded bg-ink/9">
+                        <span className="block h-full" style={{ width: `${Math.round(t.accuracy * 100)}%`, background: `var(--color-${type}s)` }} />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : filling ? <div className="md-lines h-21" /> : <span className="text-ink/62">No themes yet</span>}
             </div>
           </div>
-          {saveErr && <p className="text-meta text-coral-soft">{saveErr}</p>}
-          {detailError(mediaId) && (
-            <p className="text-meta text-coral-soft">
-              Some details could not be saved, so parts of this page may be missing.
-              Re-open it from the add sheet to try again.
-            </p>
-          )}
+
+          {game.series.length > 1 && <Series list={game.series} name={game.seriesName} here={game.externalId} />}
+
+          <Stage type={type} trailers={game.trailers} shots={game.screenshots} />
+
+          {game.cast.length > 0 && <Cast list={game.cast} />}
+
+          <div className="md-cols">
+            <div className="flex min-w-0 flex-col gap-9">
+              <section>
+                <h2 className={`${HEAD} mb-3.5`}>About</h2>
+                {about.length ? (
+                  <Expandable lines={12} className="text-pretty text-[16px] leading-[1.6] text-ink/82 [overflow-wrap:anywhere]">
+                    {about.map(t => <p key={t} className="mb-3 last:mb-0">{t.replace(/<[^>]+>/g, ' ')}</p>)}
+                  </Expandable>
+                ) : filling ? <div className="md-lines h-45" /> : <p className="text-[16px] text-ink/82">That’s all we could find on this one.</p>}
+              </section>
+              {(credits.length > 0 || year) && (
+                <section>
+                  <h2 className={`${HEAD} mb-3.5`}>Credits</h2>
+                  <dl className="grid grid-cols-[84px_minmax(0,1fr)] gap-x-3 gap-y-3 text-[15px]">
+                    {credits.map(c => <Fact key={c.role} label={c.role}>{c.names.join(', ')}</Fact>)}
+                    {year && (
+                      <Fact label={type === 'book' ? 'published' : 'released'}>
+                        {/* the import stores 1 January when only the year is known */}
+                        {game.releaseDate!.endsWith('-01-01') ? year : new Date(`${game.releaseDate!.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, {
+                          year: 'numeric', month: 'long', day: 'numeric'
+                        })}
+                      </Fact>
+                    )}
+                  </dl>
+                </section>
+              )}
+            </div>
+            <Reviews
+              reviews={game.reviews}
+              type={type}
+              title={game.name}
+              userId={userId}
+              mediaId={mediaId}
+              more={game.moreReviews}
+              composer={form}
+              onMore={() => void loadOlderReviews()}
+              onWrite={write}
+              onChanged={() => void load(userId)}
+            />
+          </div>
+
+          <Similar mediaId={mediaId} state={opener} />
         </div>
-      </section>
+      </PageLoader>
 
-      {game.series.length > 1 && (
-        <Series list={game.series} name={game.seriesName} here={game.externalId} />
+      {asking && (
+        <FinishPopup
+          item={{ title: game.name, type, releaseDate: game.releaseDate, cover }}
+          saved={status === STATUS.finished ? { at: game.mine!.finishedAt, precision: game.mine!.finishedPrecision } : null}
+          onClose={() => setAsking(null)}
+          onPick={f => void finish(f)}
+        />
       )}
-
-      {game.cast.length > 0 && <Cast list={game.cast} />}
-
-      {playable.length > 0 && <Trailers list={playable} />}
-
       {picking && (
         <CoverPicker
           covers={game.covers}
+          type={type}
           currentId={game.mine?.coverAssetId ?? game.covers[0]?.id ?? null}
-          title={game.name}
           onClose={() => setPicking(false)}
-          onSave={saveCover}
+          // the default cover is stored as null, so picking it clears the column
+          onPick={id => void saveCover(id === game.covers[0]?.id ? null : id)}
         />
       )}
-
       {confirming && (
-        <ConfirmRemove
-          title={game.name}
-          hasReview={!!myReview}
-          onCancel={() => setConfirming(false)}
-          onConfirm={removeGame}
-        />
+        <ConfirmRemove title={game.name} hasReview={!!myReview} onCancel={() => setConfirming(false)} onConfirm={removeGame} />
       )}
-
-      {/* screenshots — the whole section goes away when there are none */}
-      {game.screenshots.length > 0 && (
-        <section className="flex flex-col gap-4">
-          <h2 className={HEAD}>{SHOTS_LABEL[type]}</h2>
-          <div className="flex gap-4 overflow-x-auto pb-1.5 [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin">
-            {game.screenshots.map(sc => (
-              <img
-                key={sc.id}
-                src={sc.path}
-                alt=""
-                loading="lazy"
-                className="aspect-video w-85 shrink-0 rounded-control border border-white/8 object-cover"
-              />
-            ))}
-          </div>
-        </section>
-      )}
-
-      <div className="grid items-start gap-12 [grid-template-columns:repeat(auto-fit,minmax(min(100%,420px),1fr))]">
-        <div className="flex flex-col gap-10">
-          <section className="flex flex-col gap-3.5">
-            <h2 className={HEAD}>About</h2>
-            {game.description && (
-              <p className="text-pretty text-body leading-[1.6] text-white/85">{game.description}</p>
-            )}
-            {game.summary && (
-              <p className="text-pretty text-body leading-[1.6] text-white/65">{game.summary}</p>
-            )}
-            {!game.description && !game.summary && (
-              <p className="text-body leading-[1.6] text-white/45">No description on file for this one.</p>
-            )}
-          </section>
-
-          {game.themes.length > 0 && (
-            <section className="flex flex-col gap-3.5">
-              <h2 className={HEAD}>Themes</h2>
-              <div className="flex flex-col gap-3">
-                {game.themes.map(t => (
-                  <div key={t.name} className="grid items-center gap-3.5 [grid-template-columns:160px_1fr_44px]">
-                    <span className="truncate text-body font-semibold">{t.name}</span>
-                    <span className="h-1.5 overflow-hidden rounded-[1px] bg-white/8">
-                      <span
-                        className="block h-full rounded-[1px]"
-                        style={{ width: `${Math.round(t.accuracy * 100)}%`, background: ACCENT }}
-                      />
-                    </span>
-                    <span className="text-right text-meta tabular-nums text-ink-muted">
-                      {Math.round(t.accuracy * 100)}%
-                    </span>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {credits.length > 0 && (
-            <section className="flex flex-col gap-3.5">
-              <h2 className={HEAD}>Credits</h2>
-              <div className="grid gap-3 [grid-template-columns:repeat(2,minmax(0,1fr))]">
-                {credits.map((c, i) => (
-                  <div key={`${c.role}-${c.name}-${i}`} className={`${PANEL} flex flex-col gap-1 p-3.5`}>
-                    <span className="text-meta font-semibold text-ink-muted">
-                      {c.role}
-                    </span>
-                    <span className="text-body font-bold">{c.name}</span>
-                  </div>
-                ))}
-              </div>
-              {game.releaseDate && (
-                <div className="text-body text-ink-muted">
-                  Released{' '}
-                  {/* the import stores 1 January when only the year is known */}
-                  {game.releaseDate.endsWith('-01-01') ? game.releaseDate.slice(0, 4) : new Date(game.releaseDate).toLocaleDateString(undefined, {
-                    year: 'numeric',
-                    month: 'long',
-                    day: 'numeric'
-                  })}
-                </div>
-              )}
-            </section>
-          )}
-        </div>
-
-        {/* reviews */}
-        <section className="flex flex-col gap-5">
-          <div className="flex items-baseline justify-between gap-3">
-            <h2 className={HEAD}>Recent reviews</h2>
-            <span className="text-body text-ink-muted">
-              {shownReviews.length} {shownReviews.length === 1 ? 'review' : 'reviews'}
-            </span>
-          </div>
-
-          {shownReviews.length > 0 && (
-            <div className="flex flex-col gap-1.5">
-              {[5, 4, 3, 2, 1].map((n, i) => {
-                const pct = Math.round((counts[i] / shownReviews.length) * 100);
-                return (
-                  <div
-                    key={n}
-                    className="grid items-center gap-2.5 text-meta text-ink-muted [grid-template-columns:28px_1fr_44px]"
-                  >
-                    <span className="flex items-center gap-1 tabular-nums">{n}<Star size={11} on className="text-gold" /></span>
-                    <span className="h-2 overflow-hidden rounded-[1px] bg-white/8">
-                      <span className="block h-full rounded-[1px] bg-gold" style={{ width: `${pct}%` }} />
-                    </span>
-                    <span className="text-right tabular-nums">{pct}%</span>
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {shownReviews.length === 0 && !composing && (
-            <div className="flex flex-col items-center gap-2 rounded-control border-[1.5px] border-dashed border-white/16 bg-panel/50 px-5 py-8 text-center">
-              <span className="text-body font-bold">No reviews yet</span>
-              <span className="text-pretty text-body text-ink-muted">
-                {DID_IT[type]} Be the first to say what you thought.
-              </span>
-              {!untouched && (
-                <button type="button" onClick={openCompose} className={`${CORAL} mt-1.5`}>
-                  Write the first review
-                </button>
-              )}
-            </div>
-          )}
-
-          {composing && (
-            <form
-              ref={composer}
-              onSubmit={e => {
-                e.preventDefault();
-                postReview();
-              }}
-              className="flex flex-col gap-3 rounded-control border border-coral/35 bg-panel/80 p-4"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
-                <span className="text-body font-bold">Your review</span>
-                <span className="flex items-center gap-3">
-                  <StatusMenu
-                    compact
-                    type={type}
-                    options={ON_REVIEW}
-                    value={draft.status}
-                    onPick={s => setDraft({ ...draft, status: s })}
-                  />
-                  <span className="-my-1.5 flex items-center py-1.5">
-                    <StarPicker
-                      value={draft.rating}
-                      onPick={(n: number) => setDraft({ ...draft, rating: n })}
-                      size={18}
-                      box="h-8"
-                    />
-                  </span>
-                </span>
-                <span className="w-full text-micro text-ink-faint">
-                  These belong to the review. Your shelf keeps the status and rating you set above.
-                </span>
-              </div>
-              <input
-                value={draft.title}
-                onChange={e => setDraft({ ...draft, title: e.target.value })}
-                placeholder="Title (optional)"
-                aria-label="Review title (optional)"
-                aria-describedby="rv-title-count rv-title-error"
-                aria-invalid={!!over(draft.title, TITLE_MAX)}
-                className={`${FIELD} h-11 px-3 ${over(draft.title, TITLE_MAX) ? '!border-coral-soft' : ''}`}
-              />
-              <Limit id="rv-title" value={draft.title} max={TITLE_MAX} what="title" />
-              <textarea
-                value={draft.body}
-                onChange={e => setDraft({ ...draft, body: e.target.value })}
-                placeholder="What stuck with you?"
-                aria-label="Your review"
-                rows={4}
-                aria-describedby="rv-body-count rv-body-error"
-                aria-invalid={!!over(draft.body, BODY_MAX)}
-                className={`${FIELD} resize-y p-3 leading-[1.5] ${
-                  over(draft.body, BODY_MAX) ? '!border-coral-soft' : ''
-                }`}
-              />
-              <Limit id="rv-body" value={draft.body} max={BODY_MAX} what="review" />
-              <label className="flex w-fit cursor-pointer select-none items-center gap-2.5 text-meta text-ink-muted">
-                <input
-                  type="checkbox"
-                  checked={draft.spoiler}
-                  onChange={e => setDraft({ ...draft, spoiler: e.target.checked })}
-                  className="h-4 w-4 cursor-pointer rounded-control accent-coral"
-                />
-                Contains spoilers
-              </label>
-              {draftErr && <span className="text-meta text-coral-soft">{draftErr}</span>}
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setComposing(false);
-                    setDraftErr('');
-                  }}
-                  className="h-10 cursor-pointer rounded-control border border-white/16 px-4 text-body font-semibold hover:bg-white/6"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={tooLong}
-                  title={tooLong ? 'Trim it under the limit first' : undefined}
-                  className={`${CORAL} disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-coral`}
-                >
-                  Post review
-                </button>
-              </div>
-            </form>
-          )}
-
-          {game.reviews.length > 0 && (
-            <>
-              <div className="flex flex-col gap-3">
-                {recent.map(r => (
-                  <ReviewCard
-                    key={r.id}
-                    r={r}
-                    type={TYPE}
-                    mine={r.user_id === userId}
-                    revealed={revealed.includes(r.id)}
-                    reveal={() => setRevealed(v => [...v, r.id])}
-                  />
-                ))}
-              </div>
-              <button
-                type="button"
-                onClick={() => document.getElementById('all-reviews')?.scrollIntoView({ behavior: 'smooth' })}
-                className="flex h-10 w-full cursor-pointer items-center justify-center gap-2 rounded-control border border-white/16 bg-panel/70 text-meta font-bold transition-colors hover:border-coral hover:bg-coral/12"
-              >
-                See all reviews
-                <ChevronDown size={14} />
-              </button>
-            </>
-          )}
-        </section>
-      </div>
-
-      {game.reviews.length > 0 && (
-        <AllReviews
-          reviews={game.reviews}
-          type={TYPE}
-          userId={userId}
-          revealed={revealed}
-          reveal={id => setRevealed(v => (v.includes(id) ? v : [...v, id]))}
-          more={game.moreReviews}
-          onMore={loadOlderReviews}
-          state={rv}
-          mediaId={mediaId}
-          onEdit={openCompose}
-          onChanged={() => void load(userId)}
-        />
-      )}
-
       {/* fixed, so it reads the same wherever the page happens to be scrolled */}
       {favNote !== null && (
-        <div
-          role="status"
-          className={TOAST}
-        >
+        <div role="status" className={TOAST}>
           <Heart size={16} on={favNote} className="shrink-0 text-coral" />
-          <span>
-            {game.name} {favNote ? 'added to' : 'removed from'} favourites
-          </span>
-          <button
-            type="button"
-            onClick={undoFav}
-            className={UNDO}
-          >
-            Undo
-          </button>
+          <span>{game.name} {favNote ? 'added to' : 'removed from'} favourites</span>
+          <button type="button" onClick={undoFav} className={UNDO}>Undo</button>
         </div>
       )}
-      </PageLoader>
-      </HereTitle.Provider>
     </Shell>
   );
 }
 
-/** The bottom section's controls. Lifted out of AllReviews so a recent card can
- *  clear them on its way to a review that a filter would otherwise hide. */
-function useReviewFilters() {
-  const [rating, set1] = useState('any');
-  const [who, set2] = useState('all');
-  const [sort, set3] = useState<RvSort>('Most recent');
-  const [hide, set4] = useState(false);
-  const [limit, setLimit] = useState(10);
-  const [openId, setOpenId] = useState<string | null>(null);
+const Fact = ({ label, children }: { label: string; children: React.ReactNode }) => (
+  <>
+    <dt className="capitalize text-ink/62">{label}</dt>
+    <dd className="font-bold">{children}</dd>
+  </>
+);
 
-  // Each control rewinds the list itself rather than an effect watching them all:
-  // the jump from a recent card resets the filters AND raises the limit in one
-  // batch, and a watching effect would undo the raise on the very next commit.
-  const setRating = (v: string) => { set1(v); setLimit(10); };
-  const setWho = (v: string) => { set2(v); setLimit(10); };
-  const setSort = (v: RvSort) => { set3(v); setLimit(10); };
-  const setHide = (v: boolean) => { set4(v); setLimit(10); };
-  const reset = () => {
-    setRating('any');
-    setWho('all');
-    setSort('Most recent');
-    setHide(false);
-  };
-  const narrowed = rating !== 'any' || who !== 'all' || hide;
-  return { rating, setRating, who, setWho, sort, setSort, hide, setHide, limit, setLimit, openId, setOpenId, reset, narrowed };
-}
-type RvState = ReturnType<typeof useReviewFilters>;
-
-/**
- * Clamps a body and offers to open it where it stands, rather than letting one very
- * long review own the page. Measured, not counted from the character length: the same
- * text is four lines beside the cover and twenty across the full width, so only the
- * element itself knows whether it overflowed.
- */
 /**
  * The soft half of a length limit: the field keeps taking what you type, and this
  * says how much of it will not post. Quiet until the end is in sight — a counter
@@ -1038,465 +789,20 @@ function Limit({ id, value, max, what }: { id: string; value: string; max: numbe
   );
 }
 
-function Expandable({
-  lines,
-  className,
-  children
-}: {
-  lines: number;
-  className?: string;
-  children: React.ReactNode;
-}) {
-  const [open, setOpen] = useState(false);
-  const [over, setOver] = useState(false);
-  const box = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const el = box.current;
-    if (!el) return;
-    // Sticky: open, the clamp is gone and the element fits by definition, and a plain
-    // reading would take away the control that closes it again.
-    const check = () => setOver(was => was || el.scrollHeight > el.clientHeight + 1);
-    check();
-    // A narrower column turns four lines into nine, so re-measure when the width moves
-    const ro = new ResizeObserver(check);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
-
-  return (
-    <>
-      <div
-        ref={box}
-        className={className}
-        // Inline rather than line-clamp-N: the count is a prop, and Tailwind only
-        // emits the classes it can read as literals in the source.
-        style={
-          open
-            ? undefined
-            : {
-                display: '-webkit-box',
-                WebkitBoxOrient: 'vertical',
-                WebkitLineClamp: String(lines),
-                overflow: 'hidden'
-              }
-        }
-      >
-        {children}
-      </div>
-
-      {over && (
-        <button
-          type="button"
-          onClick={() => setOpen(v => !v)}
-          aria-expanded={open}
-          className="flex cursor-pointer items-center justify-center gap-1 self-center rounded-control px-3 py-1 text-meta font-bold text-ink-muted transition-colors hover:bg-white/6 hover:text-ink"
-        >
-          {open ? 'Show less' : 'Show more'}
-          <ChevronDown size={13} className={open ? 'rotate-180' : ''} />
-        </button>
-      )}
-    </>
-  );
-}
-
-function ReviewCard({
-  r,
-  type,
-  mine,
-  revealed,
-  reveal,
-  big,
-  menu
-}: {
-  r: Review;
-  type: MediaType;
-  mine: boolean;
-  revealed: boolean;
-  reveal: () => void;
-  big?: boolean;
-  /** The ⋯ at the far right: report, mute and block, or edit and delete your own. */
-  menu?: React.ReactNode;
-}) {
-  const navigate = useNavigate();
-  const hidden = r.spoiler && !revealed;
-  /** Whoever wrote a review has a profile, and the name is how you get to it. */
-  const from = useContext(HereTitle);
-  // the profile's back rail names this page and returns to it
-  const openProfile = () => navigate(`/@${r.username}`, { state: { from } });
-  return (
-    <article
-      id={`rv-${r.id}`}
-      aria-label={`Review by ${r.username}`}
-      className={`${PANEL} relative flex scroll-mt-6 flex-col ${big ? 'gap-3.5 p-6' : 'gap-2.5 p-4'} ${
-        mine ? '!border-coral/45' : ''
-      }`}
-    >
-      <div className="flex items-center gap-2.5">
-        <button
-          type="button"
-          onClick={openProfile}
-          aria-label={`Open @${r.username}’s profile`}
-          className="shrink-0 cursor-pointer"
-        >
-          {r.avatar ? (
-            <img
-              src={r.avatar}
-              alt=""
-              loading="lazy"
-              className={`${big ? 'h-11 w-11' : 'h-8.5 w-8.5'} rounded-control object-cover`}
-            />
-          ) : (
-            <span
-              className={`${big ? 'h-11 w-11 text-lead' : 'h-8.5 w-8.5 text-body'} flex items-center justify-center rounded-control font-extrabold text-ink-inverse`}
-              style={{ background: AVATAR_BG[r.username.charCodeAt(0) % AVATAR_BG.length] }}
-            >
-              {r.username[0]?.toUpperCase()}
-            </span>
-          )}
-        </button>
-        <span className="flex min-w-0 flex-1 flex-col gap-px">
-          <button type="button" onClick={openProfile} className="cursor-pointer truncate text-left text-body font-bold hover:text-coral">
-            {r.username}
-          </button>
-          <span className="text-meta text-ink-muted">
-            {new Date(r.created_at).toLocaleDateString()}
-            {r.progress && ON_REVIEW.includes(r.progress) && (
-              <>
-                {' · '}
-                <span style={{ color: STATUS_META[r.progress].dot }}>{statusLabel(r.progress, type)}</span>
-              </>
-            )}
-            {r.edited && ' · edited'}
-          </span>
-        </span>
-        <Stars n={r.rating} size={big ? 18 : 15} />
-        {menu && <span className="-mr-1 ml-1.5">{menu}</span>}
-      </div>
-
-      {r.spoiler && <span className={SPOILER_BADGE}>Spoiler</span>}
-      {hidden ? (
-        <button
-          type="button"
-          onClick={reveal}
-          style={{ color: `var(--color-${type}s)` }}
-          className="cursor-pointer rounded-control border border-dashed border-white/14 px-4 py-5 text-center text-body transition-colors hover:border-white/28 hover:bg-white/4"
-        >
-          This review contains spoilers. Click to reveal.
-        </button>
-      ) : (
-        <>
-          {r.title && <div className={`${PROSE} font-bold ${big ? 'text-lead' : 'text-body'}`}>{r.title}</div>}
-          {r.body && (
-            <Expandable
-              lines={big ? 10 : 4}
-              className={`${PROSE} ${
-                big ? 'max-w-[78ch] text-body leading-[1.65] text-white/85' : 'text-body leading-[1.55] text-white/82'
-              }`}
-            >
-              {r.body}
-            </Expandable>
-          )}
-        </>
-      )}
-
-    </article>
-  );
-}
-
-/**
- * Report, mute and block on someone else's review; edit and delete on your own.
- * Delete waits out its Undo before it reaches the server, and still goes through if
- * the page is left first.
- */
-function useReviewSafety(all: Review[], userId: string, mediaId: number, onChanged: () => void) {
-  const [muted, setMuted] = useState<ReadonlySet<string>>(new Set());
-  /** People muted or blocked from this list since it loaded. */
-  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
-  const [deleting, setDeleting] = useState(false);
-  const [dialog, setDialog] = useState<{ kind: 'block' | 'report'; who: Who; review: number } | null>(null);
-  const [toast, setToast] = useState<{ text: string; undo: () => void } | null>(null);
-  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const pending = useRef<(() => void) | null>(null);
-
-  useEffect(() => {
-    mutedIds().then(setMuted).catch(() => {});
-  }, []);
-  useEffect(() => () => {
-    clearTimeout(timer.current);
-    pending.current?.(); // leaving inside the Undo window is not an undo
-  }, []);
-
-  const hideWho = (id: string, on: boolean) =>
-    setGone(g => {
-      const next = new Set(g);
-      if (on) next.add(id);
-      else next.delete(id);
-      return next;
-    });
-  const offer = (text: string, undo: () => void, ms = 4500, after?: () => void) => {
-    clearTimeout(timer.current);
-    pending.current?.();
-    pending.current = after ?? null;
-    setToast({ text, undo: () => { clearTimeout(timer.current); pending.current = null; setToast(null); undo(); } });
-    timer.current = setTimeout(() => {
-      setToast(null);
-      const run = pending.current;
-      pending.current = null;
-      run?.();
-    }, ms);
-  };
-
-  const visible = all.filter(r => r.user_id === userId ? !deleting : !muted.has(r.user_id) && !gone.has(r.user_id));
-  const hidden = all.filter(r => r.user_id !== userId && (muted.has(r.user_id) || gone.has(r.user_id))).length;
-
-  const menu = (r: Review, onEdit: () => void) => {
-    if (r.user_id === userId) {
-      return (
-        <ActionMenu
-          small
-          label="More for your review"
-          items={[
-            { label: 'Edit review', icon: PEN_ICON, onPick: onEdit },
-            {
-              label: 'Delete review', icon: BIN_ICON, danger: true,
-              onPick: () => {
-                setDeleting(true);
-                offer('Review deleted', () => setDeleting(false), 4500, () =>
-                  void deleteReview(userId, mediaId).then(onChanged).catch(() => setDeleting(false)));
-              }
-            }
-          ]}
-        />
-      );
-    }
-    const who: Who = { id: r.user_id, username: r.username, colour: null, photo: r.avatar };
-    return (
-      <PersonMenu
-        small
-        review
-        who={who}
-        muted={false}
-        onReport={() => setDialog({ kind: 'report', who, review: r.id })}
-        onBlock={() => setDialog({ kind: 'block', who, review: r.id })}
-        onMute={() => {
-          hideWho(who.id, true);
-          mute(who.id)
-            .then(() => offer(`${who.username} muted`, () => { hideWho(who.id, false); void unmute(who.id); }))
-            .catch(() => hideWho(who.id, false));
-        }}
-      />
-    );
-  };
-
-  const overlays = (
-    <>
-      {dialog?.kind === 'block' && (
-        <BlockDialog
-          who={dialog.who}
-          friends={false}
-          onClose={() => setDialog(null)}
-          onDone={() => {
-            const w = dialog.who;
-            setDialog(null);
-            hideWho(w.id, true);
-            offer(`${w.username} blocked`, () => { hideWho(w.id, false); void undoBlock(w.id).then(onChanged); });
-          }}
-        />
-      )}
-      {dialog?.kind === 'report' && (
-        <ReportDialog
-          who={dialog.who}
-          review={dialog.review}
-          blocked={false}
-          onClose={() => setDialog(null)}
-          onBlocked={() => hideWho(dialog.who.id, true)}
-        />
-      )}
-      {toast && createPortal(<Toast text={toast.text} onUndo={toast.undo} onClose={() => setToast(null)} />, document.body)}
-    </>
-  );
-
-  return { visible, hidden, menu, overlays };
-}
-
-function AllReviews({
-  reviews,
-  type,
-  userId,
-  revealed,
-  reveal,
-  state,
-  more,
-  onMore,
-  mediaId,
-  onEdit,
-  onChanged
-}: {
-  reviews: Review[];
-  type: MediaType;
-  userId: string;
-  revealed: number[];
-  reveal: (id: number) => void;
-  state: RvState;
-  /** The game has reviews older than the ones fetched. */
-  more: boolean;
-  onMore: () => void;
-  mediaId: number;
-  onEdit: () => void;
-  /** Something about the list changed on the server: fetch it again. */
-  onChanged: () => void;
-}) {
-  const { rating, who, sort, hide, limit, setLimit, openId, setOpenId, narrowed } = state;
-  const safety = useReviewSafety(reviews, userId, mediaId, onChanged);
-  // what this list shows: blocked people are already gone (the database hides them),
-  // muted ones are dropped here, and so is a review of yours mid-delete
-  reviews = safety.visible;
-  const sentinel = useRef<HTMLDivElement>(null);
-
-  const byRating = (l: Review[]) => (rating === 'any' ? l : l.filter(r => r.rating === Number(rating)));
-  const byWho = (l: Review[]) => (who === 'all' ? l : l.filter(r => r.progress === who));
-  // your own review is yours to read: a spoiler filter never hides it
-  const bySpoiler = (l: Review[]) => (hide ? l.filter(r => !r.spoiler || r.user_id === userId) : l);
-
-  const filtered = useMemo(() => {
-    // copied first: with no filter on, the filters hand back `reviews` itself
-    const list = [...bySpoiler(byWho(byRating(reviews)))].sort(mineFirst(userId));
-    if (sort === 'Most recent') return list;
-    const dir = sort === 'Highest rated' ? -1 : 1;
-    // stable, so equal ratings keep the newest-first order they arrived in
-    return [...list].sort((a, b) => (a.rating - b.rating) * dir);
-  }, [reviews, rating, who, sort, hide, userId]);
-
-  // re-created on every limit change, so a sentinel still in view fires again —
-  // without that the list stalls after one page
-  useEffect(() => {
-    const el = sentinel.current;
-    if (!el || limit >= filtered.length) return;
-    const io = new IntersectionObserver(
-      es => es[0].isIntersecting && setLimit(Math.min(limit + 10, filtered.length)),
-      { rootMargin: '0px 0px 300px 0px' }
-    );
-    io.observe(el);
-    return () => io.disconnect();
-  }, [limit, filtered.length, setLimit]);
-
-  const ratingOptions: Option[] = [
-    { value: 'any', label: 'Any', count: bySpoiler(byWho(reviews)).length },
-    ...[5, 4, 3, 2, 1].map(n => ({
-      value: String(n),
-      label: '★'.repeat(n),
-      count: bySpoiler(byWho(reviews)).filter(r => r.rating === n).length
-    }))
-  ];
-  const whoOptions: Option[] = [
-    { value: 'all', label: 'Everyone', count: bySpoiler(byRating(reviews)).length },
-    ...ON_REVIEW.map(st => ({
-      value: st,
-      label: statusLabel(st, type),
-      count: bySpoiler(byRating(reviews)).filter(r => r.progress === st).length
-    }))
-  ];
-  const spoilers = reviews.filter((r: Review) => r.spoiler && r.user_id !== userId).length;
-  const shown = filtered.slice(0, limit);
-
-  return (
-    <section id="all-reviews" className="flex scroll-mt-6 flex-col gap-5 border-t border-white/10 pt-9">
-      <div className="flex items-baseline justify-between gap-3">
-        <h2 className={HEAD}>All reviews</h2>
-        <span className="text-body text-ink-muted">
-          {narrowed ? `${filtered.length} of ${reviews.length}` : `${reviews.length} ${reviews.length === 1 ? 'review' : 'reviews'}`}
-        </span>
-      </div>
-
-      <div className="flex flex-wrap items-center gap-2.5">
-        <Picker name="Rating" value={rating} options={ratingOptions} active={rating !== 'any'}
-                openId={openId} setOpenId={setOpenId} onPick={state.setRating} />
-        <Picker name="Reviewer" value={who} options={whoOptions} active={who !== 'all'}
-                openId={openId} setOpenId={setOpenId} onPick={state.setWho} />
-        <Picker name="Sort" value={sort} options={RV_SORTS.map(v => ({ value: v, label: v }))}
-                active={sort !== RV_SORTS[0]}
-                openId={openId} setOpenId={setOpenId} onPick={v => state.setSort(v as RvSort)} />
-        <label
-          className="flex h-10 cursor-pointer items-center gap-2.5 rounded-control border bg-panel/85 px-3.5 text-meta font-semibold transition-colors hover:bg-raised"
-          style={activeEdge(hide)}
-        >
-          <input
-            type="checkbox"
-            checked={hide}
-            onChange={e => state.setHide(e.target.checked)}
-            className="h-4 w-4 cursor-pointer accent-coral"
-          />
-          Hide spoilers
-          <span className="text-ink-faint">{spoilers}</span>
-        </label>
-      </div>
-
-      {shown.length === 0 ? (
-        <p className={DASHED}>No reviews match these filters.</p>
-      ) : (
-        <div className="flex flex-col gap-4">
-          {shown.map(r => (
-            <ReviewCard
-              key={r.id}
-              r={r}
-              type={type}
-              big
-              mine={r.user_id === userId}
-              revealed={revealed.includes(r.id)}
-              reveal={() => reveal(r.id)}
-              menu={safety.menu(r, onEdit)}
-            />
-          ))}
-        </div>
-      )}
-      {safety.hidden > 0 && (
-        <p className="m-0 text-[13px] text-white/45">
-          {safety.hidden} {safety.hidden === 1 ? 'review' : 'reviews'} hidden from people you muted or blocked
-        </p>
-      )}
-      {safety.overlays}
-
-      {limit < filtered.length ? (
-        <div ref={sentinel} className="py-2 text-center text-meta text-white/50">
-          Loading more reviews…
-        </div>
-      ) : more ? (
-        <button
-          type="button"
-          onClick={onMore}
-          className="mx-auto mt-1 h-10 cursor-pointer rounded-control border border-white/16 px-[18px] text-body font-bold text-white/85 transition-colors hover:border-white/28 hover:bg-white/6"
-        >
-          Load older reviews
-        </button>
-      ) : (
-        reviews.length > 10 && (
-          <p className="py-2 text-center text-meta text-white/50">
-            That’s every review · {filtered.length}
-          </p>
-        )
-      )}
-    </section>
-  );
-}
-
-/** Billed cast. Photos are TMDB paths, so the size is chosen here rather than being
- *  frozen into the row when the film was added. */
 /** The whole series as one strip of covers, in reading order, with the book you are
  *  on marked. Stored in Postgres when the first book of the series was catalogued, so
  *  drawing this costs Hardcover nothing; only opening a book nobody has added yet does. */
-function Series({
-  list,
-  name,
-  here
-}: {
-  list: GameDetail['series'];
-  name: string | null;
-  here: string | null;
-}) {
+function Series({ list, name, here }: { list: GameDetail['series']; name: string | null; here: string | null }) {
   const navigate = useNavigate();
   const [opening, setOpening] = useState('');
   const [err, setErr] = useState('');
+  const row = useRef<HTMLDivElement>(null);
+
+  // a series runs to forty books: start the strip where the one you are on is in view
+  useEffect(() => {
+    const on = row.current?.querySelector<HTMLElement>('[aria-current]');
+    if (row.current && on) row.current.scrollLeft = on.offsetLeft - 180;
+  }, []);
 
   async function open(b: GameDetail['series'][number]) {
     if (opening) return;
@@ -1512,65 +818,44 @@ function Series({
   }
 
   return (
-    <section className="flex flex-col gap-4">
-      <div className="flex items-center gap-3">
-        <h2 className={HEAD}>{name ?? 'The series'}</h2>
-        <span className="text-body text-ink-muted">{list.length}</span>
-        {err && <span className="text-meta text-coral-soft">{err}</span>}
-      </div>
-
-      {/* One row that scrolls rather than a grid that wraps: a series runs to forty
-          books, and wrapping buries the one you are actually on. */}
-      <div className="flex gap-4 overflow-x-auto pb-1">
+    <section>
+      <h2 className={`${HEAD} mb-3`}>
+        {name ?? 'The series'} <span className="text-ink/62">{list.length}</span>
+        {err && <span role="alert" className="ml-3 text-[14px] text-coral-soft">{err}</span>}
+      </h2>
+      <div ref={row} className="relative -mx-2 flex gap-[18px] overflow-x-auto p-2">
         {list.map(b => {
           const on = !!here && b.externalId === here;
-          const busy = opening === b.externalId;
           return (
             <button
               key={b.externalId}
               type="button"
               // the book you are reading about is the one place this cannot go
               disabled={on || !!opening}
-              onClick={() => open(b)}
-              title={on ? b.title : `Open ${b.title}`}
+              onClick={() => void open(b)}
+              title={b.title}
+              aria-label={`${b.title}${b.position === null ? '' : `, number ${b.position}`}`}
               aria-current={on ? 'page' : undefined}
-              className={`relative w-28 shrink-0 rounded-control transition-opacity ${
-                on ? 'cursor-default' : 'cursor-pointer hover:opacity-80 disabled:cursor-wait'
+              className={`relative w-37.5 shrink-0 rounded-md transition-transform duration-300 ${
+                on ? 'outline-3 outline-offset-3 outline-coral' : 'not-disabled:cursor-pointer motion-safe:not-disabled:hover:-translate-y-1.5 disabled:cursor-wait'
               }`}
             >
               {b.cover ? (
-                <img
-                  src={b.cover}
-                  alt={b.title}
-                  loading="lazy"
-                  className={`aspect-2/3 w-full rounded-control border object-cover ${
-                    on ? 'border-coral' : 'border-white/8'
-                  }`}
-                />
+                <Cover src={b.cover} alt={b.title} className="aspect-2/3 w-full rounded-md ring-1 ring-ink/13" />
               ) : (
-                <span
-                  className={`flex aspect-2/3 w-full items-center justify-center rounded-control border p-2 text-center text-micro font-bold text-white/40 ${
-                    on ? 'border-coral' : 'border-white/8'
-                  }`}
-                  style={{ background: '#161214' }}
-                >
+                <span className="flex aspect-2/3 w-full items-center justify-center rounded-md border border-ink/10 bg-raised px-3 pb-5 text-center text-[15px] font-bold text-ink/70">
                   {b.title}
                 </span>
               )}
-
-              {busy && (
-                <span className="absolute inset-0 flex items-center justify-center rounded-control bg-ground/70">
+              {opening === b.externalId && (
+                <span className="absolute inset-0 flex items-center justify-center rounded-md bg-ground/70">
                   <Spinner label={`Opening ${b.title}`} />
                 </span>
               )}
-
               {b.position !== null && (
-                <span
-                  className="absolute bottom-1 right-1 rounded-control px-1.5 py-0.5 text-micro font-extrabold text-ink-inverse"
-                  style={{ background: 'var(--color-gold)' }}
-                >
+                <b className="absolute bottom-[7px] right-[7px] h-6.5 rounded-md bg-gold px-2 text-[13px] leading-[26px] text-[#1e1503]">
                   #{b.position}
-                </span>
+                </b>
               )}
             </button>
           );
@@ -1582,58 +867,28 @@ function Series({
 
 function Cast({ list }: { list: GameDetail['cast'] }) {
   const [all, setAll] = useState(false);
-
   return (
-    <section className="flex flex-col gap-4">
-      <div className="flex items-center gap-3">
+    <section>
+      <div className="mb-5 flex items-center justify-between gap-5">
         <h2 className={HEAD}>Cast</h2>
-        <span className="text-body text-ink-muted">{list.length}</span>
         {list.length > CAST_PREVIEW && (
-          <button
-            type="button"
-            onClick={() => setAll(a => !a)}
-            className="ml-auto h-9 cursor-pointer rounded-control border border-white/16 bg-panel/70 px-4 text-meta font-bold transition-colors hover:border-coral hover:bg-coral/12 hover:text-coral"
-          >
-            {all ? 'Show less' : 'Full cast'}
-          </button>
+          <button type="button" onClick={() => setAll(a => !a)} className={EDGE}>{all ? 'Show less' : 'Full cast'}</button>
         )}
       </div>
-
-      {/* Collapsed shows one full row at whatever width happens to be: how many faces
-          fit is a layout answer, so rows past the first are given no height and clipped
-          rather than a fixed count being sliced off and left to wrap. */}
-      <div
-        className={`grid [grid-template-columns:repeat(auto-fill,minmax(132px,1fr))] ${
-          all ? 'gap-4' : 'gap-x-4 overflow-hidden [grid-auto-rows:0] [grid-template-rows:auto]'
-        }`}
-      >
-        {list.map(c => (
-          <div key={`${c.name}-${c.character ?? ''}`} className="flex flex-col gap-2.5">
+      <div className="grid grid-cols-4 gap-6 max-[1180px]:grid-cols-3">
+        {(all ? list : list.slice(0, CAST_PREVIEW)).map(c => (
+          <div key={`${c.name}-${c.character ?? ''}`} className="flex min-w-0 items-center gap-4">
             {castPhoto(c.photo) ? (
-              <img
-                src={castPhoto(c.photo)!}
-                alt=""
-                loading="lazy"
-                className="aspect-3/4 w-full rounded-control border border-white/8 object-cover"
-              />
+              <img src={castPhoto(c.photo, 'w185')!} alt="" loading="lazy" className="h-16 w-16 shrink-0 rounded-full object-cover" />
             ) : (
-              <span
-                aria-hidden
-                className="flex aspect-3/4 w-full items-center justify-center rounded-control border border-white/8 text-[26px] font-extrabold text-white/28"
-                style={{
-                  background:
-                    'repeating-linear-gradient(135deg, rgba(255,255,255,.035) 0 10px, transparent 10px 20px), #161214'
-                }}
-              >
-                {initials(c.name)}
+              <span aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-full bg-raised text-[22px] font-bold">
+                {c.name.split(/\s+/).slice(0, 2).map(w => w[0] ?? '').join('').toUpperCase()}
               </span>
             )}
-            <span className="truncate text-meta font-bold" title={c.name}>{c.name}</span>
-            {c.character && (
-              <span className="-mt-1.5 truncate text-micro text-ink-muted" title={c.character}>
-                {c.character}
-              </span>
-            )}
+            <span className="min-w-0">
+              <span className="block truncate text-[16px] font-bold" title={c.name}>{c.name}</span>
+              {c.character && <span className="mt-0.5 block truncate text-[15px] text-ink/62" title={c.character}>{c.character}</span>}
+            </span>
           </div>
         ))}
       </div>
@@ -1641,244 +896,99 @@ function Cast({ list }: { list: GameDetail['cast'] }) {
   );
 }
 
-/** First letters of the first two words — "Tom Holland" reads better than "T". */
-const initials = (name: string) =>
-  name.split(/\s+/).slice(0, 2).map(w => w[0] ?? '').join('').toUpperCase();
+/** Asked for only once it is about to be seen: the ranking takes the database seconds. */
+function Similar({ mediaId, state }: { mediaId: number; state: object | null }) {
+  const navigate = useNavigate();
+  const [picks, setPicks] = useState<Pick[] | null>(null);
+  const box = useRef<HTMLElement>(null);
 
-function Trailers({ list }: { list: Asset[] }) {
-  const [featured, setFeatured] = useState(0);
-  const [offset, setOffset] = useState(0);
-  const [playing, setPlaying] = useState<number | null>(null);
-  const reduced = useReducedMotion();
+  useEffect(() => {
+    if (!box.current) return;
+    let alive = true;
+    const io = new IntersectionObserver(
+      seen => {
+        if (!seen.some(e => e.isIntersecting)) return;
+        io.disconnect();
+        fetchPicks(mediaId, 'all')
+          .then(p => alive && setPicks(p.slice(0, 6)))
+          .catch(() => alive && setPicks([]));
+      },
+      { rootMargin: '400px' }
+    );
+    io.observe(box.current);
+    return () => {
+      alive = false;
+      io.disconnect();
+    };
+  }, [mediaId]);
 
-  const paged = list.length > 4;
-  const total = list.length * ROW_H + (list.length - 1) * 10;
-  const maxOffset = Math.max(0, list.length - 3);
-  // the last row ends flush with the bottom instead of over-scrolling
-  const shift = paged ? Math.min(offset * STEP, Math.max(0, total - VIEW_H)) : 0;
-
-  // the trap also returns focus to the trailer row that opened it
-  const player = useDialog(playing !== null, () => setPlaying(null));
-
-  const bar = (dir: -1 | 1) => (
-    <button
-      type="button"
-      aria-label={dir < 0 ? 'Scroll up' : 'Scroll down'}
-      onClick={() => setOffset(o => Math.min(maxOffset, Math.max(0, o + dir * 2)))}
-      className="flex h-[34px] w-full cursor-pointer items-center justify-center rounded-control border border-white/16 bg-panel/70 text-white/70 hover:border-coral hover:bg-coral/12 hover:text-coral"
-    >
-      <ChevronDown size={18} className={dir < 0 ? 'rotate-180' : ''} />
-    </button>
-  );
-
-  const hero = list[featured];
-
+  if (picks && !picks.length) return null;
   return (
-    <section className="flex flex-col gap-4">
-      <h2 className={HEAD}>
-        Trailers <span className="text-body font-normal text-ink-muted">{list.length}</span>
-      </h2>
-
-      <div className="grid items-start gap-4 [grid-template-columns:minmax(0,2fr)_minmax(0,1fr)]">
-        <button
-          type="button"
-          onClick={() => setPlaying(featured)}
-          className="relative aspect-video w-full cursor-pointer overflow-hidden rounded-control border border-white/8 hover:border-white/30"
-        >
-          <Thumb url={hero.path} big className="h-full w-full object-cover" />
-          <span className="absolute left-1/2 top-1/2 flex h-18 w-18 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-coral shadow-panel">
-            <Play size={26} className="text-ink-inverse" />
-          </span>
-          <span
-            className="absolute inset-x-0 bottom-0 flex flex-col items-start gap-1 px-[18px] pb-4 pt-10 text-left"
-            style={{ background: 'linear-gradient(transparent, color-mix(in oklab, var(--color-scrim) 75%, transparent))' }}
-          >
-            <span className="text-lead font-bold">{trailerName(hero, featured)}</span>
-            <span className="text-meta text-white/70">YouTube · {featured + 1} of {list.length}</span>
-          </span>
-        </button>
-
-        <div className="flex flex-col gap-2.5">
-          {paged && (offset > 0 ? bar(-1) : <div className="h-[34px] shrink-0" />)}
-          <div style={paged ? { height: VIEW_H, overflow: 'hidden' } : undefined}>
-            <div
-              className="flex flex-col gap-2.5"
-              style={{
-                transform: `translateY(-${shift}px)`,
-                transition: reduced ? 'none' : 'transform .35s cubic-bezier(.2,.7,.2,1)'
-              }}
+    <section ref={box} aria-busy={!picks}>
+      <h2 className={`${HEAD} mb-5.5`}>Close to this</h2>
+      <div className="grid grid-cols-6 gap-6 max-[1180px]:gap-4">
+        {(picks ?? Array.from({ length: 6 }, () => null)).map((p, i) =>
+          p ? (
+            <button
+              key={p.mediaId}
+              type="button"
+              // the same way back as this page, minus the one-off "edit and repost"
+              onClick={() => navigate(`/${p.type}s/${p.mediaId}`, { state: { ...state, repost: false } })}
+              className="group min-w-0 cursor-pointer text-left"
             >
-              {list.map((t, i) => (
-                <button
-                  key={t.id}
-                  type="button"
-                  onClick={() => setFeatured(i)}
-                  style={{ height: ROW_H }}
-                  className={`flex shrink-0 cursor-pointer items-center gap-3 rounded-control border p-1.5 text-left ${
-                    i === featured ? 'border-coral bg-coral/8' : 'border-white/6 hover:bg-white/6'
-                  }`}
-                >
-                  <span className="relative aspect-video w-32 shrink-0 overflow-hidden rounded-control">
-                    <Thumb url={t.path} className="h-full w-full object-cover" />
-                    <span className="absolute left-1/2 top-1/2 flex h-6 w-6 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full bg-scrim/60">
-                      <Play size={12} className="text-ink" />
-                    </span>
-                  </span>
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-body font-bold">{trailerName(t, i)}</span>
-                    <span className="block text-meta text-ink-muted">YouTube</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </div>
-          {paged && (offset < maxOffset ? bar(1) : <div className="h-[34px] shrink-0" />)}
-        </div>
+              <Cover
+                src={p.cover}
+                alt={p.title}
+                className="aspect-3/4 w-full rounded-md ring-1 ring-ink/13 transition-transform duration-300 motion-safe:group-hover:-translate-y-1.5"
+              />
+              <span className="mt-2.5 block truncate text-[15px] font-bold" title={p.title}>{p.title}</span>
+              <span className="mt-0.5 block truncate text-[13px] text-ink/62">{KIND[p.type]}, {p.match}%</span>
+            </button>
+          ) : (
+            <Skeleton key={i} variant="cover" w="100%" delay={i * 0.05} />
+          )
+        )}
       </div>
-
-      {playing !== null && (
-        <div
-          className="fixed inset-0 z-[200] flex items-center justify-center bg-scrim/88 p-6"
-          onClick={() => setPlaying(null)}
-        >
-          <div
-            ref={player}
-            role="dialog"
-            aria-modal="true"
-            aria-label={trailerName(list[playing], playing)}
-            onClick={e => e.stopPropagation()}
-            className="flex w-full flex-col gap-3"
-            style={{ maxWidth: 'min(1100px, calc((100vh - 140px) * 16 / 9))' }}
-          >
-            <div className="flex items-center gap-4">
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-lead font-bold">{trailerName(list[playing], playing)}</span>
-                <span className="block text-meta text-ink-muted">YouTube · {playing + 1} of {list.length}</span>
-              </span>
-              <button
-                type="button"
-                onClick={() => setPlaying(null)}
-                aria-label="Close"
-                className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/8 text-body hover:bg-white/16"
-              >
-                <Close size={16} />
-              </button>
-            </div>
-            <iframe
-              title={trailerName(list[playing], playing)}
-              src={`https://www.youtube-nocookie.com/embed/${ytId(list[playing].path)}?autoplay=1&rel=0`}
-              className="aspect-video w-full rounded-control"
-              allow="autoplay; encrypted-media; picture-in-picture"
-              allowFullScreen
-            />
-          </div>
-        </div>
-      )}
     </section>
   );
 }
 
-function CoverPicker({
-  covers,
-  currentId,
-  title,
-  onClose,
-  onSave
-}: {
+/** Covers over the whole page. Picking one is the answer; there is nothing to confirm. */
+function CoverPicker({ covers, type, currentId, onClose, onPick }: {
   covers: Asset[];
+  type: MediaType;
   currentId: number | null;
-  title: string;
   onClose: () => void;
-  onSave: (assetId: number | null) => void;
+  onPick: (id: number) => void;
 }) {
-  const [pending, setPending] = useState<number | null>(currentId);
   const panel = useDialog(true, onClose);
-
   return (
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-scrim/78 p-6 backdrop-blur-[6px]"
-      onClick={onClose}
+      ref={panel}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cover-picker-title"
+      // under the title bar, so the window buttons stay in reach
+      className="fixed inset-x-0 bottom-0 top-7 z-60 overflow-y-auto bg-ground/96 px-40 py-24 motion-safe:animate-[stFade_.18s_ease-out] max-[1180px]:px-8 max-[1180px]:py-10"
     >
-      <div
-        ref={panel}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="cover-picker-title"
-        onClick={e => e.stopPropagation()}
-        className="flex w-full max-w-[820px] flex-col rounded-control border border-white/10 bg-raised shadow-lifted"
-        style={{ maxHeight: 'calc(100vh - 48px)' }}
-      >
-        <div className="flex items-start gap-4 border-b border-white/8 px-6 pb-[18px] pt-[22px]">
-          <div className="min-w-0 flex-1">
-            <h3 id="cover-picker-title" className="text-title font-bold">Choose a cover</h3>
-            <p className="mt-1 text-body text-ink-muted">
-              {covers.length > 1
-                ? `Every cover saved for ${title}. Only you see the one you pick.`
-                : `No other covers are saved for ${title} yet.`}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full bg-white/8 text-body hover:bg-white/16"
-          >
-            X
+      <div className="mb-8.5 flex items-center justify-between gap-5">
+        <h2 id="cover-picker-title" className="text-[46px] font-bold leading-none tracking-[-0.035em]">Choose a cover</h2>
+        <button type="button" onClick={onClose} className={EDGE}>Close</button>
+      </div>
+      {covers.length < 2 && <p className="mb-6 text-[16px] text-ink/62">There are no other covers for this one yet.</p>}
+      <div className="grid grid-cols-5 gap-6">
+        {covers.map((c, i) => (
+          <button key={c.id} type="button" aria-pressed={c.id === currentId} onClick={() => onPick(c.id)} className="group min-w-0 cursor-pointer text-left">
+            <Cover
+              src={c.path}
+              alt={`Cover ${i + 1}`}
+              className={`${type === 'book' ? 'aspect-2/3' : 'aspect-3/4'} w-full rounded-md transition-transform duration-300 motion-safe:group-hover:-translate-y-1.5 ${
+                c.id === currentId ? 'outline-3 outline-offset-3 outline-coral' : 'ring-1 ring-ink/13'
+              }`}
+            />
+            <span className="mt-2.5 block truncate text-[15px] font-bold">{i ? c.name || `Cover ${i + 1}` : 'Default'}</span>
           </button>
-        </div>
-
-        <div className="grid gap-[18px] overflow-y-auto px-6 py-5 [grid-template-columns:repeat(auto-fill,minmax(140px,1fr))]">
-          {covers.map((c, i) => (
-            <button
-              key={c.id}
-              type="button"
-              onClick={() => setPending(c.id)}
-              className="relative cursor-pointer text-left"
-              style={pending === c.id ? { outline: '2px solid var(--color-coral)', outlineOffset: 3 } : undefined}
-            >
-              <img src={c.path} alt="" loading="lazy" className="aspect-3/4 w-full rounded-control object-cover" />
-              {c.id === currentId && (
-                <span className="absolute left-1.5 top-1.5 rounded-control bg-scrim/75 px-1.5 py-0.5 text-micro font-bold">
-                  Current
-                </span>
-              )}
-              {pending === c.id && (
-                <span className="absolute right-1.5 top-1.5 flex h-6 w-6 items-center justify-center rounded-full bg-coral text-meta font-bold text-ink-inverse">
-                  <Check size={14} />
-                </span>
-              )}
-              <span className="mt-2 block truncate text-body font-bold">{c.name || `Cover ${i + 1}`}</span>
-              <span className="block text-meta text-ink-muted">{i === 0 ? 'Default' : 'Alternative'}</span>
-            </button>
-          ))}
-        </div>
-
-        <div className="flex items-center gap-3 border-t border-white/8 px-6 py-4">
-          <button
-            type="button"
-            onClick={() => setPending(covers[0]?.id ?? null)}
-            className="cursor-pointer whitespace-nowrap text-meta font-semibold text-ink-muted hover:text-white"
-          >
-            Reset to default
-          </button>
-          <div className="ml-auto flex gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="h-[38px] cursor-pointer whitespace-nowrap rounded-control border border-white/16 px-4 text-meta font-semibold hover:bg-white/6"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              // the default cover is stored as null, so a reset clears the column
-              onClick={() => onSave(pending === covers[0]?.id ? null : pending)}
-              className="h-[38px] cursor-pointer whitespace-nowrap rounded-control bg-coral px-4 text-meta font-extrabold text-ink-inverse hover:bg-coral-hover"
-            >
-              Use this cover
-            </button>
-          </div>
-        </div>
+        ))}
       </div>
     </div>
   );
@@ -1935,39 +1045,80 @@ function ConfirmRemove({
   );
 }
 
-/** Whatever is not a status or a rating; today only removing. Right-aligned because
- *  it sits at the end of the action bar, where a left-aligned menu would run off. */
-function MoreMenu({ onRemove }: { onRemove: () => void }) {
+type OwnShelf = { id: number; name: string; description: string | null; private: boolean; items: number[] };
+
+/** Your own shelves, and the way out of the library. The shelves are read when the menu
+ *  opens, so what is written back is the list as it stands now. */
+function MoreMenu({ userId, mediaId, onRemove }: { userId: string; mediaId: number; onRemove: () => void }) {
   const [open, setOpen] = useState(false);
+  const [shelves, setShelves] = useState<OwnShelf[]>([]);
+  const [note, setNote] = useState('');
   const { trigger, menu, onKeyDown } = useMenu(open, () => setOpen(false));
 
+  useEffect(() => {
+    if (!open) return;
+    let alive = true;
+    void supabase
+      .from('shelves')
+      .select('id, name, description, private, shelf_items(media_id, position)')
+      .eq('user_id', userId)
+      .order('position')
+      .then(({ data }) => {
+        if (!alive || !data) return;
+        setShelves(data.map(s => ({
+          id: s.id,
+          name: s.name,
+          description: s.description,
+          private: !!s.private,
+          items: [...(s.shelf_items ?? [])].sort((a, b) => a.position - b.position).map(i => i.media_id as number)
+        })));
+      });
+    return () => {
+      alive = false;
+    };
+  }, [open, userId]);
+
+  useEffect(() => {
+    if (!note) return;
+    const t = window.setTimeout(() => setNote(''), 3200);
+    return () => window.clearTimeout(t);
+  }, [note]);
+
+  async function toggle(s: OwnShelf) {
+    setOpen(false);
+    const on = s.items.includes(mediaId);
+    try {
+      await saveShelf({
+        ...s,
+        description: s.description ?? '',
+        items: on ? s.items.filter(i => i !== mediaId) : [...s.items, mediaId]
+      });
+      setNote(on ? `Taken off ${s.name}` : `Added to ${s.name}`);
+    } catch (e) {
+      setNote(errText(e, 'Could not change that shelf.'));
+    }
+  }
+
   return (
-    <div className="relative shrink-0">
+    <div className="relative">
       <button
         ref={trigger}
         type="button"
         aria-haspopup="menu"
         aria-expanded={open}
-        aria-label="More actions"
-        title="More actions"
+        aria-label="More"
         onClick={() => setOpen(o => !o)}
-        className="flex h-10 w-10 cursor-pointer items-center justify-center rounded-control border border-white/16 text-white/80 transition-colors hover:border-white/32 hover:text-white"
+        className={`${EDGE} w-10 !px-0`}
       >
-        <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-          <circle cx="5" cy="12" r="2" />
-          <circle cx="12" cy="12" r="2" />
-          <circle cx="19" cy="12" r="2" />
-        </svg>
+        •••
       </button>
-
       {open && (
-        <div
-          ref={menu}
-          role="menu"
-          aria-label="More actions"
-          onKeyDown={onKeyDown}
-          className={`${MENU} right-0 top-11 w-64`}
-        >
+        <div ref={menu} role="menu" aria-label="More" onKeyDown={onKeyDown} className={`${DROP} right-0 max-h-80 w-59 overflow-y-auto max-[1180px]:left-0 max-[1180px]:right-auto`}>
+          {shelves.map(s => (
+            <button key={s.id} type="button" role="menuitem" onClick={() => void toggle(s)} className={`${MENU_ROW} shrink-0`}>
+              <span className="truncate">{s.items.includes(mediaId) ? 'Take off' : 'Add to'} {s.name}</span>
+            </button>
+          ))}
           <button
             type="button"
             role="menuitem"
@@ -1975,52 +1126,29 @@ function MoreMenu({ onRemove }: { onRemove: () => void }) {
               setOpen(false);
               onRemove();
             }}
-            className="cursor-pointer rounded-control px-2.5 py-2 text-left text-meta font-semibold text-coral-soft hover:bg-coral/14"
+            className={`${MENU_ROW} shrink-0`}
           >
             Remove from library
-            <span className="block text-micro font-normal text-coral-soft/75">
-              Takes it off your shelf for good
-            </span>
           </button>
         </div>
       )}
+      {note && <div role="status" className={`${TOAST} pr-4`}>{note}</div>}
     </div>
   );
 }
 
-function StatusMenu({
-  value,
-  type,
-  onPick,
-  disabled,
-  options = STATUS_ORDER,
-  compact,
-  askFinish,
-  finished,
-  releasedOn
-}: {
+function StatusMenu({ value, type, onPick, onRemove, disabled, options, small }: {
   value: Status | null;
   type: MediaType;
-  onPick: (s: Status, finish?: Finish) => void;
+  onPick: (s: Status) => void;
+  /** Offers to take it off your shelves altogether. */
+  onRemove?: () => void;
   disabled?: boolean;
   options?: Status[];
-  compact?: boolean;
-  askFinish?: boolean;
-  finished?: Finish | null;
-  releasedOn?: string | null;
+  small?: boolean;
 }) {
   const [open, setOpen] = useState(false);
-
-  // adding is the details page's own button; until then there is no shelf row to set
-  useEffect(() => {
-    if (disabled) setOpen(false);
-  }, [disabled]);
-
-  const { trigger, menu, onKeyDown } = useMenu(open && !disabled, () => setOpen(false));
-  const current = value ? STATUS_META[value] : null;
-  const stamp =
-    value === STATUS.finished ? finishedLabel(finished?.at ?? null, finished?.precision ?? null) : '';
-
+  const { trigger, menu, onKeyDown } = useMenu(open, () => setOpen(false));
   return (
     <div className="relative shrink-0">
       <button
@@ -2029,100 +1157,75 @@ function StatusMenu({
         disabled={disabled}
         aria-haspopup="menu"
         aria-expanded={open}
-        title={disabled ? `Add this ${type} first` : undefined}
         onClick={() => setOpen(o => !o)}
-        className={`flex items-center gap-2.5 rounded-control border border-white/16 bg-white/6 font-bold ${
-          compact ? 'h-8 min-w-34 pl-2.5 pr-2 text-micro' : 'h-[38px] min-w-42 pl-3.5 pr-3 text-meta'
-        } transition-colors not-disabled:cursor-pointer not-disabled:hover:bg-white/10 disabled:cursor-not-allowed disabled:opacity-40`}
+        className={`${EDGE} !px-3.5 ${small ? 'h-8 rounded-[7px]' : ''}`}
       >
-        <span
-          className="h-2 w-2 shrink-0 rounded-control"
-          style={{ background: current?.dot ?? 'rgba(255,255,255,.3)' }}
-        />
-        <span className="mr-auto whitespace-nowrap">
-          {value ? statusLabel(value, type) : 'Add to shelf'}
-          {/* the date rides on the label rather than sitting beside it: one control,
-              one thing it says, and nothing to realign when there is no date */}
-          {stamp && ` · ${stamp}`}
-        </span>
-        <ChevronDown className={`shrink-0 transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
+        <span className="h-2 w-2 rounded-[2px]" style={{ background: value ? STATUS_META[value].dot : 'rgba(244,239,234,.25)' }} />
+        {value ? statusLabel(value, type) : 'Add to shelf'}
+        <ChevronDown size={12} />
       </button>
-
-      {open && !disabled && (
-        <div
-          ref={menu}
-          role="menu"
-          aria-label="Set status"
-          onKeyDown={onKeyDown}
-          className={`${MENU} left-0 top-11 w-fit min-w-64`}
-        >
+      {open && (
+        <div ref={menu} role="menu" aria-label="Set status" onKeyDown={onKeyDown} className={`${DROP} left-0`}>
           <StatusOptions
             value={value}
             type={type}
-            options={options}
-            askFinish={askFinish}
-            finished={finished}
-            releasedOn={releasedOn}
-            onPick={(s, finish) => {
-              onPick(s, finish);
+            options={options ?? STATUS_ORDER}
+            onPick={s => {
               setOpen(false);
+              onPick(s);
             }}
           />
+          {onRemove && (
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                setOpen(false);
+                onRemove();
+              }}
+              className={`${MENU_ROW} pl-7.5`}
+            >
+              Remove from shelves
+            </button>
+          )}
         </div>
       )}
     </div>
   );
 }
 
-/** The title of the page a profile was opened from, for its back rail. */
-const HereTitle = createContext('');
-const PAGE_CELL = 'flex flex-col gap-12';
-
-/** The page's own layout in grey blocks: hero, actions, stars, blurb, then All reviews. */
+/** The page's own layout in grey blocks. */
 function MediaSkeleton() {
   let n = 0;
   const d = () => n++ * 0.04;
   return (
-    <div className="flex flex-col gap-12">
-      <div className="flex gap-10">
-        <Skeleton w={220} variant="cover" r={10} delay={d()} />
-        <div className="flex flex-1 flex-col gap-4 pt-2">
-          <Skeleton variant="text" w={120} delay={d()} />
-          <Skeleton h={40} w="62%" delay={d()} />
-          <Skeleton variant="text" w="44%" delay={d()} />
-          <div className="mt-2 flex gap-2.5">
-            <Skeleton w={150} h={42} r={10} delay={d()} />
-            <Skeleton w={120} h={42} r={10} delay={d()} />
-            <Skeleton w={42} h={42} r={10} delay={d()} />
+    <div className="flex flex-col gap-[var(--gap)]">
+      <div className="md-cols">
+        <Skeleton w="100%" variant="cover" r={8} delay={d()} />
+        <div>
+          <div className="flex h-[calc(var(--band)-var(--top))] flex-col justify-end gap-3.5 pb-8.5">
+            <Skeleton variant="text" w={180} delay={d()} />
+            <Skeleton h={76} w="62%" delay={d()} />
+            <Skeleton h={18} w="44%" delay={d()} />
           </div>
-          <Skeleton w={150} h={26} delay={d()} />
-          <Skeleton variant="text" w="96%" delay={d()} />
-          <Skeleton variant="text" w="92%" delay={d()} />
-          <Skeleton variant="text" w="70%" delay={d()} />
+          <div className="flex gap-3.5 pb-[18px] pt-6.5">
+            {[126, 250, 172].map(w => <Skeleton key={w} w={w} h={40} r={8} delay={d()} />)}
+          </div>
+          <Skeleton w={230} h={18} className="my-3" delay={d()} />
+          <div className="mt-6.5 grid grid-cols-2 gap-x-12 gap-y-[18px]">
+            {Array.from({ length: 6 }, (_, i) => <Skeleton key={i} variant="text" w="100%" delay={d()} />)}
+          </div>
         </div>
       </div>
-      <div className="flex flex-col gap-5 border-t border-white/10 pt-9">
-        <div className="flex justify-between"><Skeleton h={24} w={160} delay={d()} /><Skeleton variant="text" w={70} delay={d()} /></div>
-        <div className="flex gap-2.5">{[0, 1, 2, 3].map(i => <Skeleton key={i} w={170} h={40} r={10} delay={d()} />)}</div>
-        {[0, 1, 2].map(i => (
-          <div key={i} className="flex gap-3.5 rounded-panel border border-white/8 p-6">
-            <Skeleton w={44} h={44} delay={d()} />
-            <div className="flex flex-1 flex-col gap-2.5 pt-1"><Skeleton variant="text" w="30%" delay={d()} /><Skeleton variant="text" w="80%" delay={d()} /></div>
-            <Skeleton w={96} h={18} delay={d()} />
-          </div>
-        ))}
+      <div className="md-cols">
+        <Skeleton h={160} delay={d()} />
+        <Skeleton h={160} delay={d()} />
       </div>
     </div>
   );
 }
 
-function Shell({
-  cover,
-  onBack,
-  type,
-  to,
-  children
-}: {
+function Shell({ cover, onBack, type, to, children }: {
   cover?: string | null;
   onBack: () => void;
   /** Picks the rail's accent dot. */
@@ -2132,57 +1235,30 @@ function Shell({
   children: React.ReactNode;
 }) {
   return (
-    <div className="relative min-h-full bg-ground text-white">
-      {cover && (
-        <div aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-160 overflow-hidden">
-          <div
-            className="h-full w-full scale-115 opacity-35 blur-[40px] saturate-[1.1]"
-            style={{ background: `url(${cover}) center 30% / cover` }}
-          />
-          <div
-            className="absolute inset-0"
-            style={{
-              background:
-                'linear-gradient(180deg, rgba(13,11,12,.2) 0%, rgba(13,11,12,.75) 60%, var(--color-ground) 100%)'
-            }}
-          />
-        </div>
-      )}
+    <div className="md relative min-h-full bg-ground text-ink">
+      <div aria-hidden className="absolute inset-x-0 top-0 h-[var(--band)] overflow-hidden">
+        {cover !== undefined && <CoverTint src={cover} />}
+      </div>
 
-      {/* The rail is pinned to the scroll viewport, which starts under the title
-          bar and the top bar. A zero-height sticky wrapper keeps it out of the layout flow, so the
-          content column stays centred on the full width the way the mock has it. */}
-      <div className="sticky top-0 z-20 h-0">
+      {/* The rail is pinned to the scroll viewport, which starts under the title bar and
+          the top bar. A zero-height sticky wrapper keeps it out of the layout flow. */}
+      <div className="sticky top-0 z-30 h-0">
         <button
           type="button"
           onClick={onBack}
           aria-label={`Back to ${to}`}
-          className="group flex h-[calc(100vh-28px-var(--bar-h))] w-16 cursor-pointer flex-col items-center justify-between border-r border-white/8 bg-raised/72 py-7 text-white/78 backdrop-blur-[14px] transition-[width,background-color,color] motion-reduce:transition-[background-color,color] duration-250 ease-[cubic-bezier(.65,0,.35,1)] hover:w-21 hover:bg-coral/12 hover:text-coral"
+          className="group flex h-[calc(100vh-28px-var(--bar-h))] w-[var(--rail)] cursor-pointer flex-col items-center justify-between border-r border-ink/9 bg-[#171314] py-5.5 text-ink/80 transition-colors hover:bg-[#221c1d] hover:text-white"
         >
-          <svg aria-hidden="true"
-            width="22"
-            height="22"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2.2"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          >
-            <path d="M19 12H5M11 18l-6-6 6-6" />
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-300 motion-safe:group-hover:-translate-x-1">
+            <path d="M20 12H5M11 5.5L4.5 12l6.500 6.500" />
           </svg>
-          <span className="whitespace-nowrap text-[12px] font-extrabold uppercase tracking-[.1em] [writing-mode:vertical-rl] [transform:rotate(180deg)]">
-            Back to {to}
-          </span>
-          <span
-            className="h-1.5 w-1.5 bg-[var(--dot)] transition-colors group-hover:bg-coral"
-            style={{ '--dot': `var(--color-${type}s)` } as React.CSSProperties}
-          />
+          <b className="rotate-180 whitespace-nowrap text-[14px] tracking-[.03em] [writing-mode:vertical-rl]">Back to {to}</b>
+          <span className="h-2 w-2 rounded-[2px]" style={{ background: `var(--color-${type}s)` }} />
         </button>
       </div>
 
-      <div className="relative mx-auto flex max-w-[1240px] flex-col gap-12 pb-24 pl-28 pr-12 pt-14">
-        {children}
+      <div className="relative ml-[var(--rail)]">
+        <div className="mx-auto max-w-[1720px] px-[var(--px)] pb-22 pt-[var(--top)]">{children}</div>
       </div>
     </div>
   );

@@ -6,6 +6,8 @@ import {
   LAYOUTS,
   LIM,
   NAMES,
+  NARROW_COLS,
+  narrowed,
   bottom,
   colWidth,
   compactUp,
@@ -351,19 +353,19 @@ describe('hash', () => {
 });
 
 describe('drag-to-place geometry', () => {
-  // 1200px wide: 12 columns and 11 gaps of 18 = 1200 - 198 = 1002, so 83.5 a column
+  // 1200px wide: 12 columns and 11 gaps of 16 = 1200 - 176 = 1024, so 85.33 a column
   const W = 1200;
 
   it('splits the width into columns without counting the gaps as columns', () => {
-    expect(colWidth(W)).toBe(83.5);
-    expect(colWidth(W) * 12 + 18 * 11).toBe(W);
+    expect(colWidth(W)).toBeCloseTo(1024 / 12);
+    expect(colWidth(W) * 12 + 16 * 11).toBe(W);
   });
 
   it('sizes the ghost as the tile it will become', () => {
     // a 1x1 is exactly one column by one row
-    expect(ghostSize(W, 1, 1)).toEqual({ width: 83.5, height: 180 });
+    expect(ghostSize(W, 1, 1)).toEqual({ width: 1024 / 12, height: 182 });
     // and the gaps between cells belong to the tile that spans them
-    expect(ghostSize(W, 2, 2)).toEqual({ width: 83.5 * 2 + 18, height: 180 * 2 + 18 });
+    expect(ghostSize(W, 2, 2)).toEqual({ width: (1024 / 12) * 2 + 16, height: 182 * 2 + 16 });
     expect(ghostSize(W, 12, 1).width).toBe(W);
   });
 
@@ -474,5 +476,19 @@ describe('samePlaces', () => {
     expect(samePlaces(a, a.map((w, i) => (i ? w : { ...w, x: w.x + 1 })))).toBe(false);
     expect(samePlaces(a, a.map((w, i) => (i ? w : { ...w, w: w.w - 1 })))).toBe(false);
     expect(samePlaces(a, a.slice(1))).toBe(false);
+  });
+});
+
+describe('the home on a narrow window', () => {
+  it('keeps every widget, on eight columns, with none on top of another', () => {
+    for (const [, , rows] of LAYOUTS) {
+      const out = narrowed(presetLayout(rows));
+      expect(out).toHaveLength(rows.length);
+      out.forEach((a, i) => {
+        expect(fits(a.kind, a.w, a.h)).toBe(true);
+        expect(a.x + a.w).toBeLessThanOrEqual(NARROW_COLS);
+        for (const b of out.slice(i + 1)) expect(overlaps(a, b)).toBe(false);
+      });
+    }
   });
 });

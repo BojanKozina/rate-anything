@@ -3,10 +3,10 @@ import { Star } from './icons';
 
 /** Ratings move in halves. A star is drawn empty, then the gold one is laid over it
  *  and clipped to however much of it was earned — 0, half or whole. */
-function StarFill({ fraction, size }: { fraction: number; size: number }) {
+function StarFill({ fraction, size, solid }: { fraction: number; size: number; solid?: boolean }) {
   return (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
-      <Star size={size} className="text-white/40" />
+      <Star size={size} on={solid} className={solid ? 'text-ink/20' : 'text-white/40'} />
       {fraction > 0 && (
         <span
           className="absolute inset-y-0 left-0 overflow-hidden"
@@ -45,6 +45,7 @@ export function StarPicker({
   onPick,
   onHover,
   size = 20,
+  gap = 2,
   box,
   disabled,
   label = 'Rating'
@@ -53,6 +54,7 @@ export function StarPicker({
   onPick: (n: number) => void;
   /** What the pointer or the keyboard is currently over, 0 for nothing. */
   onHover?: (n: number) => void;
+  gap?: number;
   size?: number;
   /** Extra height/padding for the hit area; the width always follows `size`. */
   box?: string;
@@ -83,15 +85,15 @@ export function StarPicker({
   };
 
   return (
-    <span role="radiogroup" aria-label={label} className="flex items-center gap-0.5" onMouseLeave={() => peek(0)} onKeyDown={onKey}>
+    <span role="radiogroup" aria-label={label} className="flex items-center" style={{ gap }} onMouseLeave={() => peek(0)} onKeyDown={onKey}>
       {[1, 2, 3, 4, 5].map(i => (
         <span
           key={i}
           className="group/star relative inline-flex"
           style={{ width: size, height: size }}
         >
-          <span className="transition-transform duration-100 motion-safe:group-hover/star:scale-115">
-            <StarFill fraction={starFill(lit, i)} size={size} />
+          <span className="flex transition-transform duration-100 motion-safe:group-hover/star:scale-115">
+            <StarFill fraction={starFill(lit, i)} size={size} solid />
           </span>
           {[i - 0.5, i].map(n => (
             <button

@@ -11,36 +11,39 @@
  */
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Check, ChevronLeft, ChevronRight, Flame, People, Star } from '@/components/icons';
-import { openAdd } from '@/app/layout/LiquidAdd';
+import { Check, ChevronLeft, ChevronRight } from '@/components/icons';
+import { openAdd } from '@/app/layout/openAdd';
 import { errText } from '@/features/library/api';
-import { swatchOf } from '@/features/profile/data';
+import { SWATCHES, swatchOf } from '@/features/profile/data';
 import { cachedRemote, fetchHotTakes, fetchPicks, fetchTwins, hydratePicksCovers, picksKey, takesKey, twinsKey } from './data';
 import type { HotTake, Pick, Twin } from './data';
 import {
-  BacklogButton,
   Blank,
-  Count,
+  Acts,
   Cover,
   EmptyState,
   Head,
   MediaFilter,
   Pad,
+  Poster,
+  SMALL,
+  Sub,
   TYPE_LABEL,
-  useOpenItem
+  Title,
+  tight,
+  ON_HOVER,
+  useOpenItem,
+  useWidth
 } from './shell';
 import type { WidgetProps } from './widgets';
 import { byMedia } from './stats';
-import type { Logged } from './stats';
 
 /** What the crowd is called, per kind. "Harsher than 94% of players". */
 const CROWD = { game: 'players', movie: 'viewers', book: 'readers' } as const;
-/** The same word for the bar label, which is capitalised. */
-const CROWD_ROW = { game: 'Players', movie: 'Viewers', book: 'Readers' } as const;
 
 /** The plural the empty states use: "No movies where you're a star or more off". */
 const PLURAL = { game: 'games', movie: 'movies', book: 'books' } as const;
-const SINGULAR = { game: 'game', movie: 'movie', book: 'book' } as const;
+export const SINGULAR = { game: 'game', movie: 'movie', book: 'book' } as const;
 
 /**
  * One fetch per widget, re-run when the filter changes.
@@ -96,7 +99,7 @@ function Arrows({ onStep }: { onStep: (d: number) => void }) {
           type="button"
           onClick={() => onStep(d)}
           aria-label={d < 0 ? 'Previous' : 'Next'}
-          className="no-drag flex h-[26px] w-[26px] shrink-0 cursor-pointer items-center justify-center rounded-control border border-white/16 transition-colors hover:bg-white/10"
+          className="no-drag flex h-7 w-6 shrink-0 cursor-pointer items-center justify-center rounded-control text-ink/72 transition-colors hover:bg-ink/9 hover:text-white"
         >
           {d < 0 ? <ChevronLeft size={12} /> : <ChevronRight size={12} />}
         </button>
@@ -107,25 +110,43 @@ function Arrows({ onStep }: { onStep: (d: number) => void }) {
 
 // ================================================================== hot takes
 
-/** One rating against the crowd's, as a bar on a track. */
-function Bar({ label, ink, bar, value }: { label: string; ink: string; bar: string; value: string }) {
+/** Your rating and everyone else's as two points on one line, one star to five. */
+export function Scale({ yours, theirs, colour }: { yours: number; theirs: number; colour: string }) {
+  // half a star sits on the end of the line rather than off it
+  const at = (n: number) => Math.max(0, (n - 1) / 4);
+  const [y, t] = [at(yours), at(theirs)];
+  const close = Math.abs(y - t) < 0.32;
+  // How far left of its dot a label starts, in % of its own width: centred, but two
+  // near each other lean apart, and one at an end leans in.
+  const lean = (x: number, other: number) => {
+    const away = !close ? 50 : x < other ? 88 : 12;
+    if (x < 0.13) return Math.min(away, 5);
+    if (x > 0.87) return Math.max(away, 95);
+    return close && x > other && other < 0.13 ? -8 : close && x < other && other > 0.87 ? 108 : away;
+  };
   return (
-    <div className="grid grid-cols-[auto_1fr_34px] items-center gap-2">
-      <span className="whitespace-nowrap text-micro font-bold" style={{ color: ink }}>{label}</span>
-      <span className="h-1.5 rounded-full bg-white/8">
-        <span
-          className="block h-full rounded-full"
-          style={{ width: `${Math.max(0, Math.min(100, (Number(value.replace(/[^\d.]/g, '')) / 5) * 100))}%`, background: bar }}
-        />
-      </span>
-      <span className="text-right text-micro font-bold tabular-nums" style={{ color: ink }}>{value}</span>
+    <div className="relative mx-2 my-1 h-7.5 shrink-0">
+      <span className="absolute inset-x-0 top-5.5 h-0.5 bg-ink/16" />
+      <span
+        className="absolute top-5 h-1.5 rounded-full transition-all duration-500"
+        style={{ left: `${Math.min(y, t) * 100}%`, width: `${Math.abs(y - t) * 100}%`, background: colour }}
+      />
+      {([[t, y, 'All', theirs, 'bg-ink-muted text-ink-muted'], [y, t, 'You', yours, 'bg-ink text-ink']] as const).map(([x, other, who, n, cls]) => (
+        <span key={who} className={`absolute top-4 h-3.5 w-3.5 -translate-x-1/2 rounded-full transition-all duration-500 ${cls}`} style={{ left: `${x * 100}%` }}>
+          <span
+            className="absolute -top-4 left-1/2 whitespace-nowrap text-[13px] font-bold leading-none"
+            style={{ transform: `translateX(${-lean(x, other)}%)` }}
+          >
+            {who} {n}
+          </span>
+        </span>
+      ))}
     </div>
   );
 }
 
-export function HotTakes({ ctx, media, onMedia }: WidgetProps) {
+export function HotTakes({ ctx, media, onMedia, w, h }: WidgetProps) {
   const [at, setAt] = useState(0);
-  const open = useOpenItem();
   const { data, busy, error } = useRemote<HotTake[]>(
     () => fetchHotTakes(media),
     [media, ctx.items],
@@ -138,76 +159,44 @@ export function HotTakes({ ctx, media, onMedia }: WidgetProps) {
   const take = data[index];
   useEffect(() => setAt(0), [media]);
 
-  const body = () => {
-    if (error) throw new Error(error); // the tile's boundary shows it, with Retry
-    if (busy && !data.length) return <Blank>Working it out…</Blank>;
-    if (!take) {
-  
+  if (error) throw new Error(error); // the tile's boundary shows it, with Retry
+
+  const head = (
+    <Head title="Hot takes" media={media} onMedia={onMedia} bare={tight(w, h)}>
+      {data.length > 1 && (
+        <Arrows onStep={d => setAt(a => (a + d + data.length) % data.length)} />
+      )}
+    </Head>
+  );
+
+  if (!take) {
     return (
-        <EmptyState
-          icon={<Flame />}
-          tint="rgba(255,113,113,.16)"
-          ink="#FF9A9A"
-          title={media === 'all' ? 'No hot takes yet' : 'You agree with everyone'}
-          action={{ label: 'Rate more media', onClick: () => openAdd() }}
-        >
-          {media === 'all'
-            ? 'When your rating is a star or more away from everyone else’s, it shows up here.'
-            : `No ${PLURAL[media as 'game' | 'movie' | 'book']} where you’re a star or more off the average.`}
-        </EmptyState>
-      );
-    }
-
-
-    return (
-      <div className="flex min-h-0 flex-1 items-center gap-3.5">
-        <button
-          type="button"
-          onClick={() => open(take.type, take.mediaId)}
-          className="no-drag h-full shrink-0 cursor-pointer"
-          style={{ maxHeight: 170 }}
-        >
-          <Cover src={take.cover} alt={take.title} className="h-full rounded-card aspect-3/4" />
-        </button>
-
-        <div className="flex min-w-0 flex-1 flex-col justify-center gap-2">
-          <button
-            type="button"
-            onClick={() => open(take.type, take.mediaId)}
-            className="no-drag cursor-pointer truncate text-left text-body font-extrabold hover:underline"
+      <Pad>
+        {head}
+        {busy ? (
+          <Blank>Working it out…</Blank>
+        ) : (
+          <EmptyState
+            title={media === 'all' ? 'No hot takes yet' : 'You agree with everyone'}
+            action={{ label: 'Rate more', onClick: () => openAdd() }}
           >
-            {take.title}
-          </button>
-
-          <div className="flex flex-col gap-1.5">
-            <Bar label="You" ink="#FF9A9A" bar="#FF7171" value={`★ ${take.yours}`} />
-            <Bar
-              label={CROWD_ROW[take.type]}
-              ink="rgba(255,255,255,.65)"
-              bar="rgba(255,255,255,.5)"
-              value={`★ ${take.theirs}`}
-            />
-          </div>
-
-          <span
-            className="truncate text-meta font-bold"
-            style={{ color: take.harsher ? '#FF9A9A' : 'var(--color-mint)' }}
-          >
-            {take.harsher ? 'Harsher' : 'Kinder'} than {take.beat}% of {CROWD[take.type]}
-          </span>
-        </div>
-      </div>
+            {media === 'all'
+              ? 'When your rating is a star or more away from everyone else’s, it shows up here.'
+              : `No ${PLURAL[media as 'game' | 'movie' | 'book']} where you’re a star or more off the average.`}
+          </EmptyState>
+        )}
+      </Pad>
     );
-  };
+  }
 
+  const colour = take.harsher ? 'var(--color-coral-soft)' : 'var(--color-mint)';
   return (
-    <Pad>
-      <Head title="Hot takes" media={media} onMedia={onMedia}>
-        {data.length > 0 && <Count>{index + 1} of {data.length}</Count>}
-        {data.length > 1 && <Arrows onStep={d => setAt(a => (a + d + data.length) % data.length)} />}
-      </Head>
-      {body()}
-    </Pad>
+    <Poster item={take} w={w} h={h} head={head}>
+      <Scale yours={take.yours} theirs={take.theirs} colour={colour} />
+      <span className="mt-1 shrink-0 truncate text-meta font-bold" style={{ color: colour }}>
+        {take.harsher ? 'Harsher' : 'Kinder'} than {take.beat}% of {CROWD[take.type]}
+      </span>
+    </Poster>
   );
 }
 
@@ -216,22 +205,11 @@ export function HotTakes({ ctx, media, onMedia }: WidgetProps) {
 export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
   const [at, setAt] = useState(0);
   const open = useOpenItem();
-  const padRef = useRef<HTMLDivElement>(null);
   const hydratedRef = useRef<Set<number>>(new Set());
-  const [boxW, setBoxW] = useState(0);
+  const [box, boxW] = useWidth();
+  const [turned, setTurned] = useState(false);
   /** Added here and now: the fetch excludes shelved titles, so it cannot tell us. */
   const [added, setAdded] = useState<ReadonlySet<number>>(new Set());
-
-  useEffect(() => {
-    const el = padRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(entries => {
-      const next = Math.round(entries[0]?.contentRect.width ?? 0);
-      if (next > 0) setBoxW(next);
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
 
   // ★5 only, newest first: the seeds are the things the user was surest about
   const seeds = byMedia(ctx.items, 'all').filter(i => i.rating >= 5);
@@ -290,48 +268,21 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
   const filtered = media !== 'all';
   const kind = media as 'game' | 'movie' | 'book';
 
-  // Use measured inner box width when available; fall back to grid columns in jsdom tests.
-  const innerW = boxW > 44 ? boxW - 44 : Math.max(660, w * 90 + (w - 1) * 18 - 44);
-  const stripCount = Math.max(2, Math.floor((innerW - 196 + 14) / 214));
-  const rowCount = Math.max(2, Math.floor((innerW + 14) / 164));
-  const gridW = Math.max(160, innerW - 560);
-  const gridCols = Math.max(1, Math.floor((gridW + 14) / 139));
-
-  const busySpin = (
-    <svg
-      width="12"
-      height="12"
-      viewBox="0 0 24 24"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="2.2"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      className={busy ? 'animate-spin' : ''}
-      aria-hidden="true"
-    >
-      <path d="M21 12a9 9 0 1 1-2.64-6.36" />
-      <polyline points="21 3 21 9 15 9" />
-    </svg>
-  );
-
-  const seedChip = !filtered && seed && (
-    <span className="because-seed">
-      <Cover src={seed.cover} alt={seed.title} className="h-[18px] w-3.5 shrink-0 rounded-control" />
-      <span className="min-w-0 truncate text-micro font-extrabold text-white">{seed.title}</span>
-      <span className="shrink-0 text-micro text-gold">★5</span>
-    </span>
-  );
+  // as many large covers as the room holds; one row shows them small, with the words beside
+  const room = boxW || w * 102 - 60;
+  const count = h === 1 ? Math.max(3, Math.floor(w / 2.7)) : h === 2 ? Math.max(2, Math.floor((room + 18) / 200)) : Math.max(2, Math.ceil((room + 18) / 340));
 
   const anotherBtn = !filtered && ordered.length > 1 && (
     <button
       type="button"
       disabled={busy}
-      onClick={() => setAt(a => (a + 1) % ordered.length)}
-      className="no-drag because-btn shrink-0 cursor-pointer"
+      onClick={() => {
+        setTurned(true);
+        setAt(a => (a + 1) % ordered.length);
+      }}
+      className={SMALL}
     >
-      {busySpin}
-      <span>{busy ? 'Loading' : 'Another'}</span>
+      {busy ? 'Loading' : 'Another'}
     </button>
   );
 
@@ -351,77 +302,39 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
     );
   };
 
-  const switchingSkeleton = () => {
-    if (h === 1) {
-      return (
-        <div role="status" aria-label="Updating recommendations" className="because-skel flex min-w-0 flex-1 gap-3.5 overflow-hidden">
-          {Array.from({ length: stripCount }, (_, idx) => (
-            <div key={idx} className="flex min-w-0 flex-1 items-center gap-2.5">
-              <div className="h-full max-h-[146px] w-[96px] shrink-0 rounded-card bg-white/10" />
-              <div className="flex min-w-0 flex-1 flex-col gap-2">
-                <div className="h-2.5 w-20 rounded-control bg-white/12" />
-                <div className="h-3.5 w-28 rounded-control bg-white/16" />
-                <div className="h-6 w-20 rounded-control bg-white/10" />
-              </div>
-            </div>
-          ))}
-        </div>
-      );
-    }
-    if (h === 2) {
-      return (
-        <div role="status" aria-label="Updating recommendations" className="because-skel flex min-h-0 flex-1 gap-3.5 overflow-hidden">
-          {Array.from({ length: rowCount }, (_, idx) => (
-            <div key={idx} className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <div className="min-h-0 flex-1 rounded-card bg-white/10" />
-              <div className="h-2.5 w-20 rounded-control bg-white/12" />
-              <div className="h-3.5 w-24 rounded-control bg-white/16" />
-              <div className="h-2.5 w-16 rounded-control bg-white/10" />
-            </div>
-          ))}
-        </div>
-      );
-    }
-    return (
-      <div role="status" aria-label="Updating recommendations" className="because-skel flex min-h-0 flex-1 gap-6 overflow-hidden">
-        <div className="flex shrink-0 gap-4.5">
-          <div className="h-full w-[260px] rounded-card bg-white/10" />
-          <div className="flex w-[240px] flex-col justify-center gap-3">
-            <div className="h-3 w-28 rounded-control bg-white/12" />
-            <div className="h-6 w-48 rounded-control bg-white/16" />
-            <div className="h-1 w-full rounded-control bg-white/12" />
-            <div className="h-3.5 w-44 rounded-control bg-white/12" />
-            <div className="h-8 w-28 rounded-control bg-white/16" />
+  const switchingSkeleton = () => (
+    <div role="status" aria-label="Updating recommendations" className="because-skel flex min-h-0 flex-1 items-center gap-4.5">
+      {Array.from({ length: count }, (_, i) =>
+        h === 1 ? (
+          <div key={i} className="flex min-w-0 flex-1 items-center gap-3.5">
+            <div className="h-28 w-21 shrink-0 rounded-[6px] bg-ink/10" />
+            <div className="h-3.5 w-24 rounded-control bg-ink/14" />
           </div>
-        </div>
-        <div
-          className="grid min-h-0 flex-1 gap-3.5"
-          style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}
-        >
-          {Array.from({ length: gridCols * 2 }, (_, idx) => (
-            <div key={idx} className="flex min-h-0 flex-col gap-1.5">
-              <div className="min-h-0 flex-1 rounded-card bg-white/10" />
-              <div className="h-2.5 w-16 rounded-control bg-white/12" />
-              <div className="h-3 w-20 rounded-control bg-white/14" />
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  };
+        ) : (
+          <div key={i} className="flex h-full min-w-0 flex-1 flex-col gap-2.5">
+            <div className="min-h-0 flex-1 rounded-[6px] bg-ink/10" />
+            <div className="h-3.5 w-24 rounded-control bg-ink/14" />
+            <div className="h-3 w-16 rounded-control bg-ink/10" />
+          </div>
+        )
+      )}
+    </div>
+  );
 
   const renderPicksBody = () => {
     if (error) throw new Error(error); // the tile's boundary shows it, with Retry
     if (!ordered.length) {
       return (
-        <EmptyState
-          icon={<Star size={15} />}
-          tint="color-mix(in oklab, var(--color-mint) 14%, transparent)"
-          ink="var(--color-mint)"
-          title="No picks yet"
-        >
-          Rate something ★5 and we’ll find games, movies and books like it.
-        </EmptyState>
+        <>
+          <EmptyState title="No picks yet" action={{ label: 'Rate something', onClick: () => openAdd() }}>
+            Rate something ★5 and we’ll find games, movies and books like it.
+          </EmptyState>
+          {h > 1 && (
+            <span aria-hidden className="flex h-37.5 shrink-0 gap-3.5">
+              {[0, 1, 2, 3, 4].map(i => <span key={i} className="flex-1 rounded-control border-2 border-dashed border-ink/16" />)}
+            </span>
+          )}
+        </>
       );
     }
     if (busy && data.length > 0) return switchingSkeleton();
@@ -429,9 +342,6 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
     if (!data.length) {
       return (
         <EmptyState
-          icon={<Star size={15} />}
-          tint="color-mix(in oklab, var(--color-mint) 14%, transparent)"
-          ink="var(--color-mint)"
           title={filtered ? `No ${PLURAL[kind]} to suggest yet` : 'Nothing like it yet'}
         >
           {filtered
@@ -441,244 +351,48 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
       );
     }
 
-    // Height 1: strip with left info column + adaptive row of full-height cards
-    if (h === 1) {
-      const stripItems = data.slice(0, stripCount);
-      return (
-        <div className="flex min-w-0 flex-1 gap-3.5 overflow-hidden">
-          {stripItems.map(p => (
-            <div key={p.mediaId} className="flex min-w-0 flex-1 items-stretch gap-2.5">
-              <button
-                type="button"
-                onClick={() => open(p.type, p.mediaId)}
-                className="no-drag shrink-0 cursor-pointer"
-              >
-                <Cover src={patchedCovers[p.mediaId] ?? p.cover} alt={p.title} className="h-full max-h-[146px] w-[96px] rounded-card" />
-              </button>
-              <div className="flex min-w-0 flex-1 flex-col justify-center gap-0.5">
-                <span className="truncate text-micro font-extrabold">
-                  <span className="text-white/75">{TYPE_LABEL[p.type]}</span>
-                  <span className="text-white/55"> · </span>
-                  <span className="text-mint">{p.match}% match</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => open(p.type, p.mediaId)}
-                  title={p.title}
-                  className="no-drag cursor-pointer text-left text-meta font-extrabold leading-[1.2] line-clamp-2 hover:underline"
-                >
-                  {p.title}
-                </button>
-                <span className="truncate text-micro text-white/60">{p.reason}</span>
-                <div className="flex items-center gap-1.5 pt-1">
-                  <BacklogButton on={added.has(p.mediaId)} onToggle={() => void toggle(p)} />
-                </div>
-              </div>
-            </div>
-          ))}
-        </div>
-      );
-    }
-
-    // Height 2: poster row filling body height with bottom-right +/check button
-    if (h === 2) {
-      const rowItems = data.slice(0, rowCount);
-      return (
-        <div className="flex min-h-0 flex-1 gap-3.5 overflow-hidden">
-          {rowItems.map(p => {
-            const cover = patchedCovers[p.mediaId] ?? p.cover;
-            return (
-              <div key={p.mediaId} className="flex min-w-0 flex-1 flex-col gap-1.5">
-                <div className="flex min-h-0 flex-1 items-center justify-center">
-                  <div className="relative h-full max-w-full aspect-[2/3] overflow-hidden rounded-card">
-                    <button
-                      type="button"
-                      onClick={() => open(p.type, p.mediaId)}
-                      className="no-drag block h-full w-full cursor-pointer"
-                    >
-                      <Cover src={cover} alt={p.title} className="h-full w-full rounded-card" />
-                    </button>
-                    {plusButton(p)}
-                  </div>
-                </div>
-                <span className="truncate text-micro font-extrabold">
-                  <span className="text-white/75">{TYPE_LABEL[p.type]}</span>
-                  <span className="text-white/55"> · </span>
-                  <span className="text-mint">{p.match}% match</span>
-                </span>
-                <button
-                  type="button"
-                  onClick={() => open(p.type, p.mediaId)}
-                  title={p.title}
-                  className="no-drag cursor-pointer truncate text-left text-meta font-extrabold hover:underline"
-                >
-                  {p.title}
-                </button>
-                <span className="truncate text-micro text-white/55">{p.reason}</span>
-              </div>
-            );
-          })}
-        </div>
-      );
-    }
-
-    // Height 3: featured best match left + 2-row poster grid right
-    const featured = data[0];
-    const gridItems = data.slice(1, 1 + gridCols * 2);
-    const chips = featured.themes?.length ? featured.themes : featured.reason ? [featured.reason] : [];
-    const featOn = added.has(featured.mediaId);
-
     return (
-      <div className="flex min-h-0 flex-1 gap-6 overflow-hidden">
-        <div className="flex min-h-0 shrink-0 gap-4.5">
-          <button
-            type="button"
-            onClick={() => open(featured.type, featured.mediaId)}
-            className="no-drag h-full shrink-0 cursor-pointer"
-          >
-            <Cover
-              src={patchedCovers[featured.mediaId] ?? featured.cover}
-              alt={featured.title}
-              className="h-full w-[clamp(190px,22cqw,300px)] rounded-card"
-            />
-          </button>
-          <div className="flex w-[240px] flex-col justify-center gap-2.5 overflow-hidden">
-            <span className="truncate text-micro font-extrabold">
-              <span style={{ color: `rgb(var(--media-${featured.type}, 255 255 255))` }}>
-                {TYPE_LABEL[featured.type]}
-              </span>
-              {featured.year ? <span className="text-white/55"> · {featured.year}</span> : null}
-              <span className="text-white/55"> · </span>
-              <span className="text-mint">{featured.match}% match</span>
-            </span>
-            <button
-              type="button"
-              onClick={() => open(featured.type, featured.mediaId)}
-              title={featured.title}
-              className="no-drag cursor-pointer text-left text-title font-extrabold leading-[1.15] line-clamp-3 hover:underline"
-            >
-              {featured.title}
-            </button>
-            <div className="h-1 w-full overflow-hidden rounded-full bg-white/8">
-              <div className="h-full bg-coral" style={{ width: `${Math.min(100, Math.max(8, featured.match))}%` }} />
-            </div>
-            <p className="text-meta leading-snug text-white/70">
-              {seed ? (
-                <>
-                  Because you rated <strong className="text-white">{seed.title}</strong> ★5.{' '}
-                </>
-              ) : null}
-              {featured.reason}
-            </p>
-            {chips.length > 0 && (
-              <div className="flex flex-wrap gap-1.5">
-                {chips.map(chip => (
-                  <span
-                    key={chip}
-                    className="rounded-control bg-white/6 px-2 py-1 text-micro font-bold text-white/75"
-                  >
-                    {chip}
-                  </span>
-                ))}
-              </div>
-            )}
-            <div className="flex items-center gap-2 pt-1">
-              <button
-                type="button"
-                aria-pressed={featOn}
-                onClick={() => void toggle(featured)}
-                className={`no-drag h-[34px] cursor-pointer rounded-control px-3.5 text-meta font-extrabold transition-colors ${
-                  featOn
-                    ? 'bg-mint/16 text-mint'
-                    : 'bg-coral text-ink-inverse hover:bg-coral-hover'
-                }`}
-              >
-                {featOn ? '✓ In backlog' : '+ Backlog'}
-              </button>
-              <button
-                type="button"
-                onClick={() => open(featured.type, featured.mediaId)}
-                className="no-drag h-[34px] cursor-pointer rounded-control border border-white/16 px-3.5 text-meta font-bold text-white transition-colors hover:border-white/30"
-              >
-                Open
-              </button>
-            </div>
-          </div>
-        </div>
-
-        {gridItems.length > 0 && (
+      <div key={seed?.mediaId} className={`flex min-h-0 flex-1 gap-4.5 ${h === 2 ? '' : 'items-center'}`}>
+        {data.slice(0, count).map((p, i) => (
           <div
-            className="grid min-h-0 flex-1 grid-rows-2 gap-3.5 overflow-hidden"
-            style={{ gridTemplateColumns: `repeat(${gridCols}, minmax(0, 1fr))` }}
+            key={p.mediaId}
+            title={p.reason}
+            className={`group/pick relative min-w-0 flex-1 ${turned ? 'slide-in' : ''} ${h === 1 ? 'grid grid-cols-[84px_minmax(0,1fr)] items-center gap-3.5' : 'flex flex-col'}`}
+            style={{ ['--dx' as string]: '70px', animationDelay: `${i * 45}ms` }}
           >
-            {gridItems.map(p => {
-              const cover = patchedCovers[p.mediaId] ?? p.cover;
-              return (
-                <div key={p.mediaId} className="flex min-h-0 min-w-0 flex-col gap-1">
-                  <div className="flex min-h-0 flex-1 items-center justify-center">
-                    <div className="relative h-full max-w-full aspect-[2/3] overflow-hidden rounded-card">
-                      <button
-                        type="button"
-                        onClick={() => open(p.type, p.mediaId)}
-                        className="no-drag block h-full w-full cursor-pointer"
-                      >
-                        <Cover src={cover} alt={p.title} className="h-full w-full rounded-card" />
-                      </button>
-                      {plusButton(p)}
-                    </div>
-                  </div>
-                  <span className="truncate text-micro font-extrabold">
-                    <span className="text-white/75">{TYPE_LABEL[p.type]}</span>
-                    <span className="text-white/55"> · </span>
-                    <span className="text-mint">{p.match}%</span>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => open(p.type, p.mediaId)}
-                    title={p.title}
-                    className="no-drag cursor-pointer truncate text-left text-meta font-extrabold hover:underline"
-                  >
-                    {p.title}
-                  </button>
-                </div>
-              );
-            })}
+            <div
+              className={`relative overflow-hidden rounded-[6px] ring-1 ring-ink/13 ${
+                h === 1
+                  ? 'h-28'
+                  : `transition-transform duration-300 motion-safe:group-hover/pick:-translate-y-1.5 ${h === 2 ? 'min-h-0 flex-1' : 'aspect-3/4'}`
+              }`}
+            >
+              <button type="button" onClick={() => open(p.type, p.mediaId)} aria-label={`Open ${p.title}`} className="no-drag block h-full w-full cursor-pointer">
+                <Cover src={patchedCovers[p.mediaId] ?? p.cover} alt={p.title} className="h-full w-full" />
+              </button>
+              {plusButton(p)}
+            </div>
+            <span className={`flex min-w-0 flex-col ${h === 1 ? '' : 'mt-2.5'}`}>
+              <button type="button" onClick={() => open(p.type, p.mediaId)} className="no-drag cursor-pointer truncate text-left text-body font-bold leading-5 hover:underline">
+                {p.title}
+              </button>
+              <span className="truncate text-[13px] leading-4.5 text-ink/65">{TYPE_LABEL[p.type]}, {p.match}%</span>
+            </span>
           </div>
-        )}
+        ))}
       </div>
     );
   };
 
-  if (h === 1) {
-    return (
-      <Pad ref={padRef} className="!flex-row items-stretch !gap-4.5">
-        <div className="flex w-[178px] shrink-0 flex-col justify-between gap-2">
-          <span className="truncate text-body font-bold text-white/75">
-            {filtered ? `${TYPE_LABEL[kind]}s for you` : 'Because you liked…'}
-          </span>
-          {seedChip ?? <span />}
-          <div className="flex items-center gap-1.5">
-            {anotherBtn}
-            <MediaFilter value={media} onPick={onMedia} />
-          </div>
-        </div>
-        <div className="flex min-w-0 flex-1 items-stretch">{renderPicksBody()}</div>
-      </Pad>
-    );
-  }
-
   return (
-    <Pad ref={padRef}>
-      <Head
-        title={filtered ? `${TYPE_LABEL[kind]}s for you` : 'Because you liked…'}
-        media={media}
-        onMedia={onMedia}
-      >
-        <div className="flex shrink-0 items-center gap-1.5">
-          {seedChip}
-          {anotherBtn}
-        </div>
-      </Head>
+    <Pad ref={box} className={h === 1 ? '!gap-2 !pb-4 !pr-4.5 !pt-3.5' : '!gap-3.5'}>
+      <div className="flex min-h-8 shrink-0 items-center gap-2">
+        <Title>
+          {filtered ? `${TYPE_LABEL[kind]}s for you` : seed ? <>Because you liked <span className="text-ink">{seed.title}</span></> : 'Because you liked…'}
+        </Title>
+        <MediaFilter value={media} onPick={onMedia} />
+        {anotherBtn}
+      </div>
       {renderPicksBody()}
     </Pad>
   );
@@ -686,7 +400,7 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
 
 // ================================================================= taste twin
 
-export function TasteTwin({ ctx, media, onMedia }: WidgetProps) {
+export function TasteTwin({ ctx, media, onMedia, h }: WidgetProps) {
   const [at, setAt] = useState(0);
   const open = useOpenItem();
   const navigate = useNavigate();
@@ -700,115 +414,100 @@ export function TasteTwin({ ctx, media, onMedia }: WidgetProps) {
     setAdded(false);
   }, [media]);
 
-  const shared =
-    media === 'all' ? 'shared titles' : `shared ${PLURAL[media as 'game' | 'movie' | 'book']}`;
+  if (error) throw new Error(error); // the tile's boundary shows it, with Retry
 
-  const body = () => {
-    if (error) throw new Error(error); // the tile's boundary shows it, with Retry
-    if (busy && !data.length) return <Blank>Looking for your twin…</Blank>;
-    if (!twin) {
-      return (
-        <EmptyState
-          icon={<People />}
-          tint="rgba(168,230,255,.14)"
-          ink="#A8E6FF"
-          title="No taste twin yet"
-          action={{ label: 'Find friends', onClick: () => navigate('/profile', { state: { friends: true, from: 'home' } }) }}
-        >
-          Follow friends and rate 5 of the same things to see whose taste matches yours.
-        </EmptyState>
-      );
-    }
-
-    const swatch = swatchOf(twin.username, null)[2];
-
+  const head = <Head title="Taste twin" media={media} onMedia={onMedia} />;
+  if (!twin) {
     return (
-      <div className="twin-card flex min-h-0 flex-1 flex-col items-center gap-2 text-center">
-        <div className="twin-mid my-auto flex w-full flex-col gap-2.5 text-left">
-          <div className="flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => navigate(`/@${twin.username}`, { state: { from: 'home' } })}
-              aria-label={`Open ${twin.username}'s profile`}
-              className="no-drag group flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left"
-            >
-              <span
-                className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-card text-body font-extrabold text-ink-inverse"
-                style={{ background: twin.avatar ? undefined : swatch }}
-                aria-hidden="true"
-              >
-                {twin.avatar ? (
-                  <img src={twin.avatar} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  twin.username.slice(0, 1).toUpperCase()
-                )}
-              </span>
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="truncate text-body font-extrabold group-hover:underline" style={{ color: swatch }}>
-                  {twin.username}
-                </span>
-                <span className="truncate text-micro text-white/65">
-                  You agree on {twin.agree} of {twin.shared} {shared}
-                </span>
-              </span>
-            </button>
-            <span className="shrink-0 self-start text-title font-extrabold tabular-nums text-coral">{twin.match}%</span>
-          </div>
-          <div
-            role="img"
-            aria-label={`${twin.match}% match`}
-            className="h-1 w-full overflow-hidden rounded-full bg-white/8"
+      <Pad>
+        {head}
+        {busy ? (
+          <Blank>Looking for your twin…</Blank>
+        ) : (
+          <EmptyState
+            title="No taste twin yet"
+            action={{ label: 'Find friends', onClick: () => navigate('/profile', { state: { friends: true, from: 'home' } }) }}
           >
-            <div className="h-full rounded-full bg-coral" style={{ width: `${twin.match}%` }} />
-          </div>
-        </div>
-        {twin.pick && (
-          <div className="flex w-full shrink-0 items-center gap-2.5 border-t border-white/8 pt-2.5 text-left">
-            <button
-              type="button"
-              onClick={() => open(twin.pick!.type, twin.pick!.mediaId)}
-              className="no-drag group flex min-w-0 flex-1 cursor-pointer items-center gap-2.5 text-left"
-            >
-              <Cover src={twin.pick.cover} alt={twin.pick.title} className="h-[30px] w-[23px] shrink-0 rounded-[4px]" />
-              <span className="min-w-0 flex-1 truncate text-meta text-white/75">
-                {twin.username} loved <span className="font-extrabold text-white group-hover:underline">{twin.pick.title}</span>
-                <span className="text-gold"> ★ {twin.pick.rating}</span>
-              </span>
-            </button>
-            <BacklogButton
-              on={added}
-              onToggle={() => {
-                const on = !added;
-                setAdded(on);
-                void ctx.shelve(twin.pick!.mediaId, on).catch(() => setAdded(!on));
-              }}
-            />
-          </div>
+            Follow friends and rate 5 of the same things to see whose taste matches yours.
+          </EmptyState>
         )}
-      </div>
+      </Pad>
     );
-  };
+  }
+
+  // yours is coral, so a twin whose colour is coral too takes the next one along
+  const own = swatchOf(twin.username, null);
+  const swatch = own[0] === 'coral' ? SWATCHES[2][2] : own[2];
+  // the more you agree, the more the two circles cover each other
+  const apart = Math.min(64, Math.max(8, 60 - (twin.match - 65) * 1.5));
 
   return (
-    <Pad>
-      <Head title="Taste twin" media={media} onMedia={onMedia}>
-        {data.length > 1 && (
-          <button
-            type="button"
-            onClick={() => {
-              setAt(a => (a + 1) % data.length);
-              setAdded(false); // the button belongs to the pick, and the pick just changed
-            }}
-            className="no-drag h-[26px] shrink-0 cursor-pointer rounded-control bg-white/6 px-2.5 text-micro font-extrabold transition-colors hover:bg-white/12"
-          >
-            Next twin
-          </button>
+    // the head stays out of any positioned box: its menu is measured against the tile
+    <div className={`relative flex h-full ${h === 1 ? 'gap-5 px-4 pb-4 pt-3.5' : 'flex-col px-5.5 pb-5 pt-3.5'}`}>
+      {h > 1 && head}
+      <div className={`flex items-center justify-center ${h === 1 ? 'w-37 shrink-0' : 'min-h-0 flex-1'}`}>
+        <div role="img" aria-label={`${twin.match}% match`} className={`relative isolate h-21 w-37 shrink-0 ${h === 1 ? '' : 'scale-175'}`}>
+          <span className="absolute top-0 h-21 w-21 rounded-full bg-coral mix-blend-screen transition-[left] duration-700" style={{ left: (64 - apart) / 2 }} />
+          <span className="absolute top-0 h-21 w-21 rounded-full mix-blend-screen transition-[left,background-color] duration-700" style={{ left: (64 + apart) / 2, backgroundColor: swatch }} />
+          <span className="absolute inset-0 flex items-center justify-center text-[19px] font-bold tracking-[-0.02em] text-ground">{twin.match}%</span>
+        </div>
+      </div>
+      <div className={`flex min-w-0 flex-col gap-0.75 ${h === 1 ? 'flex-1' : 'shrink-0'}`}>
+        {h === 1 && <div className="mb-auto">{head}</div>}
+        <button
+          type="button"
+          onClick={() => navigate(`/@${twin.username}`, { state: { from: 'home' } })}
+          className="no-drag cursor-pointer truncate text-left text-[21px] font-bold leading-[1.25] tracking-[-0.02em] hover:underline"
+        >
+          You and {twin.username}
+        </button>
+        <Sub>
+          Agree on {twin.agree} of {twin.shared}{media === 'all' ? '' : ` ${PLURAL[media]}`}
+        </Sub>
+        {(twin.pick || data.length > 1) && (
+          <Acts>
+            {twin.pick && (
+              <button
+                type="button"
+                onClick={() => open(twin.pick!.type, twin.pick!.mediaId)}
+                title={`${twin.username} loved ${twin.pick.title}, ★ ${twin.pick.rating}`}
+                className={`!shrink min-w-0 truncate ${SMALL}`}
+              >
+                Loved {twin.pick.title}
+              </button>
+            )}
+            {data.length > 1 && (
+              <button
+                type="button"
+                aria-label="Next twin"
+                onClick={() => {
+                  setAt(a => (a + 1) % data.length);
+                  setAdded(false); // the button belongs to the pick, and the pick just changed
+                }}
+                className={`flex w-8 items-center justify-center !px-0 ${SMALL}`}
+              >
+                <ChevronRight size={12} />
+              </button>
+            )}
+            {twin.pick && (
+              <button
+                type="button"
+                aria-pressed={added}
+                title={added ? 'In your backlog' : 'Add to your backlog'}
+                onClick={() => {
+                  const on = !added;
+                  setAdded(on);
+                  void ctx.shelve(twin.pick!.mediaId, on).catch(() => setAdded(!on));
+                }}
+                className={`w-8 !px-0 ${SMALL} ${added ? '!border-mint/60 text-mint' : ON_HOVER}`}
+              >
+                <span aria-hidden>{added ? '✓' : '+'}</span>
+                <span className="sr-only">{added ? 'In backlog' : 'Backlog'}</span>
+              </button>
+            )}
+          </Acts>
         )}
-      </Head>
-      {body()}
-    </Pad>
+      </div>
+    </div>
   );
 }
-
-export { SINGULAR, PLURAL };
-export type { Logged };

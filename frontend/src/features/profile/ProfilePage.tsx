@@ -11,7 +11,7 @@ import { getPreviousRoute, routeLabel } from '@/lib/lastRoute';
 import { PageLoader, Skeleton } from '@/components/Skeleton';
 import { Check, ChevronDown, Clock, Lock, Share as ShareIcon, UserPlus } from '@/components/icons';
 import { useMenu } from '@/components/overlay';
-import { openAdd } from '@/app/layout/LiquidAdd';
+import { openAdd } from '@/app/layout/openAdd';
 import { errText, onLibraryChange } from '@/features/library/api';
 import type { MediaType } from '@/features/library/api';
 import {
@@ -165,7 +165,7 @@ export default function ProfilePage() {
     void load(!!profile);
   }, [load, profile, own, username]);
 
-  // Refresh the user's own profile whenever they add/rate/remove something via LiquidAdd or widgets.
+  // Refresh the user's own profile whenever they add/rate/remove something from search or widgets.
   useEffect(() => {
     if (!profile?.mine) return;
     return onLibraryChange(() => {

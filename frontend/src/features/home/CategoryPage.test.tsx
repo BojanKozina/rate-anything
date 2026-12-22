@@ -6,8 +6,10 @@ import { beforeAll, describe, expect, it, vi } from 'vitest';
 // WebGL backgrounds: nothing to test here, and jsdom has no canvas context
 vi.mock('@/components/Grainient', () => ({ default: () => null }));
 vi.mock('@/components/Scanner', () => ({ default: () => null }));
+vi.mock('./widgets/data', () => ({ cachedThemes: () => null, fetchThemes: async () => new Map([[5, ['Metroidvania']]]) }));
 vi.mock('./cards', () => ({
   EmptyShelf: () => <p>empty shelf</p>,
+  NowPanel: () => null,
   ShelfCard: ({ item }: { item: { title: string } }) => <i data-card>{item.title}</i>
 }));
 
@@ -53,7 +55,7 @@ describe('the library sort', () => {
     await act(async () => {
       createRoot(host).render(<CategoryPage category="games" live={false} items={items as never} ready onAdd={() => {}} />);
     });
-    const grid = () => [...host.querySelectorAll('section.border-t [data-card]')].map(c => c.textContent);
+    const grid = () => [...host.querySelectorAll('[data-backlog] [data-card]')].map(c => c.textContent);
     const pick = async (label: string) => {
       const sortBtn = [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('Sort'))!;
       await act(async () => sortBtn.click());
@@ -63,6 +65,39 @@ describe('the library sort', () => {
     };
     await pick('Recently finished');
     expect(grid()).toEqual(['Braid', 'Abzu', 'Celeste']);
+    host.remove();
+  });
+});
+
+describe('the library search', () => {
+  const type = async (host: HTMLElement, text: string) => {
+    const box = host.querySelector('input')!;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(box, text);
+      box.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+    await act(async () => void (await new Promise(r => setTimeout(r, 260))));
+  };
+
+  it('finds a theme, keeps the tab counts still, and offers the big search when nothing fits', async () => {
+    const host = document.createElement('div');
+    document.body.append(host);
+    const items = [it_('Hades'), it_('Braided'), it_('Celeste')]; // ids are title lengths: Hades is 5
+    await act(async () => {
+      createRoot(host).render(<CategoryPage category="games" live={false} items={items as never} ready onAdd={() => {}} />);
+    });
+    const shown = () => [...host.querySelectorAll('[data-backlog] [data-card]')].map(c => c.textContent);
+
+    await type(host, 'metroid');
+    expect(shown()).toEqual(['Hades']);
+    expect(host.querySelector('[role="radio"]')!.textContent).toBe('All3');
+
+    const asked = vi.fn();
+    window.addEventListener('ra-open-search', asked);
+    await type(host, 'zelda');
+    expect(host.textContent).toContain('No games here match “zelda”');
+    await act(async () => [...host.querySelectorAll('button')].find(b => b.textContent === 'Search everything instead')!.click());
+    expect(asked).toHaveBeenCalledOnce();
     host.remove();
   });
 });

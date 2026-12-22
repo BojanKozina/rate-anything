@@ -184,25 +184,18 @@ describe('ratingStats', () => {
     const stats = ratingStats([item({ rating: 0 })]);
     expect(stats.avg).toBe(0);
     expect(stats.rated).toBe(0);
-    expect(stats.dist.every(d => d.count === 0)).toBe(true);
+    expect(stats.halves.every(n => n === 0)).toBe(true);
   });
 
-  it('lists five stars down to one', () => {
-    expect(ratingStats([]).dist.map(d => d.star)).toEqual([5, 4, 3, 2, 1]);
-  });
-
-  it('rounds a half up to the star above it', () => {
-    // with five rows there is nowhere else to put 4.5, and calling it three stars
-    // would misreport the review
-    const stats = ratingStats([item({ rating: 4.5 }), item({ rating: 0.5 })]);
-    expect(stats.dist.find(d => d.star === 5)!.count).toBe(1);
-    expect(stats.dist.find(d => d.star === 1)!.count).toBe(1);
+  it('gives every half star its own bar', () => {
+    const { halves } = ratingStats([item({ rating: 4.5 }), item({ rating: 0.5 }), item({ rating: 5 })]);
+    expect(halves).toEqual([1, 0, 0, 0, 0, 0, 0, 0, 1, 1]);
   });
 
   it('counts every rated item exactly once across the spread', () => {
     const ratings = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
     const stats = ratingStats(ratings.map(rating => item({ rating })));
-    expect(stats.dist.reduce((a, d) => a + d.count, 0)).toBe(ratings.length);
+    expect(stats.halves.reduce((a, n) => a + n, 0)).toBe(ratings.length);
   });
 });
 
@@ -561,6 +554,14 @@ describe('topThemes', () => {
     expect(list[1].share).toBe(0.5);
   });
 
+  it('splits each theme by the media it came from', () => {
+    const [stealth] = topThemes(
+      [{ ...item({ rating: 5 }), mediaId: 1 }, { ...item({ rating: 3, type: 'book' }), mediaId: 2 }],
+      themes
+    );
+    expect(stealth.types).toEqual({ game: 5, movie: 0, book: 3 });
+  });
+
   it('keeps to the limit asked for', () => {
     const many = new Map([[1, ['a', 'b', 'c', 'd', 'e', 'f']]]);
     expect(topThemes([{ ...item({ rating: 3 }), mediaId: 1 }], many)).toHaveLength(4);
@@ -602,12 +603,12 @@ describe('ago', () => {
 
 describe('tasteLine', () => {
   it('names the top two', () => {
-    expect(tasteLine([{ name: 'Stealth', score: 9, share: 1 }, { name: 'Sci-fi', score: 4, share: 0.4 }]))
+    expect(tasteLine([{ name: 'Stealth' }, { name: 'Sci-fi' }]))
       .toBe('You love stealth and sci-fi.');
   });
 
   it('reads as a sentence with only one theme', () => {
-    expect(tasteLine([{ name: 'Cosy', score: 3, share: 1 }])).toBe('You keep coming back to cosy.');
+    expect(tasteLine([{ name: 'Cosy' }])).toBe('You keep coming back to cosy.');
   });
 
   it('says something useful with none, rather than a blank headline', () => {
@@ -671,7 +672,7 @@ describe('dayTally', () => {
 
   it('counts per type, games then movies then books', () => {
     expect(dayTally([ev('book'), ev('game'), ev('movie'), ev('game')])).toBe(
-      '2 games · 1 movie · 1 book'
+      '2 games, 1 movie, 1 book'
     );
   });
 

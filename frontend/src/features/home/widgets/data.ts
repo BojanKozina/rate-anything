@@ -97,6 +97,16 @@ export async function saveLayout(userId: string, layout: Widget[]) {
   remember(layoutKey(userId), layout);
 }
 
+/** What each title is about, for the ones on the go. */
+export async function fetchBlurbs(mediaIds: readonly number[]): Promise<Record<number, string>> {
+  const key = `blurbs:${mediaIds.join()}`;
+  const held = fresh<Record<number, string>>(key);
+  if (held) return held;
+  const { data, error } = await supabase.from('media').select('id, description').in('id', mediaIds);
+  if (error) throw error;
+  return remember(key, Object.fromEntries((data ?? []).map(r => [r.id, String(r.description ?? '').replace(/<[^>]+>/g, ' ').trim()])));
+}
+
 // ------------------------------------------------------------------- the themes
 
 /** Theme names per media id, for the shelf ids handed in. */

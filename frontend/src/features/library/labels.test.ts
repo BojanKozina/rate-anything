@@ -51,7 +51,6 @@ describe('STATUS_META and STATUS_ORDER', () => {
   it('describes every status', () => {
     for (const s of ALL) {
       expect(STATUS_META[s].label).toBeTruthy();
-      expect(STATUS_META[s].help).toBeTruthy();
       expect(STATUS_META[s].dot).toMatch(/^var\(--color-/);
       expect(STATUS_META[s].pill.background).toContain('color-mix');
     }

@@ -5,7 +5,7 @@ import PatternWaves from '@/components/PatternWaves';
 import { Lock } from '@/components/icons';
 import { useReducedMotion } from '@/components/motion';
 import { useScrollMemory } from '@/components/scrollMemory';
-import { openAdd } from '@/app/layout/LiquidAdd';
+import { openAdd } from '@/app/layout/openAdd';
 import { cachedLibrary, errText, fetchLibrary, libraryOwner, onLibraryChange } from '@/features/library/api';
 import type { LibraryItem, MediaType } from '@/features/library/api';
 import CategoryPage from './CategoryPage';
@@ -179,12 +179,13 @@ export default function HomePage() {
         : { zIndex: 2, opacity: run ? 0 : 1, ...fade };
     }
     if (i === page) {
-      const mask = `linear-gradient(${dir > 0 ? 270 : 90}deg, #000 40%, transparent 60%)`;
+      // A nearly hard edge: both pages share a layout, so a wide fade shows two of everything.
+      const mask = `linear-gradient(${dir > 0 ? 270 : 90}deg, #000 49.5%, transparent 50.5%)`;
       const pos = run ? (dir > 0 ? '100% 0' : '0% 0') : dir > 0 ? '0% 0' : '100% 0';
       return {
         zIndex: 3,
         maskImage: mask, WebkitMaskImage: mask,
-        maskSize: '300% 100%', WebkitMaskSize: '300% 100%',
+        maskSize: '204% 100%', WebkitMaskSize: '204% 100%',
         maskRepeat: 'no-repeat', WebkitMaskRepeat: 'no-repeat',
         maskPosition: pos, WebkitMaskPosition: pos,
         transform: run ? 'none' : `translateX(${dir > 0 ? 5 : -5}%)`,
@@ -214,7 +215,8 @@ export default function HomePage() {
       <div className="absolute inset-0 isolate z-0">
         {revealed && PAGES.map((_, i) => (i === page || (phase !== 'idle' && i === prev)) && (
           // only the visible page (plus the outgoing one mid-wipe) stays mounted, so offscreen WebGL backgrounds dispose
-          <div key={i} className="absolute inset-0" style={pageStyle(i)}>
+          // solid, or the page being left shows through the one coming in
+          <div key={i} className="absolute inset-0 bg-ground" style={pageStyle(i)}>
             {i === 0 ? (
               <HomeContent
                 live={i === page && phase === 'idle'}
@@ -275,27 +277,23 @@ function HomeContent({
         <PatternWaves color="#5A96D7" backgroundColor="#0D0B0C" markSize={0.55} speed={0.3} interactive={false} paused={!live} />
       </div>
       {/* the wave field is busy behind text, so the same scrim the category pages use */}
-      <div
-        aria-hidden
-        className="absolute inset-0"
-        style={{ background: 'linear-gradient(180deg, rgba(13,11,12,.55) 0%, rgba(13,11,12,.72) 45%, rgba(13,11,12,.94) 80%)' }}
-      />
+      <div className="pointer-events-none absolute inset-0" style={{ background: 'linear-gradient(180deg, rgba(13,11,12,.55) 0%, rgba(13,11,12,.72) 45%, rgba(13,11,12,.94) 80%)' }} />
 
       <div
         ref={scroller}
         className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin"
       >
-        <div className="mx-auto flex max-w-[1480px] flex-col gap-10 px-10 xl:px-30 pb-20 pt-9">
+        <div className="mx-auto flex max-w-[1320px] flex-col gap-7.5 px-8 pb-24 pt-9 min-[1180px]:px-10">
 
           {/* The greeting steps aside while editing: the toolbar needs the width,
               and a "Good evening" over a grid being rearranged is just noise. */}
           {!editing && <Banner />}
           {!editing && (
-            <header className="text-center">
-              <h1 className="text-hero font-extrabold tracking-tight">
+            <header className="py-3 text-center">
+              <h1 className="break-words text-[min(64px,7.4cqw)] font-bold leading-[1.05] tracking-[-0.035em]">
                 {greeting()}{username && `, ${username}`}
               </h1>
-              <p className="mt-3 text-lead text-white/75">
+              <p className="mt-2.5 text-lead text-white/65">
                 {!known
                   ? '\u00A0'
                   : empty
@@ -338,22 +336,34 @@ function HomeContent({
   );
 }
 
+/** Three threads, one per medium, running into one point. */
+const Threads = () => (
+  <svg viewBox="0 0 380 100" fill="none" strokeWidth={1.75} aria-hidden className="hidden h-25 w-95 shrink-0 min-[1100px]:block">
+    <path d="M78 9c50 26 100 32 150 14s85-10 140 22" pathLength={1} className="thread" stroke="var(--color-games)" />
+    <path d="M8 55c70-10 140-18 200-6 60 10 100 10 160-4" pathLength={1} className="thread" stroke="var(--color-movies)" />
+    <path d="M98 91c30-26 70-22 120-12s110 0 150-34" pathLength={1} className="thread" stroke="var(--color-books)" />
+    {[[78, 9, 'games'], [228, 23, 'games'], [8, 55, 'movies'], [208, 49, 'movies'], [98, 91, 'books'], [218, 79, 'books']].map(([x, y, c], i) => (
+      <circle key={i} cx={x} cy={y} r={i % 2 ? 4 : 5} fill={`var(--color-${c})`} />
+    ))}
+    <circle cx={368} cy={45} r={6} fill="var(--color-coral)" />
+  </svg>
+);
+
 function DiscoverRow({ onOpen }: { onOpen: () => void }) {
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="group flex w-full cursor-pointer items-center justify-between gap-8 rounded-panel border border-white/12 bg-panel px-8 py-5 text-left transition-colors hover:border-coral/70"
+      className="group flex w-full cursor-pointer items-center justify-between gap-8 rounded-panel border border-white/8 bg-panel px-8 py-4 text-left transition-colors hover:border-white/25"
     >
-      <span className="min-w-0">
-        <span className="block text-title font-extrabold text-white transition-colors group-hover:text-coral">
-          Discover
-        </span>
-        <span className="mt-1 block max-w-150 text-body leading-relaxed text-white/78">
+      <span className="min-w-0 flex-1 py-2">
+        <span className="block text-[26px] font-bold tracking-[-0.015em]">Discover</span>
+        <span className="mt-1 block max-w-105 text-body leading-snug text-white/65">
           Suggestions grown from what you’ve rated. Follow the threads to your next game, movie or book.
         </span>
       </span>
-      <span className="shrink-0 rounded-control bg-coral px-4 py-2 text-meta font-bold text-ink-inverse transition-colors group-hover:bg-coral-hover">
+      <Threads />
+      <span className="flex h-10 shrink-0 items-center rounded-control bg-coral px-5 text-meta font-bold text-ink-inverse transition-colors group-hover:bg-coral-hover">
         Explore
       </span>
     </button>

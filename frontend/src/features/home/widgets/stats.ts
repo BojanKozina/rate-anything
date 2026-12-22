@@ -29,6 +29,7 @@ export type Logged = {
   /** 'year' means the month in finishedAt is a placeholder, not something you said */
   finishedPrecision?: Precision | null;
   ratedAt: string | null;
+  releaseDate?: string | null;
 };
 
 export const byMedia = <T extends { type: string }>(items: readonly T[], media: Media) =>
@@ -128,30 +129,26 @@ export function finishedYears(items: readonly Logged[], now = new Date()): numbe
 
 // ----------------------------------------------------------------- your ratings
 
-export type RatingStats = { avg: number; rated: number; dist: { star: number; count: number }[] };
+export type RatingStats = { avg: number; rated: number; /** Index 0 is half a star, 9 is five. */ halves: number[] };
 
 /**
  * Average and spread over rated items only. An unrated shelf row is not a zero —
  * counting it as one would drag every average towards the floor.
- *
- * A half lands on the star above it, because the chart has five rows and 4.5 is
- * nobody's idea of a three-star review.
  */
 export function ratingStats(items: readonly Logged[]): RatingStats {
   const rated = items.filter(i => i.rating > 0);
-  const counts = [0, 0, 0, 0, 0]; // index 0 is one star
+  const halves = Array.from({ length: 10 }, () => 0); // index 0 is half a star
 
   let sum = 0;
   for (const i of rated) {
     sum += i.rating;
-    counts[Math.ceil(i.rating) - 1]++;
+    halves[Math.round(i.rating * 2) - 1]++;
   }
 
   return {
     avg: rated.length ? sum / rated.length : 0,
     rated: rated.length,
-    // five down to one: the row order the chart reads in
-    dist: [5, 4, 3, 2, 1].map(star => ({ star, count: counts[star - 1] }))
+    halves
   };
 }
 
@@ -268,7 +265,7 @@ export function dayTally(events: readonly DayEvent[]): string {
   const parts = order
     .filter(t => seen.get(t))
     .map(t => `${seen.get(t)} ${seen.get(t) === 1 ? t : `${t}s`}`);
-  return parts.join(' · ') || 'nothing';
+  return parts.join(', ') || 'nothing';
 }
 
 /**
@@ -361,7 +358,13 @@ export const inProgress = (items: readonly Logged[]) =>
 
 // ------------------------------------------------------------------ your taste
 
-export type Theme = { name: string; score: number; share: number };
+export type Theme = {
+  name: string;
+  score: number;
+  share: number;
+  /** The score again, by the medium it came from: the bar's colours. */
+  types: Record<Logged['type'], number>;
+};
 
 /**
  * Top themes, weighted by what the user thought of the things carrying them.
@@ -376,11 +379,15 @@ export function topThemes(
   limit = 4
 ): Theme[] {
   const score = new Map<string, number>();
+  const types = new Map<string, Theme['types']>();
 
   for (const i of items) {
     const weight = i.rating > 0 ? i.rating : 2.5;
     for (const name of themesOf.get(i.mediaId) ?? []) {
       score.set(name, (score.get(name) ?? 0) + weight);
+      const t = types.get(name) ?? { game: 0, movie: 0, book: 0 };
+      t[i.type] += weight;
+      types.set(name, t);
     }
   }
 
@@ -389,7 +396,7 @@ export function topThemes(
     .slice(0, limit);
 
   const top = ranked[0]?.[1] ?? 0;
-  return ranked.map(([name, s]) => ({ name, score: s, share: top ? s / top : 0 }));
+  return ranked.map(([name, s]) => ({ name, score: s, share: top ? s / top : 0, types: types.get(name)! }));
 }
 
 // ------------------------------------------------------------------- elapsed
@@ -416,7 +423,7 @@ export function ago(iso: string, now = new Date()): string {
 }
 
 /** The headline over the bars. Reads as a sentence at one, two or no themes. */
-export function tasteLine(themes: readonly Theme[]): string {
+export function tasteLine(themes: readonly Pick<Theme, 'name'>[]): string {
   const [a, b] = themes;
   if (!a) return 'Rate a few more things and your taste shows up here.';
   if (!b) return `You keep coming back to ${a.name.toLowerCase()}.`;

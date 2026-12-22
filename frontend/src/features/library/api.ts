@@ -242,17 +242,14 @@ export const SOURCE: Record<MediaType, string> = { game: 'igdb', movie: 'tmdb', 
  *  never hold, so none of them can be called from here directly. */
 const SEARCH_FN: Record<MediaType, string> = { game: 'igdb-search', movie: 'tmdb-search', book: 'hardcover-search' };
 
-export async function searchMedia(type: MediaType, query: string, force = false): Promise<SearchHit[]> {
+/** Asks the type's own source, for what our database doesn't have. */
+export async function searchMedia(type: MediaType, query: string): Promise<SearchHit[]> {
   const fn = SEARCH_FN[type];
   // the cache is shared across types, so the key has to carry the type too
   const key = `${type}:${cacheKey(query)}`;
-  if (!force) {
-    const hit = searchCache.get(key);
-    if (hit) return hit;
-  }
-  // `force` only ever comes from the "Search deeper" button, which wants more rows
-  // as well as a fresh fetch
-  const { data, error } = await supabase.functions.invoke(fn, { body: { query, deep: force } });
+  const hit = searchCache.get(key);
+  if (hit) return hit;
+  const { data, error } = await supabase.functions.invoke(fn, { body: { query, deep: true } });
   if (error) throw error;
   const results = (data?.results ?? []) as SearchHit[];
   // oldest first, so dropping the first key drops the least recently fetched query

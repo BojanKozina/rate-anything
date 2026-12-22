@@ -8,7 +8,7 @@ import {
   saveBingoCard
 } from './data';
 import type { BingoPick } from './data';
-import { BacklogButton, Title, TYPE_LABEL } from './shell';
+import { BacklogButton, Title, MEDIA_META } from './shell';
 import type { WidgetProps } from './widgets';
 import type { Logged } from './stats';
 
@@ -47,12 +47,6 @@ const FALLBACK_THEMES = [
   'Dark Fantasy',
   'Noir & Pulp'
 ];
-
-const MEDIA_DOT: Record<Logged['type'], string> = {
-  game: '#5B9BFF',
-  movie: '#FF8A3D',
-  book: '#B57BFF'
-};
 
 function currentMonthKey(now: Date): string {
   return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -243,12 +237,12 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
   return (
     <div className="relative flex h-full flex-col gap-3 px-5.5 py-5">
       <div className="flex items-center gap-2.5">
-        <Title>{`Taste bingo · ${monthName}`}</Title>
+        <Title>{`${monthName} bingo`}</Title>
         {bingoLines.length > 0 && (
-          <span className="ml-auto shrink-0 text-[11px] font-bold text-white/70">{`Bingo ×${bingoLines.length}`}</span>
+          <span className="ml-auto shrink-0 text-body font-bold text-coral">{bingoLines.length === 1 ? 'Bingo' : `${bingoLines.length} bingos`}</span>
         )}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+      <div className="flex min-h-0 flex-1 flex-col gap-3">
         <div role="group" aria-label="Bingo card" className="bingo-frame min-h-0 flex-1">
           {card === null && Array.from({ length: 16 }, (_, idx) => (
             <span key={idx} aria-hidden className="bingo-cell sk" style={{ animationDelay: `${idx * 0.02}s` }} />
@@ -266,26 +260,20 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
                 data-bingo={isBingo ? 'true' : 'false'}
                 aria-label={done ? `${theme}: filled by ${done.title}` : `${theme}: empty. Click for a pick`}
                 onClick={() => setSelectedIdx(cur => (cur === idx ? null : idx))}
-                className="no-drag bingo-cell cursor-pointer focus-visible:outline-2 focus-visible:outline-coral"
+                style={done ? { background: MEDIA_META[done.type].colour } : undefined}
+                className="no-drag bingo-cell cursor-pointer"
               >
-                <span className="line-clamp-2 w-full text-[11.5px] font-bold leading-[1.2]">{theme}</span>
-                {done ? (
-                  <span className="flex w-full items-center gap-1.5">
-                    <i aria-hidden="true" className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: MEDIA_DOT[done.type] }} />
-                    <span className="truncate text-[10px] font-medium text-white/45">
-                      {h >= 3 ? done.title : done.type === 'movie' ? 'Film' : TYPE_LABEL[done.type]}
-                    </span>
-                  </span>
-                ) : null}
+                <span className="line-clamp-2 w-full">{theme}</span>
+                {done && h >= 3 && <span className="w-full truncate text-micro font-semibold opacity-75">{done.title}</span>}
               </button>
             );
           })}
         </div>
 
-        <div className="flex min-h-7 items-center justify-between gap-2.5 text-[12px] text-white/70">
+        <div className="flex h-8 shrink-0 items-center justify-between gap-2.5 text-meta">
           {selectedTheme && selectedFill ? (
             <span className="min-w-0 truncate">
-              {selectedTheme}: <strong className="text-white">{selectedFill.title}</strong>
+              Filled by {selectedFill.title}
             </span>
           ) : selectedTheme ? (
             <>
@@ -293,9 +281,7 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
                 {selectedPick === undefined ? (
                   `${selectedTheme}: finding a pick…`
                 ) : selectedPick ? (
-                  <>
-                    Try <strong className="text-white">{selectedPick.title}</strong> for {selectedTheme}
-                  </>
+                  `Try ${selectedPick.title}`
                 ) : (
                   `${selectedTheme}: finish any match.`
                 )}
@@ -310,9 +296,7 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
             </>
           ) : (
             <span className="min-w-0 truncate">
-              {filledCount === 0
-                ? 'Finish anything this month to fill your first square.'
-                : 'Click any square to inspect or get a recommendation.'}
+              {filledCount === 0 ? 'Finish anything this month to fill your first square.' : `${filledCount} of 16 filled`}
             </span>
           )}
         </div>

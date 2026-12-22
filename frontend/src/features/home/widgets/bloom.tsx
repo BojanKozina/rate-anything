@@ -6,15 +6,15 @@
  * needs to know about beyond "a day was clicked".
  */
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Close } from '@/components/icons';
 import { useReducedMotion } from '@/components/motion';
 import { ChevronLeft, ChevronRight } from '@/components/icons';
-import { Cover, useOpenItem } from './shell';
+import { Cover, SMALL, useOpenItem } from './shell';
 import { dayTally } from './stats';
 import type { DayEvent } from './stats';
+import type { Media } from './layout';
 
-/** The colour each media type marks its action line with. */
-const DOT = { game: '#5B9BFF', movie: '#FF8A3D', book: '#B57BFF' } as const;
+/** The panel's own ground: the media filter's colour, dark enough to read on. */
+const HUE: Record<Media, string> = { all: '#542629', game: '#1F3560', movie: '#5A3015', book: '#40295E' };
 
 export type Origin = { x: number; y: number };
 
@@ -23,36 +23,31 @@ const EXIT_MS = 420;
 const EXIT_REDUCED = 150;
 
 /** The gap between covers, and the room the edge arrows need either side of them. */
-const GAP = 16;
-const CARD_W = 'calc(min(46cqh, 176px) * .75)';
+const GAP = 18;
 const RAIL = 44;
 
-/** A round edge control: the two covers arrows and the close button are the same button. */
+/** The two arrows at the ends of a row that does not fit. */
 const ROUND =
   'no-drag flex shrink-0 cursor-pointer items-center justify-center rounded-full ' +
-  'border border-white/20 transition-colors hover:bg-white/15';
+  'border border-ink/20 transition-colors hover:bg-ink/15';
 
 export function DayBloom({
   day,
   events,
-  rgb,
+  media,
+  h,
   origin,
   onClose,
-  heading,
-  per: fixed
+  heading
 }: {
-  /** Covers per page, when the caller decides it instead of measuring. */
-  per?: number;
-  /**
-   * Overrides the date heading, so a month or "no month" can open the same panel.
-   * `stamp` replaces each entry's time: a day for a month, nothing for no month.
-   */
-  heading?: { over: string; title: string; stamp?: 'day' | 'none' };
+  /** Stands in for the date, for the finishes that have none. */
+  heading?: string;
   /** The day key, yyyy-mm-dd. */
   day: string;
   events: DayEvent[];
-  /** The media filter's colour, so the glow follows the filter. */
-  rgb: string;
+  media: Media;
+  /** Rows tall: one row puts the words beside the cover, not under it. */
+  h: number;
   /** Where the circle grows from, in the tile's own coordinates. */
   origin: Origin;
   onClose: () => void;
@@ -131,14 +126,13 @@ export function DayBloom({
     // turned two covers that fit into two pages of one
     const all = Math.floor((el.clientWidth + GAP) / step);
     // otherwise the arrows sit inside the padding, and the last cover owes no trailing gap
-    const per = fixed ? Math.min(fixed, events.length) // the row is sized to exactly this many
-       : events.length <= all ? events.length : Math.max(1, Math.floor((el.clientWidth - 2 * RAIL + GAP) / step));
+    const per = events.length <= all ? events.length : Math.max(1, Math.floor((el.clientWidth - 2 * RAIL + GAP) / step));
     const next = Math.ceil(events.length / per);
     fit.current = { per, pages: next, step };
     setPages(next);
     setPage(p => Math.min(p, next - 1));
   };
-  useEffect(measure, [events.length, open, fixed]);
+  useEffect(measure, [events.length, open, h]);
   // the cards are sized in cqh, so a tile that changes shape holds a different number
   useEffect(() => {
     window.addEventListener('resize', measure);
@@ -155,48 +149,50 @@ export function DayBloom({
   };
 
   const d = new Date(`${day}T12:00:00`);
+  const date = d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', ...(d.getFullYear() !== new Date().getFullYear() && { year: 'numeric' }) });
+  // the cover takes what the header and the words leave
+  const coverH = h === 1 ? 'calc(100cqh - 66px)' : 'calc(100cqh - 122px)';
   const circle = `circle(${open ? 1400 : 0}px at ${origin.x}px ${origin.y}px)`;
 
   return (
     <div
       ref={panel}
       role="dialog"
-      aria-label={`${heading ? `${heading.title} ${heading.over}` : d.toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })}, ${dayTally(events)}`}
+      aria-label={`${heading ?? date}, ${dayTally(events)}`}
       aria-hidden={!open}
-      className="absolute inset-0 z-[6] flex flex-col gap-[clamp(8px,3cqh,14px)] px-[22px] pt-[clamp(12px,4cqh,20px)]"
+      className={`absolute inset-0 z-[6] flex flex-col pl-5.5 pr-5 ${h === 1 ? 'gap-1.5 py-3' : 'gap-2.5 py-3.5'}`}
       style={{
-        // paged, the dots need room under the cards that they do not need without it
-        paddingBottom: pages > 1 ? 'clamp(22px,7cqh,32px)' : 'clamp(12px,4cqh,20px)',
         pointerEvents: open ? undefined : 'none',
-        background: `radial-gradient(circle at ${origin.x}px ${origin.y}px, rgba(${rgb},.55), rgba(${rgb},.16) 45%, rgba(18,14,16,0) 80%), #120E10`,
+        background: HUE[media],
         // reduced motion gets a plain fade: the circle growing across the tile is the
         // part that moves, so there is nothing to soften, only to skip
         ...(reduced
           ? { opacity: open ? 1 : 0, transition: `opacity ${EXIT_REDUCED}ms` }
           : {
               clipPath: circle,
-              transition: `clip-path ${open ? '650ms' : `${EXIT_MS}ms`} cubic-bezier(.65,0,.25,1)`
+              transition: `clip-path ${open ? '620ms' : `${EXIT_MS}ms`} cubic-bezier(.65,0,.25,1)`
             })
       }}
     >
-      <div className="flex shrink-0 items-center gap-3">
-        <span className="flex min-w-0 flex-1 flex-col">
-          <span className="text-micro font-bold text-white/60">
-            {heading?.over ?? d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}
+      <div className="flex h-8 shrink-0 items-center gap-3.5">
+        <b className="whitespace-nowrap text-[20px] font-bold tracking-[-0.02em]">{heading ?? date}</b>
+        <span className="min-w-0 flex-1 truncate text-meta text-ink/80">{dayTally(events)}</span>
+        {pages > 1 && (
+          <span className="flex shrink-0 gap-[6px]">
+            {Array.from({ length: pages }, (_, i) => (
+              <button
+                key={i}
+                type="button"
+                onClick={() => go(i, false)}
+                aria-label={`Covers page ${i + 1} of ${pages}`}
+                aria-current={i === page}
+                className="no-drag h-[6px] cursor-pointer rounded-full transition-colors duration-200"
+                style={{ width: i === page ? 18 : 6, background: i === page ? '#fff' : 'rgba(255,255,255,.35)' }}
+              />
+            ))}
           </span>
-          <span className="truncate text-[clamp(16px,5cqh,24px)] font-extrabold -tracking-[0.01em]">
-            {heading?.title ?? d.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric' })}
-          </span>
-        </span>
-
-        <button
-          type="button"
-          onClick={close}
-          aria-label="Close"
-          className={`${ROUND} h-[34px] w-[34px] bg-[rgba(10,8,10,.4)]`}
-        >
-          <Close size={13} />
-        </button>
+        )}
+        <button type="button" onClick={close} aria-label="Close" className={SMALL}>Close</button>
       </div>
 
       <div className="relative flex min-h-0 flex-1">
@@ -205,66 +201,39 @@ export function DayBloom({
         // overflow-hidden, not auto: the row is paged, so there is no scrollbar to
         // hide and no half-cover to land on
         data-covers=""
-        className="flex min-w-0 flex-1 items-end overflow-hidden"
-        style={{
-          gap: GAP,
-          padding: pages > 1 ? `0 ${RAIL}px` : 0,
-          justifyContent: 'safe center',
-          // a fixed count is a window exactly that many cards wide, so no extra peeks in
-          ...(fixed && {
-            flex: 'none',
-            margin: '0 auto',
-            // overflow clips at the padding edge, so only enough padding for the tilt:
-            // less than GAP, so it never shows the next card
-            padding: '0 6px',
-            width: `calc(${Math.min(fixed, events.length)} * ${CARD_W} + ${(Math.min(fixed, events.length) - 1) * GAP + 12}px)`,
-            maxWidth: '100%'
-          })
-        }}
+        className="flex min-w-0 flex-1 items-start overflow-hidden pt-1"
+        style={{ gap: GAP, paddingInline: pages > 1 ? RAIL : 0, justifyContent: 'safe center' }}
       >
         {events.map((e, i) => (
           <button
             key={`${e.item.mediaId}-${e.verb}-${e.at}`}
             type="button"
             onClick={() => openItem(e.item.type, e.item.mediaId)}
-            className="no-drag flex shrink-0 cursor-pointer flex-col gap-[5px] text-left"
+            className={`no-drag flex shrink-0 cursor-pointer text-left ${h === 1 ? 'items-center gap-3' : 'flex-col'}`}
             style={{
-              width: CARD_W,
               opacity: open ? 1 : 0,
-              // alternating tilt, so a row of covers reads as a handful rather than a shelf
-              transform: open ? `translateY(0) rotate(${i % 2 ? 1.5 : -1.5}deg)` : 'translateY(36px)',
+              transform: open ? 'none' : 'translateY(36px)',
               transition: reduced
                 ? `opacity ${EXIT_REDUCED}ms`
                 : open
-                  ? `opacity .4s ${0.18 + i * 0.07}s, transform .55s ${0.18 + i * 0.07}s cubic-bezier(.16,1,.3,1)`
+                  ? `opacity .4s ${0.18 + i * 0.07}s, transform .55s ${0.18 + i * 0.07}s cubic-bezier(.2,1.3,.4,1)`
                   : // on the way out they go together: a stagger would hold the last
                     // card on screen after the circle had already closed over it
                     'opacity .18s, transform .3s cubic-bezier(.4,0,1,1)'
             }}
           >
-            <span className="text-micro font-bold tabular-nums text-white/60">
-              {heading?.stamp === 'none'
-                ? ''
-                : heading?.stamp === 'day'
-                  ? new Date(e.at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
-                  : new Date(e.at).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}
-            </span>
             <Cover
               src={e.item.cover}
               alt={e.item.title}
-              className="aspect-3/4 w-full rounded-lg shadow-[0_18px_36px_rgba(0,0,0,.55)]"
-              style={{ height: 'min(46cqh, 176px)' }}
+              className="shrink-0 rounded-[6px]"
+              style={{ height: coverH, width: `calc((${coverH}) * .75)` }}
             />
-            <span className="truncate text-meta font-extrabold">{e.item.title}</span>
-            <span className="flex items-center gap-1.5 truncate text-meta text-white/75">
-              <span
-                className="h-2 w-2 shrink-0 rounded-[2px]"
-                style={{ background: DOT[e.item.type] }}
-              />
-              {e.verb}
-              {e.rating !== null && (
-                <span className="font-bold" style={{ color: '#F5C451' }}>★ {e.rating}</span>
-              )}
+            <span className={`flex flex-col ${h === 1 ? 'w-32.5' : 'mt-1.5'}`} style={h === 1 ? undefined : { width: `calc((${coverH}) * .75)` }}>
+              <span className="truncate text-meta font-bold">{e.item.title}</span>
+              <span className="truncate text-[12px] text-ink/80">
+                {e.verb}
+                {e.rating !== null && ` ★ ${e.rating}`}
+              </span>
             </span>
           </button>
         ))}
@@ -292,24 +261,6 @@ export function DayBloom({
       )}
       </div>
 
-      {pages > 1 && (
-        <div className="absolute left-1/2 flex -translate-x-1/2 gap-[6px] bottom-[clamp(8px,2.6cqh,14px)]">
-          {Array.from({ length: pages }, (_, i) => (
-            <button
-              key={i}
-              type="button"
-              onClick={() => go(i, false)}
-              aria-label={`Covers page ${i + 1} of ${pages}`}
-              aria-current={i === page}
-              className="no-drag h-[6px] cursor-pointer rounded-full transition-colors duration-200"
-              style={{
-                width: i === page ? 18 : 6,
-                background: i === page ? '#fff' : 'rgba(255,255,255,.35)'
-              }}
-            />
-          ))}
-        </div>
-      )}
     </div>
   );
 }

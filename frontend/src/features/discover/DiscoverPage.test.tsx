@@ -46,7 +46,7 @@ vi.mock('@/features/library/api', () => ({
   shelveMedia: shelveMock
 }));
 
-vi.mock('@/app/layout/LiquidAdd', () => ({ openAdd: openAddMock }));
+vi.mock('@/app/layout/openAdd', () => ({ openAdd: openAddMock }));
 
 vi.mock('@/features/home/widgets/data', () => ({
   forgetCommunity: vi.fn()

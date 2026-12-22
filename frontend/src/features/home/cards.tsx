@@ -2,10 +2,13 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { CATEGORIES } from './homeData';
 import type { CategoryKey } from './homeData';
-import { MENU } from '@/components/controls';
+import { BTN, MENU } from '@/components/controls';
+import { CoverTint } from '@/components/coverTint';
+import { Heart } from '@/components/icons';
 import { StarPicker, Stars } from '@/components/stars';
 import { closeOnFocusOut, useMenu } from '@/components/overlay';
-import { STATUS, STATUS_META, finishedLabel, libraryOwner, setShelfState, statusLabel } from '@/features/library/api';
+import { STATUS, STATUS_META, libraryOwner, setShelfState, statusLabel } from '@/features/library/api';
+import { FinishPopup } from '@/features/library/FinishDialog';
 import { StatusOptions } from '@/features/library/StatusOptions';
 import type { Finish, LibraryItem, Status } from '@/features/library/api';
 
@@ -29,16 +32,10 @@ function Cover({
   );
 }
 
-/** For "Added", which is a real timestamp — month and year is as much as the card has
- *  room for. A finish date goes through finishedLabel instead: it is only as precise
- *  as what was chosen, and a year-only finish is stored as the 1st of January. */
-const stamp = (iso: string) =>
-  new Date(iso).toLocaleDateString(undefined, { month: 'short', year: 'numeric' });
-
 /** The card's own rating control. Not started cannot be rated — the same rule the
  *  details page enforces, since a rating implies you have started the thing. */
 function CardRating({ item, fail }: { item: LibraryItem; fail: (msg: string) => void }) {
-  if (item.status === STATUS.notStarted) return <Stars n={item.rating} none="Not rated" />;
+  if (item.status === STATUS.notStarted) return <Stars n={item.rating} />;
 
   async function rate(n: number) {
     try {
@@ -51,10 +48,11 @@ function CardRating({ item, fail }: { item: LibraryItem; fail: (msg: string) => 
   }
 
   /* The halves are narrow here, which SC 2.5.8 allows: the details page carries the
-     same rating on a bigger control, and a wider box would not fit a 196px card. */
+     same rating on a bigger control, and a wider box would not fit a 136px card. */
   return (
-    <span className="relative z-20 -my-1.5 flex items-center py-1.5">
-      <StarPicker value={item.rating} onPick={rate} size={16} box="h-7" />
+    // unrated stars wait for the pointer or the keyboard, so a shelf reads as covers
+    <span className={`relative z-20 flex items-center transition-opacity ${item.rating ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}>
+      <StarPicker value={item.rating} onPick={rate} size={14} box="h-6" />
     </span>
   );
 }
@@ -67,10 +65,8 @@ export function SectionHeading({ title }: { title: string }) {
   );
 }
 
-/** `fill` lets the card stretch to a grid column; without it it keeps the fixed
- *  width the horizontal shelves need. `lead` is the "what now" row, where every
- *  card shares one status, so the chip drops its fill and gold is the rating only. */
-export function ShelfCard({ item, fill, lead }: { item: LibraryItem; fill?: boolean; lead?: boolean }) {
+/** One title on a shelf: the cover, then its name, status and stars on the page. */
+export function ShelfCard({ item }: { item: LibraryItem }) {
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [err, setErr] = useState('');
@@ -78,124 +74,156 @@ export function ShelfCard({ item, fill, lead }: { item: LibraryItem; fill?: bool
 
   const { status } = item;
   const label = statusLabel(status, item.type);
-  const when =
-    status === STATUS.finished && item.finishedAt
-      ? `Finished ${finishedLabel(item.finishedAt, item.finishedPrecision)}`
-      : `Added ${stamp(item.addedAt)}`;
 
-  async function pick(s: Status, finished?: Finish) {
+  async function save(patch: Parameters<typeof setShelfState>[2]) {
     setOpen(false);
     try {
-      await setShelfState(libraryOwner(), item.mediaId, { status: s, finished });
+      await setShelfState(libraryOwner(), item.mediaId, patch);
       setErr('');
     } catch {
       setErr('Could not save that');
     }
   }
+  const [asking, setAsking] = useState(false);
+  const pick = (s: Status) => {
+    if (s !== STATUS.finished) return void save({ status: s });
+    setOpen(false);
+    setAsking(true);
+  };
 
   return (
     <article
-      /* isolate keeps the chip's z inside this box, so a card can never paint over
+      /* isolate keeps the menu's z inside this box, so a card can never paint over
          the sticky filter bar; the open card still rises above its siblings. */
-      // no box: the cover is the object and the text sits on the page under it,
-      // as on a shelf. Only the cover lifts on hover.
-      className={`${fill ? 'w-full' : 'w-49 shrink-0'} group relative isolate ${open ? 'z-30' : ''}`}
+      className={`group relative isolate min-w-0 ${open ? 'z-30' : ''}`}
     >
-      <div className="relative overflow-hidden rounded-card shadow-card ring-1 ring-white/8 transition-transform duration-200 motion-safe:group-hover:-translate-y-1">
-        <Cover src={item.cover} alt={item.title} ratio={item.type === 'book' ? 'aspect-2/3' : 'aspect-3/4'} />
-      </div>
-
-      <div className="pt-3">
-        {/* year disambiguates a remaster from its original, and it was already fetched */}
-        <h3 id={`card-${item.mediaId}`} className="truncate text-body font-bold" title={item.title}>
-          {item.title}
-          {item.year && <span className="ml-1.5 font-normal text-white/55">{item.year}</span>}
-        </h3>
-        {/* the shelf is a diary, so every card carries its own date; always rendered
-            at a fixed height so nothing moves when a status changes */}
-        <p className="mt-0.5 h-4 truncate text-micro text-ink-faint">{when}</p>
-
-        <div className="mt-2 flex h-5 items-center justify-between gap-2">
-          {/* focusout rather than a full-screen scrim: the card lifts on hover, and a
-              transform would anchor a fixed overlay to the card instead of the page */}
-          <div
-            className="relative"
-            onBlur={closeOnFocusOut(() => setOpen(false))}
-          >
-            <button
-              ref={trigger}
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={open}
-              aria-label={`${item.title}: ${label}. Change status`}
-              onClick={() => setOpen(o => !o)}
-              className={`relative z-20 flex cursor-pointer items-center gap-1.5 rounded-control px-2 py-[3px] text-micro font-semibold transition-shadow hover:shadow-ring ${
-                lead ? 'border border-white/16 bg-white/6' : ''
-              }`}
-              style={lead ? undefined : STATUS_META[status].pill}
-            >
-              {lead && (
-                <span className="h-2 w-2 shrink-0 rounded-control" style={{ background: STATUS_META[status].dot }} />
-              )}
-              {label}
-            </button>
-
-            {open && (
-              <div
-                ref={menu}
-                role="menu"
-                aria-label="Set status"
-                onKeyDown={onKeyDown}
-                className={`${MENU} bottom-8 left-0 w-fit min-w-57`}
-              >
-                <StatusOptions
-                  askFinish
-                  value={status}
-                  type={item.type}
-                  finished={
-                    status === STATUS.finished
-                      ? { at: item.finishedAt, precision: item.finishedPrecision }
-                      : null
-                  }
-                  releasedOn={item.releaseDate}
-                  onPick={pick}
-                />
-              </div>
-            )}
-          </div>
-          <CardRating item={item} fail={setErr} />
+      <div className="relative transition-transform duration-300 motion-safe:group-hover:-translate-y-1.5">
+        <div className="overflow-hidden rounded-control ring-1 ring-white/13">
+          <Cover src={item.cover} alt={item.title} ratio={item.type === 'book' ? 'aspect-2/3' : 'aspect-3/4'} />
         </div>
+        <button
+          type="button"
+          aria-pressed={item.favourited}
+          aria-label={`${item.favourited ? 'Remove from' : 'Add to'} favourites: ${item.title}`}
+          onClick={() => void save({ favourited: !item.favourited })}
+          className="absolute right-2 top-2 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-control bg-ground/80 text-white opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
+        >
+          <Heart size={18} on={item.favourited} className={item.favourited ? 'text-coral' : ''} />
+        </button>
       </div>
 
-      {/* Sits over the footer row rather than below it, so the card never changes
-          height. Only a failure shows: a success is visible in the chip itself. */}
+      <h3 id={`card-${item.mediaId}`} className="mt-2.5 truncate text-body font-bold" title={item.year ? `${item.title} (${item.year})` : item.title}>
+        {item.title}
+      </h3>
+
+      <div className="mt-0.5 flex flex-wrap items-center gap-x-2">
+        {/* focusout rather than a full-screen scrim: the card lifts on hover, and a
+            transform would anchor a fixed overlay to the card instead of the page */}
+        <div className="relative" onBlur={closeOnFocusOut(() => setOpen(false))}>
+          <button
+            ref={trigger}
+            type="button"
+            aria-haspopup="menu"
+            aria-expanded={open}
+            aria-label={`${item.title}: ${label}. Change status`}
+            onClick={() => setOpen(o => !o)}
+            className="relative z-20 flex h-6 cursor-pointer items-center gap-1.5 whitespace-nowrap text-meta text-white/70 transition-colors hover:text-white"
+          >
+            <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: STATUS_META[status].dot }} />
+            {label}
+          </button>
+
+          {open && (
+            <div
+              ref={menu}
+              role="menu"
+              aria-label="Set status"
+              onKeyDown={onKeyDown}
+              className={`${MENU} bottom-8 left-0 w-fit min-w-57`}
+            >
+              <StatusOptions value={status} type={item.type} onPick={pick} />
+            </div>
+          )}
+        </div>
+        <CardRating item={item} fail={setErr} />
+      </div>
+
+      {/* Over the footer row rather than below it, so the card never changes height.
+          Only a failure shows: a success is visible in the card itself. */}
       {err && (
-        <div className="absolute inset-x-0 bottom-0 z-40 flex h-5 items-center rounded-control bg-ground">
+        <div className="absolute inset-x-0 bottom-0 z-40 flex h-6 items-center bg-ground">
           <span role="status" className="truncate text-micro text-coral-soft">{err}</span>
         </div>
       )}
 
-      {/* The whole card opens the game, but as a sibling of the status control rather
-          than its parent — nesting one button inside another is invalid. */}
+      {/* The whole card opens the title, but as a sibling of the other controls rather
+          than their parent — nesting one button inside another is invalid. */}
       <button
         type="button"
         aria-labelledby={`card-${item.mediaId}`}
         onClick={() => navigate(`/${item.type}s/${item.mediaId}`)}
-        className="absolute inset-0 z-10 cursor-pointer rounded-card"
+        className="absolute inset-0 z-10 cursor-pointer rounded-control"
       />
+
+      {asking && (
+        <FinishPopup
+          item={item}
+          saved={status === STATUS.finished ? { at: item.finishedAt, precision: item.finishedPrecision } : null}
+          onClose={() => setAsking(false)}
+          onPick={finished => {
+            setAsking(false);
+            void save({ status: STATUS.finished, finished });
+          }}
+        />
+      )}
     </article>
   );
 }
 
-export function Shelf({ title, items }: { title: string; items: LibraryItem[] }) {
-  if (!items.length) return null;
+/** Something you are in the middle of, as a wide panel in its own cover's colour. */
+export function NowPanel({ item }: { item: LibraryItem }) {
+  const navigate = useNavigate();
+  const [asking, setAsking] = useState(false);
+  const [err, setErr] = useState('');
+  const go = () => navigate(`/${item.type}s/${item.mediaId}`);
+
+  async function finish(finished: Finish) {
+    setAsking(false);
+    try {
+      await setShelfState(libraryOwner(), item.mediaId, { status: STATUS.finished, finished });
+    } catch {
+      setErr('Could not save that. Try again.');
+    }
+  }
+
   return (
-    <section>
-      <SectionHeading title={title} />
-      <div className="flex gap-5 overflow-x-auto pb-2 [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin">
-        {items.map(i => <ShelfCard key={i.mediaId} item={i} />)}
+    <article className="relative flex h-62.5 min-w-0 overflow-hidden rounded-panel only:col-span-full">
+      <CoverTint src={item.cover} />
+      <button
+        type="button"
+        onClick={go}
+        aria-label={`Open ${item.title}`}
+        className="relative h-full w-37.5 shrink-0 cursor-pointer min-[1180px]:w-47"
+      >
+        <Cover src={item.cover} alt={item.title} ratio="h-full" />
+      </button>
+      <div className="relative flex min-w-0 flex-1 flex-col gap-2 p-5 min-[1180px]:px-7 min-[1180px]:py-6.5">
+        <span className="text-body font-bold text-white/80">{statusLabel(item.status, item.type)} now</span>
+        <h3 title={item.title} className="line-clamp-3 break-words text-[28px] font-bold leading-[1.04] tracking-[-0.03em] min-[1180px]:text-[40px]">
+          {item.title}
+        </h3>
+        {err && <p role="alert" className="text-meta font-bold">{err}</p>}
+        <div className="mt-auto flex flex-wrap gap-2.5">
+          <button type="button" onClick={go} className={`${BTN} h-10 bg-ink text-ground hover:bg-white`}>Open</button>
+          <button type="button" onClick={() => setAsking(true)} className={`${BTN} h-10 border border-white/45 hover:border-white`}>
+            Mark {statusLabel(STATUS.finished, item.type).toLowerCase()}
+          </button>
+        </div>
       </div>
-    </section>
+      <span aria-hidden className="pointer-events-none absolute inset-0 rounded-panel ring-1 ring-inset ring-white/8" />
+
+      {asking && <FinishPopup item={item} onClose={() => setAsking(false)} onPick={f => void finish(f)} />}
+    </article>
   );
 }
 

@@ -40,11 +40,11 @@ export type Widget = {
 };
 
 export const COLS = 12;
-export const ROW_H = 180;
-export const GAP = 18;
+export const ROW_H = 182;
+export const GAP = 16;
 
 export const NAMES: Record<Kind, string> = {
-  continue: 'Continue',
+  continue: 'On the go',
   year: 'Year so far',
   friends: 'Friends',
   taste: 'Your taste',
@@ -63,7 +63,7 @@ export const NAMES: Record<Kind, string> = {
 };
 
 export const DESC: Record<Kind, string> = {
-  continue: 'Everything you’re playing, watching or reading. Flip through with the arrows.',
+  continue: 'Everything you’re playing, watching or reading. The rest stand beside it as spines.',
   year: 'How many things you finished this year, by type and month.',
   friends: 'What people you follow just finished, rated or reviewed.',
   taste: 'Your top themes, weighted by your ratings.',
@@ -270,11 +270,28 @@ export function resolve(list: readonly Widget[], movedKind: Kind): Widget[] {
   return compactUp(list.map(i => placed.find(p => p.kind === i.kind) ?? i));
 }
 
+/** Below this width twelve columns are too thin to read, so the home shows eight. */
+export const NARROW = 1100;
+export const NARROW_COLS = 8;
+
+/**
+ * The same home on a narrow window: every tile half or all of the width, in the order
+ * they read. Only ever drawn, never saved, so a wide window gets its own layout back.
+ */
+export function narrowed(list: readonly Widget[]): Widget[] {
+  const out: Widget[] = [];
+  for (const i of [...list].sort((a, b) => a.y - b.y || a.x - b.x)) {
+    const w = i.w <= 4 || LIM[i.kind][1] < NARROW_COLS ? 4 : NARROW_COLS;
+    out.push({ ...i, w, ...firstFree(out, w, i.h, NARROW_COLS) });
+  }
+  return out;
+}
+
 /** Top-left-most hole a w×h tile fits in, scanning rows then columns. */
-export function firstFree(list: readonly Widget[], w: number, h: number): { x: number; y: number } {
+export function firstFree(list: readonly Widget[], w: number, h: number, cols = COLS): { x: number; y: number } {
   const rows = bottom(list) + h;
   for (let y = 0; y <= rows; y++) {
-    for (let x = 0; x <= COLS - w; x++) {
+    for (let x = 0; x <= cols - w; x++) {
       if (!list.some(o => overlaps(o, { x, y, w, h }))) return { x, y };
     }
   }

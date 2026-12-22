@@ -31,10 +31,13 @@ import {
   LIM,
   NAMES,
   ROW_H,
+  NARROW,
+  NARROW_COLS,
   bottom,
   defaultLayout,
   firstFree,
   hash,
+  narrowed,
   resolve,
   sizeName
 } from './layout';
@@ -502,7 +505,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
     held.current = null;
   };
   const startHold = (e: React.PointerEvent) => {
-    if (editing || e.button !== 0) return;
+    if (editing || width < NARROW || e.button !== 0) return;
     // A press on a control inside the tile is aimed at that control, not at the grid.
     if ((e.target as HTMLElement).closest('button,a,input,[role="button"],[role="slider"],[role="menu"],.no-drag')) return;
     const { clientX: x, clientY: y } = e;
@@ -601,7 +604,11 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
    * out about 3% too wide. Column zero starts at zero either way, which is why the
    * left edge looked right and the rightmost column hung ~38px past the grid.
    */
-  const list = layout ?? [];
+  // Editing always happens on the real twelve columns: moving tiles around a layout
+  // that is only a stand-in would save the stand-in.
+  const narrow = mounted && width < NARROW && !editing;
+  const cols = narrow ? NARROW_COLS : COLS;
+  const list = useMemo(() => (narrow ? narrowed(layout ?? []) : (layout ?? [])), [narrow, layout]);
 
   // What the grid shows: the saved layout, plus the tile being dragged in, so the
   // neighbours move out of its way while the pointer is still down.
@@ -620,7 +627,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
   }));
 
   const onLayoutChange = (next: Layout) => {
-    if (!layout) return;
+    if (!layout || narrow) return;
     // mid-drag the grid holds a tile that is not committed yet; saving it would
     // write a widget the user has not dropped
     if (drag) return;
@@ -678,16 +685,19 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
         ) : (
           <>
             <span className="flex-1" />
-            {/* the long press is a shortcut, so it is said where shortcuts are said */}
-            <button
-              type="button"
-              onClick={() => onEditing(true)}
-              title="Or press and hold any tile"
-              className={`${GHOST} flex items-center gap-2 bg-ground/60`}
-            >
-              <GridIcon />
-              Edit home
-            </button>
+            {narrow ? (
+              <span className="text-body text-white/66">Make the window wider to move widgets</span>
+            ) : (
+              // the long press is a shortcut, so it is said where shortcuts are said
+              <button
+                type="button"
+                onClick={() => onEditing(true)}
+                title="Or press and hold any tile"
+                className={`${GHOST} h-10 bg-ground hover:!border-white/50`}
+              >
+                Edit home
+              </button>
+            )}
           </>
         )}
       </div>
@@ -761,7 +771,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
             <GridLayout
               width={width}
               layout={rgl}
-              gridConfig={{ cols: COLS, rowHeight: ROW_H, margin: [GAP, GAP], containerPadding: [0, 0] }}
+              gridConfig={{ cols, rowHeight: ROW_H, margin: [GAP, GAP], containerPadding: [0, 0] }}
               // free placement: gaps are kept and a drop pushes, never swaps
               // tiles float back up into whatever room opens above them, rather than
           // staying wherever a drag happened to shove them
@@ -1044,12 +1054,3 @@ function Note({ children }: { children: React.ReactNode }) {
     </p>
   );
 }
-
-const GridIcon = () => (
-  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden>
-    <rect x="3" y="3" width="7" height="9" rx="1.5" />
-    <rect x="14" y="3" width="7" height="5" rx="1.5" />
-    <rect x="14" y="12" width="7" height="9" rx="1.5" />
-    <rect x="3" y="16" width="7" height="5" rx="1.5" />
-  </svg>
-);

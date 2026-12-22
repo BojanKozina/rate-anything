@@ -66,11 +66,11 @@
   --color-books-tint: #d2aeff;
 
   /* --- status ----------------------------------------------------------- */
-  --color-status-not-started: #6f6868;
-  --color-status-shelved: #d66e8c;
+  --color-status-not-started: #75706e;
+  --color-status-shelved: #8fa3b8;
   --color-status-playing: #f5c451;
   --color-status-finished: #7bdca0;
-  --color-status-gave-up: #8a8285;
+  --color-status-gave-up: #ff7171;
 
   /* --- shape ------------------------------------------------------------ */
   /* Fourteen radii become three: controls, cards, and the panels that hold them. */
@@ -233,16 +233,6 @@ body {
   to   { opacity: 1; transform: none; }
 }
 
-/* the top bar's liquid + (app/layout/LiquidAdd) */
-@keyframes lq-up { from { opacity: 0; translate: 0 10px; } to { opacity: 1; translate: 0 0; } }
-@keyframes lq-fade { from { opacity: 0; } to { opacity: 1; } }
-.lq-up { animation: lq-up .22s .18s ease-out both; }
-.lq-fade { animation: lq-fade .2s .25s ease-out both; }
-.lq-blob:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
-@media (prefers-reduced-motion: reduce) {
-  .lq *, .lq *::before { animation: none !important; transition: none !important; }
-}
-
 /* --- error pages (components/errors): the living shelf ------------------- */
 .es-book{position:relative;display:block;border-radius:4px;box-shadow:inset 0 0 0 1px rgba(0,0,0,.22)}
 .es-gap{position:relative;width:92px;height:132px;border-radius:6px;border:1.5px dashed rgba(255,255,255,.28);color:rgba(255,255,255,.6);display:flex;align-items:center;justify-content:center}
@@ -338,25 +328,26 @@ body {
 /* Taste twin widget */
 @keyframes twinRise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
 .twin-card { animation: twinRise 0.4s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
-.twin-mid { padding-bottom: 6px; }
 @media (prefers-reduced-motion: reduce) {
   .twin-card { animation: none; }
 }
 
-/* Widget empty state */
-@container (max-height: 215px) {
-  .es-empty-desc { display: none; }
-  .es-empty-icon { width: 28px; height: 28px; }
-  .es-empty-inner { gap: 6px; padding-bottom: 0; }
-}
-
-/* Friends activity widget */
-.friends-row {
-  display: grid;
-  grid-template-columns: 96px minmax(0, 1fr) auto;
-  align-items: center;
-  padding: 8px 5px 8px 8px;
-  gap: 14px;
+/* Home widgets: a panel opening, a title landing, covers turning a page, the
+   heatmap filling in, and Can't pick?'s reel (its length is SPIN_MS) */
+@keyframes openIn { from { opacity: 0; transform: translateX(30px); } }
+@keyframes titleIn { from { opacity: 0; transform: translateY(16px); } }
+@keyframes slideIn { from { opacity: 0; transform: translateX(var(--dx)); } }
+@keyframes heatIn { from { transform: scale(0); } }
+@keyframes reel { to { transform: translateY(var(--to)); } }
+@keyframes threadIn { from { stroke-dashoffset: 1; } }
+.open-in { animation: openIn 0.5s 0.12s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.title-in { animation: titleIn 0.32s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.slide-in { animation: slideIn 0.38s cubic-bezier(0.2, 0.8, 0.2, 1) backwards; }
+.heat-in { animation: heatIn 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) backwards; }
+.reel { animation: reel 1.7s cubic-bezier(0.12, 0.75, 0.12, 1) forwards; }
+.thread { stroke-dasharray: 1; animation: threadIn 1.6s cubic-bezier(0.65, 0, 0.35, 1) backwards; }
+@media (prefers-reduced-motion: reduce) {
+  .open-in, .title-in, .slide-in, .heat-in, .reel, .thread { animation: none; }
 }
 
 /* Profile diary month section */
@@ -394,44 +385,6 @@ body {
   0%, 100% { opacity: 0.45; }
   50% { opacity: 0.9; }
 }
-.because-seed {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 26px;
-  padding: 0 9px 0 4px;
-  border-radius: var(--radius-control);
-  background: var(--color-raised);
-  border: 1px solid rgba(255, 255, 255, 0.08);
-  font-size: 12px;
-  font-weight: 700;
-  white-space: nowrap;
-  max-width: 200px;
-  min-width: 0;
-}
-.because-btn {
-  height: 26px;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 0 9px;
-  border-radius: var(--radius-control);
-  border: 1px solid rgba(255, 255, 255, 0.14);
-  background: rgba(255, 255, 255, 0.04);
-  font-size: 11px;
-  font-weight: 700;
-  color: #fff;
-  white-space: nowrap;
-  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
-}
-.because-btn:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.1);
-  border-color: rgba(255, 255, 255, 0.28);
-}
-.because-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
 .because-plus {
   position: absolute;
   right: 6px;
@@ -446,7 +399,11 @@ body {
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+  transition: opacity 150ms ease, background 150ms ease, border-color 150ms ease, color 150ms ease;
+}
+@media (hover: hover) {
+  .because-plus:not([aria-pressed='true']) { opacity: 0; }
+  .group\/pick:hover .because-plus, .because-plus:focus-visible { opacity: 1; }
 }
 .because-plus:hover {
   background: var(--color-ground);
@@ -465,115 +422,71 @@ body {
   .because-skel { animation: none; }
 }
 
-/* ---- Taste TV Portable static burst (home widget) ---- */
-@keyframes tvPortStatic {
-  0% { opacity: 0.92; background-position: 0 0; }
-  25% { opacity: 0.85; background-position: -32px 18px; }
-  55% { opacity: 0.5; background-position: 24px -12px; }
-  100% { opacity: 0; background-position: -12px 6px; }
-}
-@keyframes tvPortStatic2 {
-  0% { opacity: 0.92; background-position: 10px -8px; }
-  25% { opacity: 0.84; background-position: -22px 24px; }
-  55% { opacity: 0.48; background-position: 18px -18px; }
-  100% { opacity: 0; background-position: 0 0; }
-}
-.tvp-kw {
-  position: relative;
-  width: 46px;
-  height: 46px;
-  border-radius: 50%;
-  touch-action: none;
-  outline: none;
-  flex-shrink: 0;
-}
-.tvp-kw[data-drag="true"] {
-  box-shadow: 0 0 0 3px rgba(255, 113, 113, 0.35);
-}
-.tvp-kw:focus-visible {
-  box-shadow: 0 0 0 2px #ff7171;
-}
-.tvp-cap {
-  position: absolute;
-  inset: 8px;
-  border-radius: 50%;
-  background: #3a2f2a;
-  box-shadow:
-    0 0 0 2px #1a1411,
-    0 3px 6px rgba(0, 0, 0, 0.48),
-    inset 0 1px 0 rgba(255, 255, 255, 0.09);
-  will-change: transform;
-}
-.tvp-cap::before {
+/* ---- Taste TV Portable (home widget): the big set, folded into two rows ---- */
+.tvp-screen { position: relative; border-radius: 16px / 14px; background: #0d0c0e; box-shadow: 0 0 0 6px #141010; overflow: hidden; }
+.tvp-screen::after {
   content: '';
   position: absolute;
-  inset: 4px;
-  border-radius: 50%;
-  background: #2e2521;
-  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.5);
-}
-.tvp-cap::after {
-  content: '';
-  position: absolute;
-  inset: 1px;
-  border-radius: 50%;
-  border: 1.5px dotted rgba(0, 0, 0, 0.34);
+  inset: 0;
   pointer-events: none;
+  background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.2) 0 1px, transparent 1px 3px);
 }
-.tvp-cap i {
-  position: absolute;
-  left: 50%;
-  top: 3px;
-  width: 2.5px;
-  height: 9px;
-  margin-left: -1.25px;
-  border-radius: 2px;
-  background: #f3ece6;
+.tv-static { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; image-rendering: pixelated; }
+
+/* ---- one title's page ---- */
+.md { --col: 318px; --gap: 56px; --px: 80px; --top: 44px; --band: 348px; --rail: 60px; --h1: 11vw; }
+@media (max-width: 1439px) {
+  .md { --col: 280px; --gap: 40px; --px: 44px; --h1: 5.6vw; }
 }
-.tvp-cap b {
-  position: absolute;
-  left: 50%;
-  top: -1px;
-  width: 2px;
-  height: 3.5px;
-  margin-left: -1px;
-  background: #1a1411;
+@media (max-width: 1180px) {
+  .md { --col: 210px; --gap: 30px; --px: 32px; --top: 32px; --band: 286px; --rail: 46px; --h1: 6.4vw; }
 }
+.md-cols { display: grid; grid-template-columns: var(--col) minmax(0, 1fr); gap: var(--gap); }
+.md-lines { background: repeating-linear-gradient(rgba(244, 239, 234, 0.1) 0 12px, transparent 12px 36px); animation: skPulse 2s ease-in-out infinite; }
+/* the one checkbox: a coral box with a dark tick */
+.ckb { appearance: none; width: 20px; height: 20px; flex-shrink: 0; cursor: pointer; border-radius: 5px; border: 2px solid rgba(244, 239, 234, 0.4); }
+.ckb:checked {
+  border-color: #ff7171;
+  background: #ff7171 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23210d0d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 100%;
+}
+.fav-ray { position: absolute; left: 8px; top: 4px; width: 2.5px; height: 9px; border-radius: 2px; background: #ff7171; animation: favRay 0.5s ease-out both; }
+@keyframes favRay {
+  from { opacity: 1; transform: rotate(var(--a)) translateY(-8px) scaleY(0.3); }
+  to { opacity: 0; transform: rotate(var(--a)) translateY(-24px); }
+}
+@keyframes favPop { 0% { transform: scale(0.4); } 45% { transform: scale(1.35); } 72% { transform: scale(0.92); } }
+@keyframes finishIn { from { opacity: 0; transform: translateY(26px) scale(0.97); } }
 
 /* ---- Taste bingo matrix (home widget) ---- */
 .bingo-frame {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  grid-template-rows: repeat(4, minmax(0, 1fr));
-  gap: 1px;
-  border-radius: 9px;
-  overflow: hidden;
-  background: rgba(255, 255, 255, 0.09);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  grid-template: repeat(4, minmax(0, 1fr)) / repeat(4, minmax(0, 1fr));
+  gap: 6px;
 }
 .bingo-cell {
-  background: #141012;
-  padding: 7px 8px;
+  background: rgba(244, 239, 234, 0.05);
+  border-radius: 6px;
+  padding: 4px 1px;
+  letter-spacing: -0.01em;
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  justify-content: space-between;
-  text-align: left;
-  color: rgba(255, 255, 255, 0.68);
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.15;
+  color: rgba(244, 239, 234, 0.66);
   transition: background 140ms ease, color 140ms ease;
 }
 .bingo-cell:hover {
-  background: #1e181b;
-  color: #fff;
+  background: rgba(244, 239, 234, 0.1);
+  color: var(--color-ink);
 }
-.bingo-cell[data-filled='true'] {
-  background: #231c20;
-  color: #fff;
+.bingo-cell[data-filled='true'] { color: #130f10; }
+.bingo-cell[data-bingo='true'] { box-shadow: 0 0 0 2px var(--color-panel), 0 0 0 4px var(--color-coral); }
+.bingo-cell[aria-pressed='true'], .bingo-cell:focus-visible {
+  outline: 2px solid var(--color-ink);
+  outline-offset: 1px;
 }
-.bingo-cell[data-bingo='true'] {
-  background: rgba(255, 113, 113, 0.13);
-}
-.bingo-cell[aria-pressed='true'] {
-  outline: 1.5px solid #fff;
-  outline-offset: -1.5px;
-}
+@keyframes stageIn { from { opacity: 0; transform: scale(1.04); } }

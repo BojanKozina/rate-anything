@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { openAdd } from '@/app/layout/LiquidAdd';
+import { openAdd } from '@/app/layout/openAdd';
 import { markDiscoverSeen } from '@/components/MainTopNav';
 import { Check, ChevronLeft, ChevronRight, Close } from '@/components/icons';
 import {

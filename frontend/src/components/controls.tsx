@@ -168,7 +168,7 @@ export function Picker({
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpenId(open ? null : name)}
-        className={`flex h-10 ${wide ? 'min-w-72' : 'min-w-45'} cursor-pointer items-center gap-2 rounded-control border bg-panel/85 px-3.5 text-meta transition-colors hover:bg-raised`}
+        className={`flex h-10 ${wide ? 'w-full' : 'min-w-45'} cursor-pointer items-center gap-2 rounded-control border bg-panel/85 px-3.5 text-meta transition-colors hover:bg-raised`}
         style={activeEdge(active)}
       >
         <span className="font-semibold text-white/55">{name}</span>
