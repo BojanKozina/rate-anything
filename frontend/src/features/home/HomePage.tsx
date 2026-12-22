@@ -1,10 +1,6 @@
-import { useBadge } from '@/features/notifications/api';
-import { MainTopNav, useDiscoverNewCount } from '@/components/MainTopNav';
-import type { TopNavTab } from '@/components/MainTopNav';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router';
+import { useLocation, useNavigate, useOutletContext } from 'react-router';
 import { supabase } from '@/lib/supabaseClient';
-import AppDock from '@/app/layout/AppDock';
 import PatternWaves from '@/components/PatternWaves';
 import { Lock } from '@/components/icons';
 import { useReducedMotion } from '@/components/motion';
@@ -31,7 +27,6 @@ let lastUser = '';
 let lastUsername = '';
 export default function HomePage() {
   const navigate = useNavigate();
-  const badge = useBadge();
   const reduced = useReducedMotion();
   // a details page sends you back to the tab you came from
   const landing = (useLocation().state as { page?: number } | null)?.page ?? 0;
@@ -47,11 +42,15 @@ export default function HomePage() {
   // round trip answers — everything cached for this page is stamped with the user id,
   // and an empty one matches none of it.
   const [uid, setUid] = useState(libraryOwner);
-  // lives here, not in the grid: it also hides the dock and the page arrows
+  // lives here, not in the grid: it also switches off the top bar and the arrow keys
   const [editing, setEditing] = useState(false);
+  const setBarOff = useOutletContext<((off: boolean) => void) | null>();
+  useEffect(() => {
+    setBarOff?.(editing);
+    return () => setBarOff?.(false);
+  }, [editing, setBarOff]);
   const [items, setItems] = useState<LibraryItem[]>(cachedLibrary());
   const [loadError, setLoadError] = useState('');
-  const unseenDiscover = useDiscoverNewCount(uid, items.length, false);
 
   const session = useRef('');
 
@@ -127,6 +126,12 @@ export default function HomePage() {
   }
   const step = (d: number) => goTo((page + d + PAGES.length) % PAGES.length, d);
 
+  // The top bar asks for a tab through the history entry. Only while idle: a press
+  // mid-wipe is picked up when that wipe ends.
+  useEffect(() => {
+    if (phase === 'idle' && landing !== page) goTo(landing, landing > page ? 1 : -1);
+  }, [landing, phase]); // eslint-disable-line react-hooks/exhaustive-deps -- page only changes with these
+
   // the mask has to be painted in its start position for one frame before it animates
   useEffect(() => {
     if (phase !== 'start') return;
@@ -197,15 +202,8 @@ export default function HomePage() {
 
   const openSheet = (preset: MediaType | null = null) => openAdd(preset);
 
-  const [navY, setNavY] = useState(0);
-  useEffect(() => setNavY(0), [page]);
-
   return (
-    <div
-      className="relative h-full w-full overflow-hidden bg-ground text-white"
-      // the nav floats above every tab's own scroller, so it is moved by hand to scroll away with the page
-      onScrollCapture={e => setNavY(Math.min((e.target as HTMLElement).scrollTop ?? 0, 80))}
-    >
+    <div className="relative h-full w-full overflow-hidden bg-ground text-white">
       {loading && (
         <AppLoader
           ready={shelvesReady}
@@ -244,43 +242,6 @@ export default function HomePage() {
           </div>
         ))}
       </div>
-
-      {/* Top center page tabs (Home · Games · Movies · Books · Discover) */}
-      {revealed && !loading && !editing && (
-        <div className="pointer-events-none absolute inset-x-0 top-3.5 z-30 flex justify-center" style={{ transform: `translateY(${-navY}px)` }}>
-          <div className="pointer-events-auto">
-            <MainTopNav
-              className="rounded-[10px] bg-white/[0.035] p-1"
-              active={(['home', 'games', 'movies', 'books'] as const)[page] as TopNavTab}
-              unseenDiscover={unseenDiscover}
-              onSelectHomeTab={next => goTo(next, next > page ? 1 : -1)}
-            />
-          </div>
-        </div>
-      )}
-
-
-      {/* Dock positions itself absolutely, so its wrapper must be full-size, not
-          a zero-height box. pointer-events pass through everything but the dock.
-          While editing it slides out of the way: the add button takes the bottom
-          centre, and the dock is inert rather than merely invisible. */}
-      {/* inert, not aria-hidden: it hides the dock from screen readers, takes it out
-          of the tab order AND moves focus out of it. aria-hidden did the first only,
-          so tabbing to the dock and then starting a rearrange left focus on a button
-          nobody could see. */}
-      <div
-        inert={editing}
-        className={`pointer-events-none absolute inset-0 z-40 transition-[transform,opacity] duration-400 ease-[cubic-bezier(.2,.8,.2,1)] ${
-          editing ? 'translate-y-35 opacity-0' : '[&>*]:pointer-events-auto'
-        }`}
-      >
-        <AppDock
-          onHome={() => goTo(0, -1)}
-          onProfile={() => navigate('/profile')}
-          notifications={badge}
-          here="home"
-        />
-      </div>
     </div>
   );
 }
@@ -311,20 +272,20 @@ function HomeContent({
   return (
     <>
       <div className="absolute inset-0 overflow-hidden">
-        <PatternWaves color="#5A96D7" backgroundColor="#0B0909" markSize={0.55} speed={0.3} interactive={false} paused={!live} />
+        <PatternWaves color="#5A96D7" backgroundColor="#0D0B0C" markSize={0.55} speed={0.3} interactive={false} paused={!live} />
       </div>
       {/* the wave field is busy behind text, so the same scrim the category pages use */}
       <div
         aria-hidden
         className="absolute inset-0"
-        style={{ background: 'linear-gradient(180deg, rgba(11,9,9,.55) 0%, rgba(11,9,9,.72) 45%, rgba(11,9,9,.94) 80%)' }}
+        style={{ background: 'linear-gradient(180deg, rgba(13,11,12,.55) 0%, rgba(13,11,12,.72) 45%, rgba(13,11,12,.94) 80%)' }}
       />
 
       <div
         ref={scroller}
         className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin"
       >
-        <div className="mx-auto flex max-w-[1480px] flex-col gap-10 px-10 xl:px-30 pb-40 pt-20">
+        <div className="mx-auto flex max-w-[1480px] flex-col gap-10 px-10 xl:px-30 pb-20 pt-9">
 
           {/* The greeting steps aside while editing: the toolbar needs the width,
               and a "Good evening" over a grid being rearranged is just noise. */}
@@ -389,7 +350,7 @@ function DiscoverRow({ onOpen }: { onOpen: () => void }) {
           Discover
         </span>
         <span className="mt-1 block max-w-150 text-body leading-relaxed text-white/78">
-          Suggestions grown from what you’ve rated. Follow the threads to your next game, film or book.
+          Suggestions grown from what you’ve rated. Follow the threads to your next game, movie or book.
         </span>
       </span>
       <span className="shrink-0 rounded-control bg-coral px-4 py-2 text-meta font-bold text-ink-inverse transition-colors group-hover:bg-coral-hover">

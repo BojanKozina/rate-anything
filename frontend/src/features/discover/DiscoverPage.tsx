@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { openAdd } from '@/app/layout/LiquidAdd';
-import { MainTopNav, markDiscoverSeen } from '@/components/MainTopNav';
+import { markDiscoverSeen } from '@/components/MainTopNav';
 import { Check, ChevronLeft, ChevronRight, Close } from '@/components/icons';
 import {
   CORAL,
@@ -414,10 +414,6 @@ export default function DiscoverPage() {
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-ground">
-
-      <div className="shrink-0 pt-3.5">
-        <MainTopNav active="discover" className="mx-auto w-fit rounded-[10px] bg-white/[0.035] p-1" />
-      </div>
 
       {/* Header bar */}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-white/10 px-8 py-4.5">

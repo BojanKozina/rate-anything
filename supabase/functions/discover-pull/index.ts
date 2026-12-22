@@ -94,6 +94,7 @@ async function persistCatalogItem(
     externalSource: string;
     externalId: string;
     externalRating: number | null;
+    ratingCount: number | null;
     cover: string | null;
     genres: string[];
     rawThemes?: string[];
@@ -121,7 +122,10 @@ async function persistCatalogItem(
         release_date: item.releaseDate,
         external_source: item.externalSource,
         external_id: item.externalId,
-        external_rating: item.externalRating
+        external_rating: item.externalRating,
+        // what the details page shows; external_rating is the ranking's own column
+        source_rating: item.externalRating,
+        source_rating_count: item.ratingCount
       },
       { onConflict: 'external_source,external_id' }
     )
@@ -424,6 +428,7 @@ serve(async req => {
           externalSource: 'tmdb',
           externalId: String(m.id),
           externalRating: m.vote_average ? Math.round(m.vote_average * 10) : null,
+          ratingCount: m.vote_count ?? null,
           cover: TMDB_IMG(m.poster_path),
           genres: (m.genres ?? []).map((g: { name: string }) => g.name),
           keywords: (m.keywords?.keywords ?? []).map((k: { name: string }) => k.name)
@@ -448,7 +453,7 @@ serve(async req => {
         body: JSON.stringify({
           query: `query P($from: Int!, $offset: Int!) {
             books(where: {release_year: {_gte: $from}}, order_by: {users_count: desc}, limit: 20, offset: $offset) {
-              id title description release_date rating cached_tags image { url }
+              id title description release_date rating ratings_count cached_tags image { url }
             }
           }`,
           variables: { from, offset: (page - 1) * 20 }
@@ -459,7 +464,7 @@ serve(async req => {
       if (body2.errors) return json({ error: JSON.stringify(body2.errors).slice(0, 300) }, 502);
       const books = (body2.data?.books ?? []) as {
         id: number; title?: string; description?: string | null; release_date?: string | null;
-        rating?: number | null; cached_tags?: Record<string, unknown> | null; image?: { url?: string | null } | null;
+        rating?: number | null; ratings_count?: number | null; cached_tags?: Record<string, unknown> | null; image?: { url?: string | null } | null;
       }[];
       const { data: have } = await admin
         .from('media')
@@ -484,6 +489,7 @@ serve(async req => {
           externalSource: 'hardcover',
           externalId: String(b.id),
           externalRating: b.rating ? Math.round(Number(b.rating) * 20) : null,
+          ratingCount: b.ratings_count ?? null,
           cover: b.image.url,
           genres: tags(b, 'Genre'),
           keywords: [...tags(b, 'Mood'), ...tags(b, 'Tag')].slice(0, 24)
@@ -549,6 +555,7 @@ serve(async req => {
                 externalSource: 'igdb',
                 externalId: String(g.id),
                 externalRating: g.total_rating ? Number(g.total_rating) : null,
+                ratingCount: g.total_rating_count ?? null,
                 cover: IGDB_IMG(g.cover.image_id),
                 genres: (g.genres ?? []).map((x: { name: string }) => x.name),
                 rawThemes: (g.themes ?? []).map((x: { name: string }) => x.name),
@@ -577,6 +584,7 @@ serve(async req => {
                 externalSource: 'tmdb',
                 externalId: String(m.id),
                 externalRating: m.vote_average ? Math.round(m.vote_average * 10) : null,
+                ratingCount: m.vote_count ?? null,
                 cover: TMDB_IMG(m.poster_path),
                 genres: ((m.genre_ids ?? []) as number[]).map(id => genreNames.get(id)).filter((n): n is string => !!n),
                 keywords: []
@@ -600,7 +608,7 @@ serve(async req => {
           const ids = (found?.search?.ids ?? []).filter((n: unknown) => Number.isInteger(n)).slice(0, 12);
           if (ids.length) {
             const got = await gql(
-              'query B($ids: [Int!]!) { books(where: {id: {_in: $ids}}) { id title description release_date rating cached_tags image { url } } }',
+              'query B($ids: [Int!]!) { books(where: {id: {_in: $ids}}) { id title description release_date rating ratings_count cached_tags image { url } } }',
               { ids }
             );
             for (const b of got?.books ?? []) {
@@ -617,6 +625,7 @@ serve(async req => {
                 externalSource: 'hardcover',
                 externalId: String(b.id),
                 externalRating: b.rating ? Math.round(Number(b.rating) * 20) : null,
+                ratingCount: b.ratings_count ?? null,
                 cover: b.image.url,
                 genres,
                 keywords: [term]

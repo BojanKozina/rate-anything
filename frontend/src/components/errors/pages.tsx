@@ -1,12 +1,11 @@
 /**
  * The full-page errors: 404, 403, 500, 429 and 503. Each is the same column (shelf,
- * words, actions) over the app ground, with the dock still there except on 503,
+ * words, actions) over the app ground, under the top bar except on 503,
  * where the app itself is down.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import AppDock from '@/app/layout/AppDock';
 import { Lock } from '@/components/icons';
 import { checkAndInstallUpdate } from '@/lib/version';
 import { Bouncer, Rope, Shelf, near } from './shelf';
@@ -18,31 +17,24 @@ export const GHOST_BTN = `${BTN} h-11 rounded-[10px] border border-white/18 px-5
 
 export const Spin = () => <span aria-hidden className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent" />;
 
-function ErrorPage({ shelf, title, line, children, dock = true, className = '' }: {
+function ErrorPage({ shelf, title, line, children, className = '' }: {
   shelf: ReactNode;
   title: string;
   line: string;
   children: ReactNode;
-  dock?: boolean;
   className?: string;
 }) {
-  const navigate = useNavigate();
   const root = useRef<HTMLDivElement>(null);
   // the main action takes focus, so Enter does the obvious thing
   useEffect(() => root.current?.querySelector<HTMLButtonElement>('[data-main]')?.focus(), []);
   return (
-    <div ref={root} className={`relative flex min-h-full w-full flex-col items-center justify-center gap-8.5 bg-ground px-6 pb-28 pt-9 text-white ${className}`}>
+    <div ref={root} className={`relative flex min-h-full w-full flex-col items-center justify-center gap-8.5 bg-ground px-6 py-9 text-white ${className}`}>
       {shelf}
       <div className="flex max-w-160 flex-col items-center gap-2.5 text-center">
         <h1 className="m-0 text-[34px] font-extrabold leading-tight tracking-[-0.02em]">{title}</h1>
         <p aria-live="polite" className="m-0 text-body text-white/65">{line}</p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2.5">{children}</div>
-      {dock && (
-        <div className="pointer-events-none fixed inset-0 z-40 [&>*]:pointer-events-auto">
-          <AppDock onHome={() => navigate('/home')} onProfile={() => navigate('/profile')} />
-        </div>
-      )}
     </div>
   );
 }
@@ -138,7 +130,7 @@ export function Forbidden({ who, pending = false, onAdd }: {
       shelf={shelf(
         <span
           className="absolute left-1/2 top-4.5 flex h-13 w-13 -translate-x-1/2 items-center justify-center rounded-xl text-[22px] font-extrabold"
-          style={{ background: `color-mix(in oklab, ${tint} 35%, #0b0909)`, color: `color-mix(in oklab, ${tint} 55%, white)` }}
+          style={{ background: `color-mix(in oklab, ${tint} 35%, #0d0b0c)`, color: `color-mix(in oklab, ${tint} 55%, white)` }}
         >
           {who.username[0]?.toUpperCase()}
         </span>
@@ -295,7 +287,6 @@ export function Maintenance({ until, onCheck, message }: { until: Date | null; o
 
   return (
     <ErrorPage
-      dock={false}
       title="We’re dusting the shelves"
       line={
         message != null ? message
@@ -368,7 +359,6 @@ export function Suspended({ info, contact, onLogout }: {
   const subject = encodeURIComponent(info ? `Appeal for @${info.username}` : 'Appeal');
   return (
     <ErrorPage
-      dock={false}
       className="animate-[stIn_.4s_ease-out_both] motion-reduce:animate-none"
       title="Your account is suspended"
       line={info
@@ -440,7 +430,6 @@ export function UpdateRequired({ current, minVersion, releaseUrl }: {
 
   return (
     <ErrorPage
-      dock={false}
       title="Update required"
       line={`RateAnything ${minVersion} or newer is required to continue (you’re on ${current}).`}
       shelf={<Shelf gap={null} pose={(_b, eyed) => ({ face: eyed ? 'open' : null })} />}

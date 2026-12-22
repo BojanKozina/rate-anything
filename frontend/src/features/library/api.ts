@@ -289,11 +289,17 @@ const enrichingInflight = new Map<number, Promise<boolean>>();
  * Fetches complete credits, trailers, screenshots, covers, and summary from the
  * upstream Edge Function when a user opens a thinly seeded catalog entry.
  */
-export async function enrichThinCatalogDetail(type: MediaType, detail: GameDetail): Promise<boolean> {
+export async function enrichThinCatalogDetail(
+  type: MediaType,
+  detail: GameDetail,
+  /** The cover picker is open: the seeded catalog holds one cover, the source has more. */
+  wantCovers = false
+): Promise<boolean> {
   const existing = enrichingInflight.get(detail.id);
   if (existing) return existing;
 
   const needsDetail =
+    (wantCovers && detail.covers.length < 2) ||
     detail.credits.length === 0 ||
     (!detail.summary && !detail.description) ||
     detail.covers.length === 0 ||
@@ -499,6 +505,8 @@ export async function catalogRow(type: MediaType, source: string, hit: SearchHit
       release_date: hit.releaseDate,
       external_rating: hit.rating,
       external_rating_count: hit.ratingCount,
+      source_rating: hit.rating,
+      source_rating_count: hit.ratingCount,
       external_source: source,
       external_id: hit.externalId,
       series_id: hit.seriesId ?? null,
@@ -933,7 +941,7 @@ export type GameDetail = {
 };
 
 const DETAIL_SELECT =
-  'id,name,description,summary,release_date,external_rating,external_rating_count,external_source,' +
+  'id,name,description,summary,release_date,source_rating,source_rating_count,external_source,' +
   'external_id,series_name,series_position,series_count,series_id,' +
   'media_categories(categories(name)),media_themes(accuracy,themes(name)),' +
   'media_credits(role,position,character_name,people(name,photo_path)),' +
@@ -1007,8 +1015,9 @@ export async function fetchGameDetail(mediaId: number, userId: string, reviewLim
     description: (m as Row).description,
     summary: (m as Row).summary,
     releaseDate: (m as Row).release_date,
-    externalRating: (m as Row).external_rating,
-    externalRatingCount: (m as Row).external_rating_count,
+    // not external_rating: for the imported catalog that holds estimates the ranking uses
+    externalRating: (m as Row).source_rating ?? null,
+    externalRatingCount: (m as Row).source_rating_count ?? null,
     externalSource: (m as Row).external_source,
     externalId: (m as Row).external_id ?? null,
     series,

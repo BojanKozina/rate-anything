@@ -32,28 +32,32 @@
   /* --- surfaces --------------------------------------------------------- */
   /* Eleven unnamed near-blacks collapsed into one ramp: app ground, panel,
      raised card, and the overlay that sits above everything. */
-  --color-ground: #0b0909;
-  --color-panel: #120e10;
-  --color-raised: #1a1416;
-  --color-sunk: #161212;
+  --color-ground: #0d0b0c;
+  --color-panel: #161314;
+  --color-raised: #1f1a1b;
+  /* The current tab, and anything that sits on a raised surface. */
+  --color-overlay: #272122;
+  --color-sunk: #181415;
   --color-scrim: #050405;
   /* The only line colour: a field edge has to read against its own fill. */
   --color-line: #2e2828;
 
   /* --- ink -------------------------------------------------------------- */
-  --color-ink: #ffffff;
+  --color-ink: #f4efea;
+  /* Every text-white and white/NN line in the app, warmed to the same ink. */
+  --color-white: #f4efea;
   --color-ink-muted: #b7aeae;
   --color-ink-faint: #8a8383;
-  --color-ink-inverse: #1a0b0b;
+  --color-ink-inverse: #210d0d;
 
   /* --- accents ---------------------------------------------------------- */
   /* Nine hand-mixed variants of the brand coral become three deliberate steps. */
   --color-coral: #ff7171;
-  --color-coral-hover: #ff8585;
-  --color-coral-soft: #ff8a8a;
+  --color-coral-hover: #ff8a8a;
+  --color-coral-soft: #ff9a9a;
   --color-gold: #f5c451;
   /* Done, accepted, caught up: the one 'this went well' colour. */
-  --color-mint: #bff0d2;
+  --color-mint: #7bdca0;
   --color-games: #5b9bff;
   --color-movies: #ff8a3d;
   --color-books: #b57bff;
@@ -65,12 +69,12 @@
   --color-status-not-started: #6f6868;
   --color-status-shelved: #d66e8c;
   --color-status-playing: #f5c451;
-  --color-status-finished: #78c896;
+  --color-status-finished: #7bdca0;
   --color-status-gave-up: #8a8285;
 
   /* --- shape ------------------------------------------------------------ */
   /* Fourteen radii become three: controls, cards, and the panels that hold them. */
-  --radius-control: 4px;
+  --radius-control: 8px;
   --radius-card: 10px;
   --radius-panel: 14px;
 
@@ -79,6 +83,16 @@
   --shadow-panel: 0 20px 60px rgb(0 0 0 / 0.45);
   --shadow-lifted: 0 30px 80px rgb(0 0 0 / 0.7);
   --shadow-ring: 0 0 0 3px color-mix(in oklab, var(--color-coral) 22%, transparent);
+}
+
+/* The top bar. Shorter in a short window, where every row of content counts. */
+:root {
+  --bar-h: 68px;
+}
+@media (max-height: 700px) {
+  :root {
+    --bar-h: 56px;
+  }
 }
 
 html,
@@ -219,7 +233,7 @@ body {
   to   { opacity: 1; transform: none; }
 }
 
-/* the dock's liquid + (app/layout/LiquidAdd) */
+/* the top bar's liquid + (app/layout/LiquidAdd) */
 @keyframes lq-up { from { opacity: 0; translate: 0 10px; } to { opacity: 1; translate: 0 0; } }
 @keyframes lq-fade { from { opacity: 0; } to { opacity: 1; } }
 .lq-up { animation: lq-up .22s .18s ease-out both; }
@@ -234,7 +248,7 @@ body {
 .es-gap{position:relative;width:92px;height:132px;border-radius:6px;border:1.5px dashed rgba(255,255,255,.28);color:rgba(255,255,255,.6);display:flex;align-items:center;justify-content:center}
 .es-eyes{position:absolute;left:50%;top:16px;transform:translateX(-50%);display:flex;gap:3px;pointer-events:none}
 .es-eye{width:8px;border-radius:50%;background:#F4EDE8;display:flex;align-items:center;justify-content:center;overflow:hidden;animation:esBlink 5s infinite;transition:height .2s}
-.es-pupil{width:4px;height:4px;border-radius:50%;background:#0B0909;transform:translate(var(--px,0px),var(--py,0px));transition:transform .12s ease-out}
+.es-pupil{width:4px;height:4px;border-radius:50%;background:#0D0B0C;transform:translate(var(--px,0px),var(--py,0px));transition:transform .12s ease-out}
 .es-brows{position:absolute;left:50%;top:9px;transform:translateX(-50%);display:flex;gap:5px}
 .es-brows span{width:9px;height:2.5px;border-radius:2px;background:#F4EDE8}
 .es-xx{gap:4px;font:800 11px 'Segoe UI',system-ui,sans-serif;color:#F4EDE8;line-height:1}

@@ -26,7 +26,7 @@ const DISMISS_MS = 4500;
 const HEAD_BTN = 'h-8 cursor-pointer rounded-control border border-white/16 px-3 text-meta font-bold text-white/85 hover:border-white/30 hover:bg-white/6';
 
 /**
- * Notifications as a panel over whatever screen you are on, opened from the dock's
+ * Notifications as a panel over whatever screen you are on, opened from the top bar's
  * bell: checking them is a glance, and a whole page meant leaving and coming back.
  */
 export default function NotificationsPage({ onClose = () => {} }: { onClose?: () => void }) {
@@ -275,7 +275,7 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
         role="dialog"
         aria-modal="true"
         aria-label="Notifications"
-        className="fixed bottom-24 left-1/2 z-50 flex h-[min(540px,calc(100vh-150px))] w-[min(460px,calc(100vw-48px))] -translate-x-1/2 flex-col rounded-panel border border-white/12 bg-panel text-white shadow-panel"
+        className="fixed right-6 top-[calc(28px+var(--bar-h)+8px)] z-50 flex h-[min(540px,calc(100vh-28px-var(--bar-h)-24px))] w-[min(460px,calc(100vw-48px))] flex-col rounded-panel border border-white/12 bg-panel text-white shadow-panel"
       >
         <header className="flex shrink-0 items-center gap-2.5 border-b border-white/8 px-5 pb-3 pt-4">
           <h2 className="flex-1 text-title font-extrabold">Notifications</h2>

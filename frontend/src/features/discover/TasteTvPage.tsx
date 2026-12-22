@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { HiddenRail } from '@/components/HiddenRail';
-import { MainTopNav } from '@/components/MainTopNav';
 import {
   STATUS,
   fetchLibrary,
@@ -1739,9 +1738,6 @@ export default function TasteTvPage() {
   return (
     <div className="h-full overflow-y-auto bg-ground pl-4.5">
       <HiddenRail label="Back to discover" onBack={() => navigate('/discover')} />
-      <div className="pt-3.5">
-        <MainTopNav active="discover" />
-      </div>
       <TasteTvContent />
     </div>
   );

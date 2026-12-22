@@ -476,11 +476,11 @@ export default function CategoryPage({ category, live, items, ready = true, load
       <div
         aria-hidden
         className="absolute inset-0"
-        style={{ background: 'linear-gradient(180deg, rgba(11,9,9,.7) 0%, rgba(11,9,9,.84) 40%, rgba(11,9,9,.96) 75%)' }}
+        style={{ background: 'linear-gradient(180deg, rgba(13,11,12,.7) 0%, rgba(13,11,12,.84) 40%, rgba(13,11,12,.96) 75%)' }}
       />
 
       <div ref={scroller} className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin">
-        <div className="mx-auto flex max-w-[1480px] flex-col gap-14 px-10 xl:px-30 pb-40 pt-16">
+        <div className="mx-auto flex max-w-[1480px] flex-col gap-14 px-10 xl:px-30 pb-20 pt-11">
 
           <h1 className="text-display font-bold">{cat.name}</h1>
 

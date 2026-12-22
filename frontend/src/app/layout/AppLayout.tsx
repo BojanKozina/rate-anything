@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { useScrollMemory } from '@/components/scrollMemory';
 import OfflineBanner from '@/components/errors/OfflineBanner';
@@ -12,6 +12,9 @@ import { APP_VERSION, isOlder, RELEASE_URL } from '@/lib/version';
 import { recordRoute } from '@/lib/lastRoute';
 import { useRealtimeSocial } from '@/lib/realtimeSocial';
 import TitleBar from './TitleBar';
+
+// lazy, so the sign-in screen doesn't load the add search and the icon pack
+const TopBar = lazy(() => import('./TopBar'));
 
 const OPEN = new Set(['terms', 'privacy', 'credits', 'guidelines', 'suspended']);
 
@@ -37,9 +40,12 @@ export default function AppLayout() {
   // bumped by 429's Try again: remounting the page re-runs its requests
   const [round, setRound] = useState(0);
 
+  // the home switches the bar off while its widgets are being moved
+  const [barOff, setBarOff] = useState(false);
+
   const outdated = Boolean(status?.min_version && isOlder(APP_VERSION, status.min_version));
 
-  const page = net.down ? (
+  const blocked = net.down ? (
     <Maintenance until={net.down.until} onCheck={reachable} />
   ) : path === '/suspended' ? (
     <Suspended info={null} contact={CONTACT} onLogout={() => navigate('/', { replace: true })} />
@@ -51,13 +57,18 @@ export default function AppLayout() {
     <Maintenance until={null} message={status.message} onCheck={async () => !(await refreshStatus())?.maintenance} />
   ) : net.limited != null ? (
     <TooMany seconds={net.limited} onRetry={() => { clearLimited(); setRound(r => r + 1); }} />
-  ) : (
-    <Outlet key={round} />
-  );
+  ) : null;
+  // a screen that takes over the whole app has nowhere for the bar to lead
+  const bar = signedIn && !open && (!blocked || net.limited != null) && !net.down;
 
   return (
     <div className="relative flex h-screen flex-col">
       <TitleBar />
+      {bar && (
+        <Suspense fallback={<div className="h-(--bar-h) shrink-0 border-b border-white/9" />}>
+          <TopBar inert={barOff} />
+        </Suspense>
+      )}
 
       <main className="relative flex-1 overflow-hidden">
         <OfflineBanner />
@@ -67,7 +78,7 @@ export default function AppLayout() {
           className="h-full overflow-y-auto overscroll-contain transition-opacity [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin"
           style={{ opacity: net.offline ? 0.55 : 1 }}
         >
-          {page}
+          {blocked ?? <Outlet key={round} context={setBarOff} />}
         </div>
       </main>
     </div>

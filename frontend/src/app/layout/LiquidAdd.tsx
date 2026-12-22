@@ -1,5 +1,5 @@
 /**
- * The dock's +: three liquid blobs pick a type, then the + stretches into a search
+ * The top bar's +: three liquid blobs pick a type, then the + stretches into a search
  * bar for that type. The search API takes one type at a time, which is why the type
  * comes first. Two stacked layers share one origin: a goo layer of coral shapes only
  * (blurred and thresholded so close shapes merge), and a crisp layer of the real,
@@ -24,7 +24,7 @@ type Phase = 'closed' | 'open' | 'search';
 const KINDS: MediaType[] = ['game', 'movie', 'book'];
 const NAME: Record<MediaType, string> = { game: 'Game', movie: 'Movie', book: 'Book' };
 const BY: Record<MediaType, string> = { game: 'game title or studio', movie: 'movie title or director', book: 'book title or author' };
-const POS: Record<MediaType, [number, number]> = { game: [-92, -74], movie: [0, -116], book: [92, -74] };
+const POS: Record<MediaType, [number, number]> = { game: [-92, 74], movie: [0, 116], book: [92, 74] };
 const ICON: Record<MediaType, string> = {
   game: 'M7 8h10a5 5 0 015 5v1a3 3 0 01-5.3 1.9L15 14H9l-1.7 1.9A3 3 0 012 14v-1a5 5 0 015-5zM7.5 10.5v3M6 12h3M15.5 11.5h.01M17.5 13h.01',
   movie: 'M4 11h16v8a1 1 0 01-1 1H5a1 1 0 01-1-1zM3.6 10.6l-.5-2.8a1 1 0 01.8-1.2l13.8-2.4a1 1 0 011.2.8l.4 2.4zM7.7 6.3l2.4 3.1M12.6 5.4l2.4 3.1',
@@ -37,8 +37,6 @@ const accent = (t: MediaType) => CATEGORIES[`${t}s` as keyof typeof CATEGORIES].
 const CORAL = 'var(--color-coral)';
 const DARK = '#1F191B';
 const BAR = 600;
-/** How far the search bar sits above the +, so it clears the dock. */
-const LIFT = 12;
 const SLOW_MS = 8000;
 const GIVE_UP_MS = 20000;
 
@@ -54,16 +52,16 @@ const Glyph = ({ d, size = 24, color = 'currentColor', w = 2 }: { d: string; siz
 );
 
 const OPEN_ADD = 'ra-open-add';
-/** Opens the dock's add search from anywhere, straight to a type's search when given. */
+/** Opens the top bar's add search from anywhere, straight to a type's search when given. */
 export const openAdd = (type?: MediaType | null) => window.dispatchEvent(new CustomEvent(OPEN_ADD, { detail: type ?? null }));
 
 export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
-  /** The dock's coral +: where everything grows from, and where focus returns. */
+  /** The bar's coral +: where everything grows from, and where focus returns. */
   anchor: () => HTMLElement | null;
-  /** Filled in here, so the dock's + can open and close this. */
+  /** Filled in here, so the bar's + can open and close this. */
   toggle: React.RefObject<(() => void) | null>;
   onPhase: (p: Phase) => void;
-  /** Whether this is drawing the + itself, so the dock should hide its own. */
+  /** Whether this is drawing the + itself, so the bar should hide its own. */
   onCovered: (b: boolean) => void;
 }) {
   const navigate = useNavigate();
@@ -100,7 +98,7 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
   }, [onPhase]);
 
   /** When the last open/close began. A press during one used to start a second on
-   *  top of it, and the dock was left hidden; the longest one (search → closed) is 720ms. */
+   *  top of it, and the + was left hidden; the longest one (search → closed) is 720ms. */
   const moved = useRef(0);
   const settling = () => Date.now() - moved.current < 750;
 
@@ -121,7 +119,7 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
   const close = useCallback((was: Phase) => {
     go('closed', was);
     setQuery('');
-    // from the blobs, the dock's own + takes over at once and the blobs sink into it;
+    // from the blobs, the bar's own + takes over at once and the blobs sink into it;
     // from search, it waits for the bar to shrink back to the +'s size
     const hand = () => {
       setBase(false);
@@ -157,7 +155,7 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
   const opening = useRef(false);
   useEffect(() => {
     fromOutside.current = t => {
-      // a second press while it is still opening used to open it twice and strand the dock
+      // a second press while it is still opening used to open it twice and strand the +
       if (opening.current || settling() || phase === 'search') return;
       if (phase === 'open') return void (t && pick(t));
       opening.current = true;
@@ -271,6 +269,8 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
   const inSearch = phase === 'search';
   const leftSearch = from === 'search';
   const bar = Math.min(BAR, window.innerWidth - 32);
+  // the + sits near the right edge, so the search bar slides left to stay on screen
+  const barX = Math.max(16, Math.min(at.x - bar / 2, window.innerWidth - bar - 16)) - at.x;
   const q = query.trim();
 
   const blob = (k: MediaType, i: number) => {
@@ -304,8 +304,8 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
 
       {inSearch && (
         <div
-          className="lq-up fixed z-46 flex max-h-95 flex-col overflow-hidden rounded-panel border border-white/12 bg-raised shadow-lifted"
-          style={{ left: at.x - bar / 2, bottom: window.innerHeight - at.y + 39 + LIFT, width: bar }}
+          className="lq-up fixed z-46 flex flex-col overflow-hidden rounded-panel border border-white/12 bg-raised shadow-lifted"
+          style={{ left: at.x + barX, top: at.y + 28, width: bar, maxHeight: `min(380px, calc(100vh - ${at.y + 52}px))` }}
         >
           {err && <p className="px-4.5 pt-3 text-meta text-coral-soft">{err}</p>}
           {q.length < 2 ? (
@@ -389,15 +389,15 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
       )}
 
       {/* goo: coral shapes only. The box needs a real size, or the filter clips it away. */}
-      <div aria-hidden className="pointer-events-none fixed z-47 h-85 w-180" style={{ left: at.x - 360, top: at.y - 280, filter: 'url(#lq-goo)' }}>
-        <div className="absolute h-0 w-0" style={{ left: 360, top: 280 }}>
+      <div aria-hidden className="pointer-events-none fixed z-47 h-55 w-320" style={{ left: at.x - 640, top: at.y - 40, filter: 'url(#lq-goo)' }}>
+        <div className="absolute h-0 w-0" style={{ left: 640, top: 40 }}>
           <span
             className="absolute rounded-xl"
             style={{
-              top: inSearch ? -20 - LIFT : -at.h / 2,
+              top: inSearch ? -20 : -at.h / 2,
               height: inSearch ? 40 : at.h,
               opacity: base ? 1 : 0,
-              left: inSearch ? -bar / 2 : -at.w / 2,
+              left: inSearch ? barX : -at.w / 2,
               width: inSearch ? bar : at.w,
               background: inSearch ? DARK : CORAL,
               transition: `top .42s cubic-bezier(.65,0,.35,1) ${inSearch ? ".16s" : "0s"}, height .42s cubic-bezier(.65,0,.35,1) ${inSearch ? ".16s" : "0s"}, left .42s cubic-bezier(.65,0,.35,1) ${inSearch ? '.16s' : '0s'}, width .42s cubic-bezier(.65,0,.35,1) ${inSearch ? '.16s' : '0s'}, background .25s ${inSearch ? '.16s' : leftSearch ? '.3s' : '0s'}`
@@ -437,7 +437,7 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
           >
             <Glyph d={ICON[k]} />
             <span
-              className="pointer-events-none absolute left-1/2 -top-5.5 -translate-x-1/2 whitespace-nowrap text-micro font-extrabold text-ink"
+              className="pointer-events-none absolute left-1/2 top-full mt-1.5 -translate-x-1/2 whitespace-nowrap text-micro font-extrabold text-ink"
               style={{ opacity: isOpen ? 1 : 0, transition: `opacity .2s ${isOpen ? 0.3 + i * 0.05 : 0}s` }}
             >
               {NAME[k]}
@@ -464,7 +464,7 @@ export default function LiquidAdd({ anchor, toggle, onPhase, onCovered }: {
         {inSearch && (
           <div
             className="lq-fade absolute flex h-10 items-center gap-2.5 rounded-xl px-1.25 shadow-[inset_0_0_0_1px_rgba(255,255,255,.12)]"
-            style={{ left: -bar / 2, top: -20 - LIFT, width: bar }}
+            style={{ left: barX, top: -20, width: bar }}
           >
             <button
               type="button"

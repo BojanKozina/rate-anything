@@ -67,7 +67,9 @@ class SupabaseClient:
                     return json.loads(raw) if raw else None
             except urllib.error.HTTPError as err:
                 msg = err.read().decode('utf-8', errors='replace')
-                if err.code in (429, 502, 503, 504) and attempt + 1 < retries:
+                # 57014 = statement timeout: a read is safe to repeat; uploads halve their batch instead
+                slow_read = method == 'GET' and '57014' in msg
+                if (slow_read or err.code in (429, 502, 503, 504)) and attempt + 1 < retries:
                     time.sleep(2 * (attempt + 1))
                     continue
                 raise RuntimeError(f'HTTP {err.code} on {path}: {msg}') from err

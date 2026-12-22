@@ -4,13 +4,11 @@
  * A sidebar (who they are) and a main column (favourites, then Diary, Reviews and
  * Shelves). Privacy is the database's: a locked profile's rows never come back.
  */
-import { useBadge } from '@/features/notifications/api';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { HiddenRail } from '@/components/HiddenRail';
 import { getPreviousRoute, routeLabel } from '@/lib/lastRoute';
 import { PageLoader, Skeleton } from '@/components/Skeleton';
-import AppDock from '@/app/layout/AppDock';
 import { Check, ChevronDown, Clock, Lock, Share as ShareIcon, UserPlus } from '@/components/icons';
 import { useMenu } from '@/components/overlay';
 import { openAdd } from '@/app/layout/LiquidAdd';
@@ -54,7 +52,6 @@ export default function ProfilePage() {
   const username = own ? undefined : handle.slice(1);
   const navigate = useNavigate();
   const location = useLocation();
-  const badge = useBadge();
   /** The page this profile was opened from, named on the back rail. */
   const prev = getPreviousRoute();
   const explicitFrom = (location.state as { from?: string } | null)?.from ?? '';
@@ -204,19 +201,13 @@ export default function ProfilePage() {
   const years = useMemo(() => (profile ? diaryYears(profile.items) : []), [profile]);
   const stats = useMemo(() => (profile ? sideStats(profile.items, profile.mine) : []), [profile]);
 
-  // the rail and the dock are real in every state, so there is always a way out
+  // the rail is real in every state, so there is always a way out
   const rail = <HiddenRail label={from ? `Back to ${from}` : 'Back to home'} onBack={() => (from ? navigate(-1) : navigate('/home'))} />;
-  const dock = (here?: 'profile') => (
-    <div className="pointer-events-none fixed inset-0 z-40 [&>*]:pointer-events-auto">
-      <AppDock onHome={() => navigate('/home')} onProfile={() => navigate('/profile')} notifications={badge} here={here} />
-    </div>
-  );
   if (state === 'loading') {
     return (
       <>
         {rail}
         <PageLoader loading skeleton={<ProfileSkeleton />} onTimeout={() => setState('error')} />
-        {dock(own ? 'profile' : undefined)}
       </>
     );
   }
@@ -468,7 +459,7 @@ export default function ProfilePage() {
     {rail}
     <PageLoader loading={false} skeleton={<ProfileSkeleton />}>
     <Frame>
-      <aside className="flex flex-col gap-6 border-r border-white/7 pl-12.5 pr-7 pb-36 pt-9">
+      <aside className="flex flex-col gap-6 border-r border-white/7 pl-12.5 pr-7 pb-16 pt-9">
         {draft ? (
           <>
             <SideEditor
@@ -522,7 +513,7 @@ export default function ProfilePage() {
         )}
       </aside>
 
-      <main className="flex min-h-[calc(100vh-40px)] min-w-0 flex-col gap-8 px-11 pb-36 pt-9 [overflow-anchor:none]">
+      <main className="flex min-h-[calc(100vh-28px-var(--bar-h))] min-w-0 flex-col gap-8 px-11 pb-16 pt-9 [overflow-anchor:none]">
         {header.muted && !header.blocked && (
           <div className="flex items-center gap-3 rounded-[10px] border border-white/10 bg-raised px-4 py-3 text-[14px] text-white/75">
             <span className="flex-1">Muted. Their activity won’t show in your feed or notifications.</span>
@@ -605,7 +596,6 @@ export default function ProfilePage() {
 
     </Frame>
     </PageLoader>
-    {dock(mine ? 'profile' : undefined)}
     </>
   );
 }
@@ -685,7 +675,7 @@ function FriendsMenu({ who, muted, open, setOpen, onRemove, onMute, onReport, on
   );
 }
 
-/** The page: a 300px sidebar and the main column. The dock floats over both. */
+/** The page: a 300px sidebar and the main column. */
 function Frame({ children }: { children: React.ReactNode }) {
   return (
     <div className="grid min-h-full w-full grid-cols-[320px_minmax(0,1fr)] bg-ground text-white">{children}</div>

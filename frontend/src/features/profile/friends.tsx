@@ -41,7 +41,7 @@ export function FriendsRow({ faces, total, open, onOpen, trigger }: {
       <span className="flex items-center">
         <span aria-hidden className="mr-1 flex">
           {faces.slice(0, 4).map((p, i) => (
-            <span key={p.id} className={`fd-face rounded-full ring-2 ring-[#0B0909] ${i ? '-ml-2 group-hover:-ml-0.5' : ''}`}>
+            <span key={p.id} className={`fd-face rounded-full ring-2 ring-ground ${i ? '-ml-2 group-hover:-ml-0.5' : ''}`}>
               <Face p={p} size={22} round />
             </span>
           ))}

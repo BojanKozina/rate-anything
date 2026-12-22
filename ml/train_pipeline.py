@@ -144,7 +144,8 @@ def load_movies() -> tuple[list[dict], pd.DataFrame]:
         sub = chunk[chunk['relevance'] >= 0.42]
         for mid, tid, rel in sub.itertuples(index=False):
             tname = tag_lookup.get(int(tid))
-            if tname:
+            # nearly every film scores a little on "catastrophe": it made My Fair Lady Post-Apocalyptic
+            if tname and tname != 'catastrophe':
                 by_movie[int(mid)].append((tname, float(rel)))
 
     tmdb_map = dict(zip(links_df['movieId'].astype(int), links_df['tmdbId'].astype(int)))

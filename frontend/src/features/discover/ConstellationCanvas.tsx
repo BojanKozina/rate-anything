@@ -389,7 +389,7 @@ export function ConstellationCanvas({
       for (const n of sortedForLabels) {
         if (n.kind === 'you') {
           ctx.font = '700 11px "Segoe UI", sans-serif';
-          ctx.fillStyle = '#0b0909';
+          ctx.fillStyle = '#0d0b0c';
           ctx.textAlign = 'center';
           ctx.fillText('YOU', n.x, n.y + 0.5);
           placed.push({ x: n.x - 24, y: n.y - 24, w: 48, h: 48 });

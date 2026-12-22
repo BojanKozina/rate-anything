@@ -272,4 +272,24 @@ describe('removeFromLibrary', () => {
     expect(changed).toHaveBeenCalled();
     off();
   });
+
+  it('leaves a complete title alone until the cover picker asks for more covers', async () => {
+    const full = {
+      id: 992,
+      name: 'Heat',
+      summary: 'Cops and robbers.',
+      externalSource: 'tmdb',
+      externalId: '949',
+      credits: [{ name: 'Michael Mann', role: 'director' }],
+      cast: [{ name: 'Al Pacino' }],
+      covers: [{ id: 1, path: 'a' }],
+      trailers: [{ id: 2, path: 'b' }],
+      screenshots: []
+    } as unknown as Parameters<typeof enrichThinCatalogDetail>[1];
+    invoke.mockReset().mockResolvedValue({ data: { result: null }, error: null });
+    await enrichThinCatalogDetail('movie', full);
+    expect(invoke).not.toHaveBeenCalled();
+    await enrichThinCatalogDetail('movie', full, true);
+    expect(invoke).toHaveBeenCalledTimes(1);
+  });
 });

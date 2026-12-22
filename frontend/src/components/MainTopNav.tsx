@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { fetchConstellation } from '@/features/discover/api';
 import { DISCOVER_AT } from '@/features/home/homeData';
 
-export type TopNavTab = 'home' | 'games' | 'movies' | 'books' | 'discover';
+type TopNavTab = 'home' | 'games' | 'movies' | 'books' | 'discover';
 
 const TABS: readonly { id: TopNavTab; label: string; dot?: string; pageIdx?: number }[] = [
   { id: 'home', label: 'Home', pageIdx: 0 },
@@ -73,56 +73,41 @@ export function useDiscoverNewCount(userId: string, itemCount: number, onDiscove
   return onDiscover ? 0 : unseen;
 }
 
-export function MainTopNav({
-  active,
-  unseenDiscover = 0,
-  onSelectHomeTab,
-  className = ''
-}: {
-  active: TopNavTab;
-  unseenDiscover?: number;
-  onSelectHomeTab?: (pageIdx: number) => void;
-  className?: string;
-}) {
+export function MainTopNav({ unseenDiscover = 0 }: { unseenDiscover?: number }) {
   const navigate = useNavigate();
-
-  const handleClick = (tab: (typeof TABS)[number]) => {
-    if (tab.id === 'discover') {
-      navigate('/discover');
-      return;
-    }
-    const idx = tab.pageIdx ?? 0;
-    if (onSelectHomeTab) {
-      onSelectHomeTab(idx);
-    } else {
-      navigate('/home', { state: { page: idx } });
-    }
-  };
+  const { pathname, state } = useLocation();
+  const onHome = pathname === '/home';
+  const shown = onHome ? ((state as { page?: number } | null)?.page ?? 0) : -1;
 
   return (
-    <nav aria-label="Pages" className={`flex items-center justify-center gap-1 ${className}`}>
+    <nav aria-label="Pages" className="flex min-w-0 items-center">
       {TABS.map(tab => {
-        const current = active === tab.id;
+        const current = tab.id === 'discover' ? pathname === '/discover' : tab.pageIdx === shown;
         return (
           <button
             key={tab.id}
             type="button"
             aria-current={current ? 'page' : undefined}
-            onClick={() => handleClick(tab)}
-            className={`flex h-8 cursor-pointer items-center gap-[7px] rounded-[7px] px-3.5 text-[13.5px] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-coral ${
-              current ? 'bg-[#1F191B] text-white' : 'text-white/60 hover:text-white'
+            onClick={() =>
+              tab.id === 'discover'
+                ? navigate('/discover')
+                : // the home keeps its tab in the history entry, so moving between tabs replaces it
+                  navigate('/home', { state: { page: tab.pageIdx }, replace: onHome })
+            }
+            className={`flex h-10 cursor-pointer items-center gap-2.5 rounded-control px-3 text-body font-bold transition-colors lg:px-3.75 ${
+              current ? 'bg-overlay text-white' : 'text-white/60 hover:text-white'
             }`}
           >
             {tab.dot && (
               <span
                 aria-hidden="true"
-                className="h-[7px] w-[7px] shrink-0 rounded-full"
+                className="h-2 w-2 shrink-0 rounded-full"
                 style={{ background: tab.dot }}
               />
             )}
             <span>{tab.label}</span>
-            {tab.id === 'discover' && unseenDiscover > 0 && active !== 'discover' && (
-              <span className="rounded-[4px] bg-coral px-[5px] py-[1px] text-[10.5px] font-extrabold text-[#1A1012] tabular-nums">
+            {tab.id === 'discover' && unseenDiscover > 0 && !current && (
+              <span className="rounded-[4px] bg-coral px-[5px] py-[1px] text-[10.5px] font-extrabold text-ink-inverse tabular-nums">
                 {unseenDiscover} new
               </span>
             )}

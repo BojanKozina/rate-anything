@@ -44,6 +44,8 @@ import type { Who } from '@/features/profile/safetyUi';
 
 /** Shown when a catalog row predates external_source being stored. */
 const SOURCE_LABEL: Record<MediaType, string> = { game: 'IGDB', movie: 'TMDb', book: 'Hardcover' };
+/** Fewer than this and the source's score says more about who voted than about the title. */
+const MIN_RATINGS = 10;
 /** A frame grabbed from the thing itself, whatever the thing is. */
 const SHOTS_LABEL: Record<MediaType, string> = { game: 'Screenshots', movie: 'Stills', book: 'Images' };
 /** Opens the nudge to write the first review, so it has to match the medium. */
@@ -218,6 +220,20 @@ function Details({ type }: { type: MediaType }) {
   const reviewCap = useRef(REVIEW_PAGE);
   const loadReq = useRef(0);
 
+  /** Fills what the catalog is missing from the source, then swaps the fuller title in. */
+  const enrich = useCallback(
+    (detail: GameDetail, uid: string, wantCovers = false) => {
+      const reqId = loadReq.current;
+      void enrichThinCatalogDetail(type, detail, wantCovers)
+        .then(updated => (updated ? fetchGameDetail(mediaId, uid, reviewCap.current) : null))
+        .then(full => {
+          if (full && reqId === loadReq.current) setGame(full);
+        })
+        .catch(() => {});
+    },
+    [mediaId, type]
+  );
+
   const load = useCallback(
     async (uid: string) => {
       const reqId = ++loadReq.current;
@@ -229,12 +245,7 @@ function Details({ type }: { type: MediaType }) {
         setGame(detail);
         setErr('');
         // seeded titles lack credits/cast: show what we have now, swap in the upstream fill after
-        void enrichThinCatalogDetail(type, detail)
-          .then(updated => (updated ? fetchGameDetail(mediaId, uid, reviewCap.current) : null))
-          .then(full => {
-            if (full && reqId === loadReq.current) setGame(full);
-          })
-          .catch(() => {});
+        enrich(detail, uid);
         return true;
       } catch (e) {
         if (reqId !== loadReq.current) return false;
@@ -243,7 +254,7 @@ function Details({ type }: { type: MediaType }) {
         return false;
       }
     },
-    [mediaId, type]
+    [mediaId, type, enrich]
   );
 
   useEffect(() => {
@@ -510,7 +521,7 @@ function Details({ type }: { type: MediaType }) {
           {shelved && game.covers.length > 0 && (
             <button
               type="button"
-              onClick={() => setPicking(true)}
+              onClick={() => { setPicking(true); if (userId) enrich(game, userId, true); }}
               className="flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-control border border-white/16 bg-panel/70 text-meta font-bold backdrop-blur-[10px] hover:bg-raised/90"
             >
               <svg aria-hidden="true" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -555,8 +566,8 @@ function Details({ type }: { type: MediaType }) {
             )}
             <span className="text-meta text-ink-muted">
               {game.reviews.length} {game.reviews.length === 1 ? 'review' : 'reviews'} here
-              {game.externalRatingCount
-                ? ` · ${game.externalRatingCount} ratings on ${SOURCE_LABEL[type] ?? game.externalSource ?? 'the web'}`
+              {game.externalRating !== null && (game.externalRatingCount ?? 0) >= MIN_RATINGS
+                ? ` · ${SOURCE_LABEL[type]} ${Math.round(game.externalRating)}/100 from ${game.externalRatingCount!.toLocaleString('en-US')} ratings`
                 : ''}
             </span>
           </div>
@@ -748,7 +759,8 @@ function Details({ type }: { type: MediaType }) {
               {game.releaseDate && (
                 <div className="text-body text-ink-muted">
                   Released{' '}
-                  {new Date(game.releaseDate).toLocaleDateString(undefined, {
+                  {/* the import stores 1 January when only the year is known */}
+                  {game.releaseDate.endsWith('-01-01') ? game.releaseDate.slice(0, 4) : new Date(game.releaseDate).toLocaleDateString(undefined, {
                     year: 'numeric',
                     month: 'long',
                     day: 'numeric'
@@ -2131,21 +2143,21 @@ function Shell({
             className="absolute inset-0"
             style={{
               background:
-                'linear-gradient(180deg, rgba(11,9,9,.2) 0%, rgba(11,9,9,.75) 60%, var(--color-ground) 100%)'
+                'linear-gradient(180deg, rgba(13,11,12,.2) 0%, rgba(13,11,12,.75) 60%, var(--color-ground) 100%)'
             }}
           />
         </div>
       )}
 
-      {/* The rail is pinned to the scroll viewport, which starts under the 28px title
-          bar. A zero-height sticky wrapper keeps it out of the layout flow, so the
+      {/* The rail is pinned to the scroll viewport, which starts under the title
+          bar and the top bar. A zero-height sticky wrapper keeps it out of the layout flow, so the
           content column stays centred on the full width the way the mock has it. */}
       <div className="sticky top-0 z-20 h-0">
         <button
           type="button"
           onClick={onBack}
           aria-label={`Back to ${to}`}
-          className="group flex h-[calc(100vh-28px)] w-16 cursor-pointer flex-col items-center justify-between border-r border-white/8 bg-raised/72 py-7 text-white/78 backdrop-blur-[14px] transition-[width,background-color,color] motion-reduce:transition-[background-color,color] duration-250 ease-[cubic-bezier(.65,0,.35,1)] hover:w-21 hover:bg-coral/12 hover:text-coral"
+          className="group flex h-[calc(100vh-28px-var(--bar-h))] w-16 cursor-pointer flex-col items-center justify-between border-r border-white/8 bg-raised/72 py-7 text-white/78 backdrop-blur-[14px] transition-[width,background-color,color] motion-reduce:transition-[background-color,color] duration-250 ease-[cubic-bezier(.65,0,.35,1)] hover:w-21 hover:bg-coral/12 hover:text-coral"
         >
           <svg aria-hidden="true"
             width="22"

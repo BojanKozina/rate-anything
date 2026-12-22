@@ -9,7 +9,7 @@ export function HiddenRail({ label, onBack }: { label: string; onBack: () => voi
       type="button"
       onClick={onBack}
       aria-label={label}
-      className="group fixed bottom-0 left-0 top-0 z-50 w-4.5 cursor-pointer overflow-hidden border-r border-transparent text-white transition-[width,background-color,border-color] duration-360 ease-[cubic-bezier(.22,1,.36,1)] hover:w-15.5 hover:border-white/8 hover:bg-[#141012] focus-visible:w-15.5 focus-visible:border-white/8 focus-visible:bg-[#141012] focus-visible:shadow-[inset_-2px_0_0_#fff] focus-visible:outline-none motion-reduce:transition-none"
+      className="group fixed bottom-0 left-0 top-[calc(28px+var(--bar-h))] z-50 w-4.5 cursor-pointer overflow-hidden border-r border-transparent text-white transition-[width,background-color,border-color] duration-360 ease-[cubic-bezier(.22,1,.36,1)] hover:w-15.5 hover:border-white/8 hover:bg-[#141012] focus-visible:w-15.5 focus-visible:border-white/8 focus-visible:bg-[#141012] focus-visible:shadow-[inset_-2px_0_0_#fff] focus-visible:outline-none motion-reduce:transition-none"
     >
       {/* folded: the tab and a tiny BACK */}
       <span aria-hidden className="absolute left-0 top-1/2 flex -translate-y-1/2 flex-col items-start gap-3 transition-opacity duration-160 ease-out group-hover:opacity-0 group-focus-visible:opacity-0">

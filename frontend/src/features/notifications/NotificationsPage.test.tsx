@@ -42,7 +42,6 @@ vi.mock('@/features/profile/api', () => ({
   acceptFriend: (...a: unknown[]) => acceptFriend(...(a as [])),
   dropFriend: (...a: unknown[]) => dropFriend(...(a as []))
 }));
-vi.mock('@/app/layout/AppDock', () => ({ default: () => null }));
 vi.mock('@/features/library/api', async importOriginal => ({
   ...(await importOriginal<Record<string, unknown>>()),
   cachedLibrary: () => [],
