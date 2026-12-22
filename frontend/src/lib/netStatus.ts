@@ -44,8 +44,9 @@ export function watchedFetch(base: typeof fetch): typeof fetch {
       markOnline();
       const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const wait = retryAfter(r.headers.get('Retry-After'));
-      if (r.status === 429) set({ limited: wait ?? 30 });
-      else if (r.status === 503 && /\/(rest|auth)\/v1\//.test(url)) set({ down: { until: wait == null ? null : new Date(Date.now() + wait * 1000) } });
+      const core = /\/(rest|auth)\/v1\//.test(url);
+      if (r.status === 429 && core) set({ limited: wait ?? 30 });
+      else if (r.status === 503 && core) set({ down: { until: wait == null ? null : new Date(Date.now() + wait * 1000) } });
       return r;
     } catch (e) {
       // a cancelled request says nothing about the connection

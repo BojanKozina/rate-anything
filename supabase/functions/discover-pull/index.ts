@@ -98,7 +98,10 @@ async function persistCatalogItem(
     genres: string[];
     rawThemes?: string[];
     keywords?: string[];
-  }
+  },
+  // bulk seeding skips the 384D vector: 20 per call exhausts the worker (546), and
+  // ml/weekly.cmd computes missing vectors locally anyway
+  embed = true
 ) {
   const ml = scoreMediaML({
     title: item.name,
@@ -140,7 +143,7 @@ async function persistCatalogItem(
     semanticHint: ml.semanticHint,
     summary: item.summary
   });
-  const embedding = canEmbed
+  const embedding = embed && canEmbed
     ? await embedText(
         buildSemanticPrompt({
           mediaType: item.mediaType,
@@ -177,7 +180,8 @@ serve(async req => {
     const admin = createClient(url, key, { auth: { persistSession: false } });
 
     const body = await req.json();
-    if (body.action !== 'backfill_embeddings' && overBudget(sub)) {
+    // the two bulk dev actions pace themselves; the budget is for app traffic
+    if (body.action !== 'backfill_embeddings' && body.action !== 'seed_movies' && body.action !== 'seed_books' && overBudget(sub)) {
       return json({ error: 'Too many requests just now.' }, 429);
     }
 
@@ -191,7 +195,7 @@ serve(async req => {
       const hcToken = Deno.env.get('HARDCOVER_TOKEN');
 
       const [{ data: rows }, { data: assets }] = await Promise.all([
-        admin.from('media').select('id, external_source, external_id, summary, svd, name, media_type').in('id', ids),
+        admin.from('media').select('id, external_source, external_id, summary, svd, name, media_type, release_date').in('id', ids),
         admin.from('media_assets').select('media_id, path').eq('asset_type', 'cover').in('media_id', ids)
       ]);
       const hasGoodCover = new Set(
@@ -279,16 +283,27 @@ serve(async req => {
             return res.ok ? (await res.json()).data : null;
           };
           const found = await gql(
-            'query S($q: String!) { search(query: $q, query_type: "Book", per_page: 3) { ids } }',
+            'query S($q: String!) { search(query: $q, query_type: "Book", per_page: 5) { ids } }',
             { q: cleanTitle }
           );
-          const bookIds = (found?.search?.ids ?? []).filter((n: unknown) => Number.isInteger(n)).slice(0, 3);
+          const bookIds = (found?.search?.ids ?? []).filter((n: unknown) => Number.isInteger(n)).slice(0, 5);
           if (!bookIds.length) continue;
           const got = await gql(
-            'query B($ids: [Int!]!) { books(where: {id: {_in: $ids}}) { id description image { url } } }',
+            'query B($ids: [Int!]!) { books(where: {id: {_in: $ids}}) { id title release_year description image { url } } }',
             { ids: bookIds }
           );
-          const books = (got?.books ?? []) as { description?: string | null; image?: { url?: string | null } | null }[];
+          // Same rule as the details page: exact title, not newer than our row (its year is
+          // often a reprint), and exactly one such book. A search by title alone handed
+          // The Martian the cover of The Martian Chronicles.
+          const norm = (t: unknown) => String(t ?? '').replace(/\s*\([^)]*\)\s*$/, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          const ourYear = r.release_date ? Number(String(r.release_date).slice(0, 4)) : null;
+          const matched = ((got?.books ?? []) as {
+            title?: string | null;
+            release_year?: number | null;
+            description?: string | null;
+            image?: { url?: string | null } | null;
+          }[]).filter(b => norm(b.title) === norm(cleanTitle) && !(ourYear && b.release_year && b.release_year > ourYear + 2));
+          const books = matched.length === 1 ? matched : [];
           const cover = books
             .map(b => b.image?.url)
             .find((u: unknown): u is string => typeof u === 'string' && u.length > 0 && !/nophoto/i.test(u)) ?? null;
@@ -368,6 +383,115 @@ serve(async req => {
       });
       if (saveErr) throw saveErr;
       return json({ ok: true });
+    }
+
+    // Dev-only catalog growth: one page (20) of TMDB's most-voted films from a year on,
+    // driven page by page by ml/seed_recent.py. The imported movie set ends around 2017.
+    if (body.action === 'seed_movies') {
+      const { data: dev } = await admin.from('devs').select('user_id').eq('user_id', sub).maybeSingle();
+      if (!dev) return json({ error: 'Dev only' }, 403);
+      const tmdbToken = Deno.env.get('TMDB_API_READ_ACCESS_TOKEN');
+      if (!tmdbToken) return json({ error: 'TMDB_API_READ_ACCESS_TOKEN not set' }, 500);
+      const page = Math.min(500, Math.max(1, Number(body.page) || 1));
+      const from = /^\d{4}$/.test(String(body.yearFrom)) ? String(body.yearFrom) : '2018';
+      const tmdb = async (path: string) => {
+        const res = await fetch(`https://api.themoviedb.org/3${path}`, {
+          headers: { Authorization: `Bearer ${tmdbToken}`, accept: 'application/json' }
+        });
+        return res.ok ? await res.json() : null;
+      };
+      const list = await tmdb(
+        `/discover/movie?sort_by=vote_count.desc&primary_release_date.gte=${from}-01-01&include_adult=false&language=en-US&page=${page}`
+      );
+      const results = ((list?.results ?? []) as { id: number; poster_path?: string | null }[]).filter(m => m.poster_path);
+      // titles already in the catalog keep their richer imported data: never re-saved
+      const { data: have } = await admin
+        .from('media')
+        .select('external_id')
+        .eq('external_source', 'tmdb')
+        .in('external_id', results.map(m => String(m.id)));
+      const known = new Set((have ?? []).map(r => r.external_id));
+      let added = 0;
+      for (const r of results) {
+        if (known.has(String(r.id))) continue;
+        const m = await tmdb(`/movie/${r.id}?language=en-US&append_to_response=keywords`);
+        if (!m?.overview) continue;
+        await persistCatalogItem(admin, {
+          mediaType: 'movie',
+          name: m.title ?? 'Untitled',
+          summary: m.overview,
+          releaseDate: m.release_date || null,
+          externalSource: 'tmdb',
+          externalId: String(m.id),
+          externalRating: m.vote_average ? Math.round(m.vote_average * 10) : null,
+          cover: TMDB_IMG(m.poster_path),
+          genres: (m.genres ?? []).map((g: { name: string }) => g.name),
+          keywords: (m.keywords?.keywords ?? []).map((k: { name: string }) => k.name)
+        }, false);
+        added++;
+      }
+      return json({ added, skipped: results.length - added, totalPages: list?.total_pages ?? 0 });
+    }
+
+    // Same as seed_movies for books: Hardcover's most-read books from a year on, 20 a page.
+    // Their tags are broad, so ml/weekly.cmd gives them proper themes afterwards.
+    if (body.action === 'seed_books') {
+      const { data: dev } = await admin.from('devs').select('user_id').eq('user_id', sub).maybeSingle();
+      if (!dev) return json({ error: 'Dev only' }, 403);
+      const hcToken = Deno.env.get('HARDCOVER_TOKEN');
+      if (!hcToken) return json({ error: 'HARDCOVER_TOKEN not set' }, 500);
+      const page = Math.min(500, Math.max(1, Number(body.page) || 1));
+      const from = Math.max(1800, Math.min(2100, Number(body.yearFrom) || 2018));
+      const res = await fetch('https://api.hardcover.app/v1/graphql', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${hcToken.replace(/^Bearer /i, '')}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          query: `query P($from: Int!, $offset: Int!) {
+            books(where: {release_year: {_gte: $from}}, order_by: {users_count: desc}, limit: 20, offset: $offset) {
+              id title description release_date rating cached_tags image { url }
+            }
+          }`,
+          variables: { from, offset: (page - 1) * 20 }
+        })
+      });
+      if (!res.ok) return json({ error: `Hardcover ${res.status}` }, 502);
+      const body2 = await res.json();
+      if (body2.errors) return json({ error: JSON.stringify(body2.errors).slice(0, 300) }, 502);
+      const books = (body2.data?.books ?? []) as {
+        id: number; title?: string; description?: string | null; release_date?: string | null;
+        rating?: number | null; cached_tags?: Record<string, unknown> | null; image?: { url?: string | null } | null;
+      }[];
+      const { data: have } = await admin
+        .from('media')
+        .select('external_id')
+        .eq('external_source', 'hardcover')
+        .in('external_id', books.map(b => String(b.id)));
+      const known = new Set((have ?? []).map(r => r.external_id));
+      const tags = (b: (typeof books)[number], key: string) => {
+        const v = b.cached_tags?.[key];
+        return Array.isArray(v)
+          ? v.map(t => (typeof t === 'string' ? t : (t as { tag?: string })?.tag)).filter((t): t is string => !!t)
+          : [];
+      };
+      let added = 0;
+      for (const b of books) {
+        if (known.has(String(b.id)) || !b.image?.url || !b.description) continue;
+        await persistCatalogItem(admin, {
+          mediaType: 'book',
+          name: b.title ?? 'Untitled',
+          summary: b.description,
+          releaseDate: b.release_date || null,
+          externalSource: 'hardcover',
+          externalId: String(b.id),
+          externalRating: b.rating ? Math.round(Number(b.rating) * 20) : null,
+          cover: b.image.url,
+          genres: tags(b, 'Genre'),
+          keywords: [...tags(b, 'Mood'), ...tags(b, 'Tag')].slice(0, 24)
+        }, false);
+        added++;
+      }
+      // Hardcover gives no page count: a short page is the last one
+      return json({ added, skipped: books.length - added, totalPages: books.length < 20 ? page : page + 1 });
     }
 
     if (body.action === 'refill') {

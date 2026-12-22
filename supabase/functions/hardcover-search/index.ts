@@ -191,12 +191,13 @@ function hit(b: Book) {
   // of it than a film has posters
   const covers = [...new Set([cover, ...(b.editions ?? []).map(e => e.image?.url)].filter(Boolean))] as string[];
   const g = genres(b.cached_tags);
+  const keywords = bookTags(b.cached_tags);
   const title = b.title ?? 'Untitled';
   const ml = scoreMediaML({
     title,
     summary: b.description || null,
     genres: g,
-    keywords: bookTags(b.cached_tags)
+    keywords
   });
 
   return {
@@ -218,6 +219,8 @@ function hit(b: Book) {
     themeScores: ml.themeScores,
     svd: ml.svd,
     semanticHint: ml.semanticHint,
+    // moods and reader tags, so the server-side rescore on save sees them too
+    keywords,
     // `developers` is whoever made it and `publishers` whoever put it out; for a book
     // that is the author and the publishing house. api.ts names the credit rows per
     // media type. A contribution with a role is a translator, illustrator or narrator,

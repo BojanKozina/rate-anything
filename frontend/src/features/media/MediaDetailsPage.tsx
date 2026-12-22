@@ -225,11 +225,16 @@ function Details({ type }: { type: MediaType }) {
         // a non-number id is a broken link, not a server fault
         if (!Number.isInteger(mediaId)) return setErr(MISSING);
         const detail = await fetchGameDetail(mediaId, uid, reviewCap.current);
-        const updated = await enrichThinCatalogDetail(type, detail);
-        const full = updated ? await fetchGameDetail(mediaId, uid, reviewCap.current) : detail;
         if (reqId !== loadReq.current) return false;
-        setGame(full);
+        setGame(detail);
         setErr('');
+        // seeded titles lack credits/cast: show what we have now, swap in the upstream fill after
+        void enrichThinCatalogDetail(type, detail)
+          .then(updated => (updated ? fetchGameDetail(mediaId, uid, reviewCap.current) : null))
+          .then(full => {
+            if (full && reqId === loadReq.current) setGame(full);
+          })
+          .catch(() => {});
         return true;
       } catch (e) {
         if (reqId !== loadReq.current) return false;

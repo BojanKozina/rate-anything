@@ -6,8 +6,9 @@ import { exportMlDebugReport } from './mlReport';
 
 type EmbedStatus = { total: number; embedded: number; with_hint: number; with_feel?: number };
 
-const LOCAL_FEEL_CMD =
-  'python ml\\distill_feel.py --from-supabase --all && python ml\\backfill_embeddings.py';
+// one pass: feel lines + book themes via local Ollama, then the 384D refresh
+const LOCAL_FEEL_CMD = 'ml\\weekly.cmd';
+type AiStatus = { pending: number; last_run: string | null };
 
 type MediaSearchHit = {
   id: number;
@@ -48,6 +49,7 @@ export function MlInspector() {
   const [neighborFilter, setNeighborFilter] = useState<'all' | MediaType>('all');
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [embedStatus, setEmbedStatus] = useState<EmbedStatus | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
   const [backfilling, setBackfilling] = useState(false);
   const [embedErr, setEmbedErr] = useState<string | null>(null);
   const [exporting, setExporting] = useState(false);
@@ -89,6 +91,8 @@ export function MlInspector() {
   const loadEmbedStatus = useCallback(async () => {
     const { data, error } = await supabase.rpc('dev_embedding_status');
     if (!error && data) setEmbedStatus(data as EmbedStatus);
+    const ai = await supabase.rpc('dev_ai_tag_status');
+    if (!ai.error && ai.data) setAiStatus(ai.data as AiStatus);
   }, []);
 
   useEffect(() => {
@@ -299,17 +303,21 @@ export function MlInspector() {
         {embedStatus && embedStatus.with_feel != null && (() => {
           const missingFeel = Math.max(0, embedStatus.total - embedStatus.with_feel);
           const missingEmb = Math.max(0, embedStatus.total - embedStatus.embedded);
-          const shouldRun = missingFeel >= 25 || missingEmb >= 25;
-          const allGood = missingFeel === 0 && missingEmb === 0;
+          const pending = aiStatus?.pending ?? missingFeel;
+          const days = aiStatus?.last_run ? Math.floor((Date.now() - Date.parse(aiStatus.last_run)) / 86_400_000) : null;
+          // worth a GPU run once a handful has piled up, or anything has waited a week
+          const shouldRun = pending >= 10 || missingEmb >= 25 || (pending > 0 && (days == null || days >= 7));
+          const allGood = pending === 0 && missingEmb === 0;
+          const since = days == null ? 'never run' : days === 0 ? 'last run today' : `last run ${days} day${days === 1 ? '' : 's'} ago`;
           return (
             <div className="flex flex-wrap items-center justify-between gap-3 border-t border-white/8 pt-2.5">
               <div className="min-w-0 flex-1 space-y-1">
                 <p className={`text-micro font-semibold ${shouldRun ? 'text-coral' : allGood ? 'text-mint' : 'text-white/65'}`}>
                   {allGood
-                    ? 'All catalog titles have feel lines and 384D embeddings. No local run needed.'
+                    ? `Everything is tagged and embedded (${since}). No run needed.`
                     : shouldRun
-                      ? `${missingFeel.toLocaleString()} titles missing feel lines (${missingEmb.toLocaleString()} missing embeddings) — worth running the local Ollama + ONNX update:`
-                      : `${missingFeel.toLocaleString()} missing feel lines (${missingEmb.toLocaleString()} missing embeddings) — small batch, optional to run now:`}
+                      ? `Good time to run: ${pending.toLocaleString()} titles waiting for AI tags, ${missingEmb.toLocaleString()} for embeddings (${since}). Run it when you're not gaming:`
+                      : `${pending.toLocaleString()} titles waiting (${since}). Can wait for next week:`}
                 </p>
                 {!allGood && (
                   <code className="block truncate rounded-control border border-white/8 bg-sunk px-2.5 py-1 font-mono text-[11px] text-white/75">

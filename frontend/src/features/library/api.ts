@@ -61,6 +61,8 @@ export type SearchHit = {
   themeScores?: Record<string, number>;
   svd?: number[];
   semanticHint?: string;
+  /** Source keywords/moods; sent on save so the server-side theme scorer sees them. */
+  keywords?: string[];
   developers: string[];
   publishers: string[];
   /** Billed order. `photo` is a TMDB path like "/abc.jpg", never a full URL. */
@@ -343,12 +345,19 @@ export async function enrichThinCatalogDetail(type: MediaType, detail: GameDetai
                 (r.developers ?? []).some(a =>
                   detailAuthors.some(da => norm(a) === da || norm(a).includes(da) || da.includes(norm(a)))
                 );
-              // a known author that matches nothing means a same-titled stranger: take no book over the wrong one
-              hit =
-                list.find(r => titleMatch(r) && authorMatch(r)) ??
-                list.find(r => titleMatch(r) && !r.developers?.length) ??
-                (detailAuthors.length === 0 ? list[0] : null) ??
-                null;
+              // The imported year is often a reprint, so an earlier original is fine; a book
+              // published after our row's year is a different, newer book with the same title.
+              const detailYear = detail.releaseDate ? Number(detail.releaseDate.slice(0, 4)) : null;
+              const sameTitle = list.filter(
+                r => titleMatch(r) && !(detailYear && r.year && Number(r.year) > detailYear + 2)
+              );
+              // a known author that matches nothing means a same-titled stranger: take no book over the wrong one.
+              // With no author, two same-titled books (Krakauer's Into the Wild vs Warriors) are a coin toss: take neither.
+              hit = detailAuthors.length
+                ? (sameTitle.find(authorMatch) ?? sameTitle.find(r => !r.developers?.length) ?? null)
+                : sameTitle.length === 1
+                  ? sameTitle[0]
+                  : null;
             }
           }
         }
@@ -404,7 +413,7 @@ export async function enrichThinCatalogDetail(type: MediaType, detail: GameDetai
 async function saveMl(mediaId: number, hit: SearchHit) {
   const edge = await supabase.functions
     ?.invoke('discover-pull', {
-      body: { action: 'score_and_save_ml', mediaId, genres: hit.genres ?? [], rawThemes: hit.themes ?? [] }
+      body: { action: 'score_and_save_ml', mediaId, genres: hit.genres ?? [], rawThemes: hit.themes ?? [], keywords: hit.keywords ?? [] }
     })
     .catch((e: unknown) => ({ error: e }));
   if (edge && !edge.error) return;

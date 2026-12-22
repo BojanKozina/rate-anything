@@ -1,8 +1,8 @@
 """
 Learned Pairwise Re-Ranker for RateAnything Discover (`ml/train_reranker.py`).
 
-Uses Bojan's 3-account labeled Discover feedback (`@shelfkeeper`, `@testuser`,
-`@dario`: pairs judged as strong hits `y=1` vs mismatched vibe/tone `y=0`)
+Uses labeled Discover feedback from three test accounts (pairs judged as
+strong hits `y=1` vs mismatched vibe/tone `y=0`)
 paired with real feature vectors (`starter_*.json` + `theme-model.json`) to fit
 an L2-regularized Logistic Regression scorer via SciPy L-BFGS-B.
 
@@ -26,10 +26,10 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT_DIR = ROOT / 'ml' / 'out'
 MODEL_PATH = ROOT / 'supabase' / 'functions' / '_shared' / 'theme-model.json'
 
-# Curated ground-truth judgments directly observed from Bojan's Discover snapshots
+# Curated ground-truth judgments directly observed from Discover snapshots
 # (1 = nailed the feel/cross-media bridge, 0 = wrong vibe/genre/tone mismatch).
 LABELED_PAIRS: list[tuple[str, str, int]] = [
-    # --- @shelfkeeper positives ---
+    # --- account A positives ---
     ('Dishonored 2', 'Hitman 2: Silent Assassin', 1),
     ('Dishonored 2', 'Hitman: Blood Money', 1),
     ('Dishonored 2', 'Thief II: The Metal Age', 1),
@@ -48,7 +48,7 @@ LABELED_PAIRS: list[tuple[str, str, int]] = [
     ('The Odyssey', 'God of War III: Remastered', 1),
     ('The Odyssey', 'God of War: Ascension', 1),
     ('The Odyssey', 'Alexander', 1),
-    # --- @testuser positives ---
+    # --- account B positives ---
     ("Howl's Moving Castle", 'Princess Mononoke (Mononoke-hime)', 1),
     ("Howl's Moving Castle", 'Cat Returns, The (Neko no ongaeshi)', 1),
     ('Memoir of a Snail', 'My Life as a Dog (Mitt liv som hund)', 1),
@@ -60,7 +60,7 @@ LABELED_PAIRS: list[tuple[str, str, int]] = [
     ('Project Hail Mary', 'Predestination', 1),
     ('Overcooked!', 'Octodad: Dadliest Catch', 1),
     ('Overcooked!', 'The Munchables', 1),
-    # --- @dario positives ---
+    # --- account C positives ---
     ('Braveheart', 'The Patriot', 1),
     ('Braveheart', 'Kingdom of Heaven', 1),
     ('Braveheart', 'Chivalry: Medieval Warfare', 1),

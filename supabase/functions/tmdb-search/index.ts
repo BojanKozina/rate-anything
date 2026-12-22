@@ -149,6 +149,7 @@ function hit(m: Movie, genreOf: Map<number, string>) {
     themeScores: ml.themeScores,
     svd: ml.svd,
     semanticHint: ml.semanticHint,
+    keywords: keywords.slice(0, 24),
     // `developers` is whoever made it and `publishers` whoever put it out; for a film
     // that is the director and the studio. api.ts names the credit rows per media type.
     developers: (m.credits?.crew ?? []).filter(c => c.job === 'Director').map(c => c.name).slice(0, 4),

@@ -254,6 +254,7 @@ serve(async req => {
           themeScores: ml.themeScores,
           svd: ml.svd,
           semanticHint: ml.semanticHint,
+          keywords: keywords.slice(0, 24),
           developers: [...new Set(companies.filter(c => c.developer && c.company).map(c => c.company!.name))].slice(0, 3),
           publishers: [...new Set(companies.filter(c => c.publisher && c.company).map(c => c.company!.name))].slice(0, 2)
         };

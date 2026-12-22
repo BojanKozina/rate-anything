@@ -101,7 +101,7 @@ def connect_dev_client() -> SupabaseClient:
         raise RuntimeError(f'Missing VITE_SUPABASE_URL / VITE_SUPABASE_PUBLISHABLE_KEY in {ENV_FILE}')
 
     sb = SupabaseClient(url, key)
-    email = os.environ.get('RA_EMAIL') or input('RateAnything dev account email (@shelfkeeper): ').strip()
+    email = os.environ.get('RA_EMAIL') or input('RateAnything dev account email: ').strip()
     password = os.environ.get('RA_PASSWORD') or getpass.getpass('Password: ')
     sb.sign_in(email, password)
     return sb
