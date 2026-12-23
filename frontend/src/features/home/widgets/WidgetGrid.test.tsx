@@ -393,7 +393,7 @@ const press = async (el: Element, key: string, shiftKey = false) => {
 
 /** A sheet card, by the size group it holds — the card itself is the drag handle. */
 const cardFor = (kind: 'because' | 'streak' | 'friends' | 'spin' | 'nudge' | 'year') => {
-  const label = { because: 'Because you liked…', streak: 'Activity', friends: 'Friends', spin: 'Can’t pick?', nudge: 'Still on your list', year: 'Year so far' }[kind];
+  const label = { because: 'Because you liked…', streak: 'Activity', friends: 'Friends', spin: 'Can’t pick?', nudge: 'Backlog check', year: 'Year so far' }[kind];
   return [...host.querySelectorAll('[role="dialog"] [role="button"]')].find(
     c => c.querySelector(`[aria-label="${label} size"]`)
   )!;
@@ -439,11 +439,11 @@ describe('widgets against real data', () => {
   });
 
   it('Continue turns to the ones that did not fit, and back round', async () => {
-    await only('continue', 6, 1); // room for two
-    await mount(grid({ items: [1, 2, 3].map(n => shelf({ mediaId: n, title: `T${n}` })) }));
+    await only('continue', 6, 1); // room for four
+    await mount(grid({ items: [1, 2, 3, 4, 5].map(n => shelf({ mediaId: n, title: `T${n}` })) }));
     const more = () => click(host.querySelector('[aria-label$="more in progress"]'));
     await more();
-    expect(host.querySelector('[aria-label="Open T3"]')).not.toBeNull();
+    expect(host.querySelector('[aria-label="Open T5"]')).not.toBeNull();
     await more();
     expect(host.querySelector('[aria-label="Open T1"]')).not.toBeNull();
   });
@@ -836,14 +836,14 @@ describe('rearranging', () => {
     // the first button is 3x1 and taking it would place every widget undersized
     await mount(grid({ editing: true }));
     await openSheet();
-    const sizes = host.querySelector('[aria-label="Still on your list size"]')!;
+    const sizes = host.querySelector('[aria-label="Backlog check size"]')!;
     const on = [...sizes.querySelectorAll('[role="radio"]')].find(b => b.getAttribute('aria-checked') === 'true');
     expect(on!.textContent).toBe('4×1');
 
     await press(cardFor('because'), 'Enter');
     await act(async () => void (await new Promise(r => setTimeout(r, 900))));
     expect(saved.mock.calls.at(-1)![1])
-      .toContainEqual(expect.objectContaining({ kind: 'because', w: 8, h: 1 }));
+      .toContainEqual(expect.objectContaining({ kind: 'because', w: 8, h: 2 }));
   });
 
   it('moves a focused tile with the arrow keys and announces it', async () => {
@@ -1330,11 +1330,11 @@ describe('dragging a widget out of the sheet', () => {
     const card = await openWith();
     await grab(card);
     await pointer('pointermove', 430, 880);
-    // Because you liked defaults to 8x1, and Continue in the default layout is also 8 wide,
+    // Because you liked defaults to 8x2, and Continue in the default layout is also 8 wide,
     // so the ghost has to measure exactly the same as a real tile of that span
     const eightWide = box(host.querySelector('[data-tile="continue"]')!.closest('.react-grid-item')!).width;
     expect(Math.round(parseFloat(ghostEl()!.style.width))).toBe(eightWide);
-    expect(ghostEl()!.style.height).toBe('182px');
+    expect(ghostEl()!.style.height).toBe('380px');
   });
 
   it('gets out of its own way: the sheet drops and the card dims', async () => {
@@ -1370,7 +1370,7 @@ describe('dragging a widget out of the sheet', () => {
 
     const placed = saved.mock.calls.at(-1)![1] as { kind: string; x: number; y: number }[];
     const because = placed.find(w => w.kind === 'because')!;
-    expect(because).toMatchObject({ w: 8, h: 1 });
+    expect(because).toMatchObject({ w: 8, h: 2 });
     // dropped low and right, so not the top-left hole firstFree would have picked
     expect(because.y).toBeGreaterThan(0);
   });
@@ -2425,6 +2425,7 @@ describe('the four newest widgets', () => {
   const twin = (over = {}) => ({
     id: 'u2', username: 'noor', avatar: null, shared: 39, agree: 34, match: 87,
     pick: { mediaId: 21, title: 'Aftersun', type: 'movie' as const, cover: null, rating: 5 },
+    both: [] as number[],
     ...over
   });
 
@@ -2623,6 +2624,33 @@ describe('the four newest widgets', () => {
     expect(text('twin')).toContain('sam');
     // the pick changed, so the button must not still claim the last one was added
     expect(btn('twin', 'Want to play').getAttribute('aria-pressed')).toBe('false');
+  });
+
+  it('Taste twin shows what you both loved, once there are two of them', async () => {
+    const { fetchTwins } = await import('./data');
+    const items = [shelf({ mediaId: 1, title: 'Hades' }), shelf({ mediaId: 2, title: 'Arrival', type: 'movie' })];
+    vi.mocked(fetchTwins).mockResolvedValue([twin({ both: [2, 1, 99] }), twin({ id: 'u3', username: 'sam', both: [1] })] as never);
+    await only('twin', 8, 2);
+    await mount(grid({ items }));
+    // 99 is not on the shelf we hold, so it is left out rather than drawn empty
+    expect([...tile('twin').querySelectorAll('[aria-label^="Open "]')].map(b => b.getAttribute('aria-label'))).toEqual(['Open Arrival', 'Open Hades']);
+    expect(text('twin')).not.toContain('Loved ');
+
+    await click(btn('twin', 'Next twin'));
+    expect(text('twin')).toContain('sam');
+    expect(text('twin')).not.toContain('You both loved');
+    expect(text('twin')).toContain('Loved Aftersun');
+  });
+
+  it('Backlog check brings up the one picked from Next in line, and Keep goes on from there', async () => {
+    await only('nudge', 8, 1);
+    await mount(grid({ items: [1, 2, 3].map(n => shelf({ mediaId: n, title: `T${n}`, status: 'not_started', addedAt: `2020-01-0${n}T12:00:00Z` })) }));
+    await click(tile('nudge').querySelector('[aria-label="Bring up T3"]'));
+    expect(tile('nudge').querySelector('[aria-label="Open T3"]')).not.toBeNull();
+    await click(btn('nudge', 'Keep'));
+    expect(tile('nudge').querySelector('[aria-label="Open T1"]')).not.toBeNull();
+    // one more is not a line
+    expect(text('nudge')).not.toContain('Next in line');
   });
 
   it('Taste twin points at the friends page when there is no twin', async () => {

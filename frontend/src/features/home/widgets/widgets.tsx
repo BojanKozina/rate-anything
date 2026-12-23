@@ -42,9 +42,11 @@ import { AGES, AGE_LABEL } from './layout';
 import type { Age, Kind, Media } from './layout';
 import {
   Acts,
+  Aside,
   BTN,
   Blank,
   Cover,
+  Covers,
   EmptyState,
   Head,
   MEDIA_META,
@@ -56,6 +58,7 @@ import {
   SMALL,
   Sub,
   TYPE_LABEL,
+  Title,
   tight,
   useOpenItem,
   useWidth
@@ -258,7 +261,7 @@ function Continue({ ctx, media, onMedia, w, h }: WidgetProps) {
   }
 
   // As many spines as leave the open one room; the strip at the end turns the page.
-  const room = Math.max(2, w - 4);
+  const room = Math.min(8, Math.max(4, w - 3));
   const from = Math.floor(index / room) * room;
   const page = list.slice(from, from + room);
   // the open panel's share of the tile, in cqw: it takes nine parts to each spine's one
@@ -307,14 +310,14 @@ function Continue({ ctx, media, onMedia, w, h }: WidgetProps) {
                       </span>
                     )}
                     <div className="mt-1 flex flex-wrap gap-2">
-                      <button type="button" onClick={() => open(d.type, d.mediaId)} className={`no-drag ${BTN} h-10 !px-4.5 bg-ink text-ground hover:bg-white`}>
+                      <button type="button" onClick={() => open(d.type, d.mediaId)} className={`no-drag ${BTN} h-10 ${h === 1 && w === 6 ? '!px-3' : '!px-4.5'} bg-ink text-ground hover:bg-white`}>
                         Open
                       </button>
                       <button
                         type="button"
                         // opens the rating step; nothing is written until it answers
                         onClick={() => setRating(d)}
-                        className={`no-drag ${BTN} h-10 !px-4.5 border border-ink/40 hover:border-white`}
+                        className={`no-drag ${BTN} h-10 ${h === 1 && w === 6 ? '!px-3' : '!px-4.5'} border border-ink/40 hover:border-white`}
                       >
                         Mark {statusLabel(STATUS.finished, d.type).toLowerCase()}
                       </button>
@@ -1221,7 +1224,7 @@ function OnThisDay({ ctx, media, onMedia, w, h }: WidgetProps) {
   return (
     <Poster item={memory.item} w={w} h={h} head={head}>
       <Sub>
-        In {new Date(memory.when).getFullYear()}, you {memory.verb === 'Rated' ? `gave it ${memory.item.rating} stars` : `${statusLabel(STATUS.finished, memory.item.type).toLowerCase()} it`}
+        In {new Date(memory.when).getFullYear()}, you {memory.verb === 'Added' ? 'put it on your list' : memory.verb === 'Rated' ? `gave it ${memory.item.rating} stars` : `${statusLabel(STATUS.finished, memory.item.type).toLowerCase()} it`}
       </Sub>
       {memories.length > 1 && (
         <Acts>
@@ -1240,6 +1243,8 @@ function Nudge({ ctx, media, onMedia, age, onAge, w, h }: WidgetProps) {
   const navigate = useNavigate();
   const [done, setDone] = useState<{ kept: number; dropped: number }>({ kept: 0, dropped: 0 });
   const [seen, setSeen] = useState<number[]>([]);
+  /** One picked from "Next in line", ahead of its turn. */
+  const [front, setFront] = useState(0);
 
   const stale = useMemo(
     () => backlog(byMedia(ctx.items, media), ctx.now, age),
@@ -1253,19 +1258,23 @@ function Nudge({ ctx, media, onMedia, age, onAge, w, h }: WidgetProps) {
   useResetOn(`${media}/${age}`, reset);
 
   const left = stale.filter(i => !seen.includes(i.mediaId));
-  const item = left[0];
+  const item = left.find(i => i.mediaId === front) ?? left[0];
+  const next = w < 7 ? [] : left.filter(i => i !== item).slice(0, w - 4);
+  const wide = next.length > 1;
 
   const picker = (
     <Picker
       value={age}
       onPick={onAge}
       label="Sitting for"
-      bare={!!item && w === 3}
+      bare={!!item && (w <= 4 || wide)}
       choices={AGES.map(a => ({ value: a, label: AGE_LABEL[a] }))}
     />
   );
-  const head = (
-    <Head title="Still on your list" media={media} onMedia={onMedia} bare={tight(w, h)}>
+  const head = item && wide ? (
+    <div className="flex h-7 items-center"><Title>Backlog check</Title></div>
+  ) : (
+    <Head title="Backlog check" media={media} onMedia={onMedia} bare={tight(w, h)}>
       {!item && picker}
     </Head>
   );
@@ -1291,7 +1300,17 @@ function Nudge({ ctx, media, onMedia, age, onAge, w, h }: WidgetProps) {
     );
   }
   return (
-    <Poster item={item} w={w} h={h} head={head}>
+    <Poster
+      item={item}
+      w={w}
+      h={h}
+      head={head}
+      aside={wide && (
+        <Aside label="Next in line" menu={<MediaFilter value={media} onPick={onMedia} />}>
+          <Covers items={next} says={i => `Bring up ${i.title}`} onPick={i => setFront(i.mediaId)} look="h-28 w-21" />
+        </Aside>
+      )}
+    >
       <Sub>Since {new Date(item.addedAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</Sub>
       <Acts>
         <button
@@ -1541,7 +1560,7 @@ function QuickRate({ ctx, media, onMedia, w, h }: WidgetProps) {
         {head}
         <EmptyState title="Nothing to rate" action={{ label: 'Log something', onClick: () => openAdd() }}>
           {media === 'all'
-            ? 'Everything you’ve finished has a rating. Finish something and it shows up here.'
+            ? 'Everything you’ve finished has a rating.'
             : `Every ${SINGULAR[kind]} you’ve finished has a rating.`}
         </EmptyState>
       </Pad>
@@ -1552,7 +1571,7 @@ function QuickRate({ ctx, media, onMedia, w, h }: WidgetProps) {
       <Sub>
         {statusLabel(STATUS.finished, item.type)}{finishedOn(item, ctx.now)}
       </Sub>
-      <Acts className="no-drag justify-between">
+      <Acts className={`no-drag ${h === 1 ? 'justify-between' : '!gap-3.5'}`}>
         {/* keyed, or the hover from the last title carries onto the next and a double
             click rates both */}
         <StarPicker key={item.mediaId} value={0} size={w > 3 ? 26 : h === 1 ? 19 : 22} gap={w > 3 ? 4 : 3} onPick={n => void give(item, n)} />

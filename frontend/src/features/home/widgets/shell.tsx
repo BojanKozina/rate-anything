@@ -282,10 +282,10 @@ export const SMALL =
   'no-drag h-8 shrink-0 cursor-pointer whitespace-nowrap rounded-control border border-ink/20 px-[13px] text-meta font-bold transition-colors hover:border-ink/50 disabled:cursor-default disabled:opacity-50';
 
 /**
- * One title at a time: its cover against the tile's edge, everything else beside it.
+ * One title at a time, shared by the six widgets that show a single thing.
  *
- * Shared by the five widgets that show a single thing. A taller tile sets the cover in
- * from the edge, because at full height it would be wider than the words.
+ * One row: the cover fills the left edge. Two rows: the name on top, and under it the
+ * cover above the words, or beside them from five columns up.
  */
 export function Poster({
   item,
@@ -294,6 +294,9 @@ export function Poster({
   head,
   pic,
   title,
+  size = h === 1 ? (w === 3 ? 'w-26' : 'w-34') : 'h-72 w-54',
+  under,
+  aside,
   children
 }: {
   item: { mediaId: number; title: string; type: 'game' | 'movie' | 'book'; cover: string | null };
@@ -303,52 +306,112 @@ export function Poster({
   /** Stands in for the cover and the title while something is still being picked. */
   pic?: React.ReactNode;
   title?: string;
+  /** The cover's size beside the words: its width in one row, both in two. */
+  size?: string;
+  /** Goes below the cover and the words, which then stand side by side at any width. */
+  under?: React.ReactNode;
+  /** What is waiting behind this title, at the right end of a wide tile. */
+  aside?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const open = useOpenItem();
-  const stacked = h > 1 && w === 3;
   const go = () => open(item.type, item.mediaId);
-  const text = h === 1
-    ? `truncate leading-[1.25] ${w >= 6 ? 'text-[28px]' : 'text-[20px]'}`
-    : stacked
-      ? 'line-clamp-2 pb-[0.1em] text-[20px] leading-[1.15]'
-      : 'line-clamp-3 pb-[0.06em] text-[28px] leading-[1.04]';
-  return (
-    // The head must never sit in a positioned box of its own: its menu is measured
-    // against the nearest one, and has to get the whole tile.
-    <div {...(!pic && titled(item))} className={`relative flex h-full ${stacked ? 'flex-col' : ''}`}>
-      {stacked && <div className="shrink-0 pl-4.5 pr-3 pt-3.5">{head}</div>}
-      <button
-        type="button"
-        onClick={go}
-        aria-label={`Open ${item.title}`}
-        className={`no-drag shrink-0 cursor-pointer overflow-hidden ${
-          h === 1
-            ? `h-full ${w === 3 ? 'w-26' : 'w-34'}`
-            : stacked
-              ? 'ml-4.5 mt-2 h-43 w-32.25 rounded-[6px]'
-              : 'mb-5 ml-5 aspect-3/4 h-58.75 max-w-[44%] self-end rounded-[6px]'
-        }`}
-      >
-        {pic ?? <Cover src={item.cover} alt={item.title} className="h-full w-full" />}
-      </button>
-      <div
-        className={`flex min-w-0 flex-1 flex-col gap-0.75 ${
-          stacked ? 'justify-end pb-4 pl-4.5 pr-3.5' : `pb-4 pt-3.5 ${w === 3 ? 'pl-3.5 pr-3' : 'pl-4.5 pr-4'}`
-        }`}
-      >
-        {!stacked && <div className="mb-auto">{head}</div>}
-        <button
-          type="button"
-          key={title ?? item.mediaId}
-          onClick={go}
-          title={item.title}
-          className={`title-in no-drag shrink-0 cursor-pointer text-left font-bold tracking-[-0.02em] hover:underline ${text}`}
-        >
-          {title ?? item.title}
-        </button>
-        {children}
+  const middle = centred(w, h) && !under;
+  const cover = (look: string) => (
+    <button type="button" onClick={go} aria-label={`Open ${item.title}`} className={`no-drag cursor-pointer overflow-hidden ${look}`}>
+      {pic ?? <Cover src={item.cover} alt={item.title} className="h-full w-full" />}
+    </button>
+  );
+  const name = (look: string) => (
+    <button
+      type="button"
+      key={title ?? item.mediaId}
+      onClick={go}
+      title={item.title}
+      className={`title-in no-drag max-w-full shrink-0 cursor-pointer font-bold tracking-[-0.02em] hover:underline ${look}`}
+    >
+      {title ?? item.title}
+    </button>
+  );
+
+  // The head must never sit in a positioned box of its own: its menu is measured
+  // against the nearest one, and has to get the whole tile.
+  if (h === 1)
+    return (
+      <div {...(!pic && titled(item))} className="relative flex h-full">
+        {cover(`h-full shrink-0 ${size}`)}
+        <div className={`flex min-w-0 flex-1 flex-col gap-0.75 pb-4 pt-3.5 ${w === 3 ? 'pl-3.5 pr-3' : w === 4 ? 'pl-4 pr-3' : 'pl-4.5 pr-4'}`}>
+          <div className="mb-auto">{head}</div>
+          {name(`text-left ${aside ? 'line-clamp-2 pb-[0.06em] text-[25px] leading-[1.08]' : `truncate leading-[1.25] ${w >= 6 ? 'text-[28px]' : 'text-[20px]'}`}`)}
+          {children}
+        </div>
+        {aside}
       </div>
+    );
+  return (
+    <div {...(!pic && titled(item))} className="relative flex h-full flex-col">
+      <div className="shrink-0 pl-5 pr-3.5 pt-3.5">{head}</div>
+      {middle ? (
+        <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-3.5 px-4 pb-4.5 pt-1.5">
+          {cover('aspect-3/4 min-h-30 flex-[0_1_196px] rounded-[6px]')}
+          <div className="flex w-full shrink-0 flex-col items-center gap-0.75 text-center">
+            {name('line-clamp-2 pb-[0.06em] text-[23px] leading-[1.1]')}
+            {children}
+          </div>
+        </div>
+      ) : (
+        <div className="flex min-h-0 flex-1 flex-col justify-center pb-5 pl-5 pr-3.5">
+          <div className="flex items-center">
+            {cover(`shrink-0 rounded-[6px] ${size}`)}
+            <div className={`flex min-w-0 flex-1 flex-col gap-1.25 pr-1.5 ${under ? 'pl-4' : 'pl-6'}`}>
+              {name(`line-clamp-3 pb-[0.06em] text-left leading-[1.04] ${under ? 'text-[24px]' : 'text-[28px]'}`)}
+              {children}
+            </div>
+            {aside}
+          </div>
+          {under}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** Two rows high and narrow: the words sit centred under the picture. */
+export const centred = (w: number, h: number) => h > 1 && w <= 4;
+
+/** The right end of a wide one-row tile: a name and the tile's menu above a row of covers. */
+export function Aside({ label, menu, children }: { label: string; menu: React.ReactNode; children: React.ReactNode }) {
+  return (
+    <div className="flex shrink-0 flex-col justify-between pb-4 pl-2 pr-4 pt-3.5">
+      <div className="-mr-1.5 flex h-7 items-center justify-between gap-2">
+        <span className="whitespace-nowrap text-meta text-ink/66">{label}</span>
+        {menu}
+      </div>
+      {children}
+    </div>
+  );
+}
+
+type Small = { mediaId: number; title: string; type: 'game' | 'movie' | 'book'; cover: string | null };
+
+/** A few more titles as small covers. What a click does is the widget's to say. */
+export function Covers({ items, says, onPick, look }: { items: readonly Small[]; says: (i: Small) => string; onPick: (i: Small) => void; look: string }) {
+  return (
+    <div className="flex gap-2">
+      {items.map((i, n) => (
+        // keyed by place, so the keyboard stays put when a click swaps the titles
+        <button
+          key={n}
+          type="button"
+          {...titled(i)}
+          onClick={() => onPick(i)}
+          title={i.title}
+          aria-label={says(i)}
+          className={`no-drag cursor-pointer overflow-hidden rounded-[5px] ring-1 ring-ink/13 transition-transform motion-safe:hover:-translate-y-0.75 ${look}`}
+        >
+          <Cover src={i.cover} alt="" className="h-full w-full" />
+        </button>
+      ))}
     </div>
   );
 }

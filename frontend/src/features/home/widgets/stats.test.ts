@@ -364,6 +364,10 @@ describe('onThisDay', () => {
     expect(memories[0]).toMatchObject({ verb: 'Rated', years: 3 });
   });
 
+  it('falls back to the day it went on the list', () => {
+    expect(onThisDay([item({ addedAt: at('2025-12-08') })], NOW)[0]).toMatchObject({ verb: 'Added', years: 1 });
+  });
+
   it('counts an item once when it was finished and rated the same day', () => {
     const memories = onThisDay(
       [item({ finishedAt: at('2022-12-08'), ratedAt: at('2022-12-08') })],

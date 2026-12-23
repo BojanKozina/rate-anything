@@ -52,7 +52,7 @@ export const NAMES: Record<Kind, string> = {
   streak: 'Activity',
   favs: 'Favourites',
   otd: 'On this day',
-  nudge: 'Still on your list',
+  nudge: 'Backlog check',
   spin: 'Can’t pick?',
   hot: 'Hot takes',
   because: 'Because you liked…',
@@ -72,12 +72,12 @@ export const DESC: Record<Kind, string> = {
   ratings: 'Your average and how your stars are spread.',
   streak: 'Days you logged, rated or finished something.',
   favs: 'Everything you’ve hearted.',
-  otd: 'Something you finished a year ago today.',
+  otd: 'What you were into on this day in other years.',
   nudge: 'Old shelved things, one at a time. Keep or drop.',
   spin: 'Picks something random from your list.',
   hot: 'Where your rating differs most from everyone else’s.',
   because: 'Games, movies and books picked from what you rated highest.',
-  twin: 'The friend whose ratings match yours best, and one thing they loved.',
+  twin: 'The friend whose ratings match yours best, and what you both loved.',
   qrate: 'Things you finished but never rated. Tap the stars.',
   tvport: 'A tiny Taste TV for Home: four dials, one pick.',
   bingo: 'A new card of themes every month. Finish things to fill it.',
@@ -109,9 +109,9 @@ export const LIM: Record<Kind, [number, number, number, number]> = {
 
 /** The size a widget arrives at from the add sheet. */
 export const DEF_SIZE: Record<Kind, [number, number]> = {
-  continue: [8, 2], year: [4, 2], friends: [4, 2], taste: [8, 1], ratings: [4, 1],
-  streak: [8, 1], favs: [8, 1], otd: [4, 1], nudge: [4, 1], spin: [4, 1],
-  hot: [4, 1], because: [8, 1], twin: [4, 1], qrate: [4, 1], tvport: [4, 2], bingo: [4, 2],
+  continue: [8, 2], year: [4, 2], friends: [4, 2], taste: [8, 2], ratings: [4, 1],
+  streak: [12, 1], favs: [8, 1], otd: [4, 1], nudge: [4, 1], spin: [4, 1],
+  hot: [4, 1], because: [8, 2], twin: [4, 1], qrate: [4, 1], tvport: [4, 2], bingo: [4, 2],
   loose: [8, 1], left: [4, 1]
 };
 

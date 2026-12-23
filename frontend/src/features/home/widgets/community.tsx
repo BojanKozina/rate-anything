@@ -21,7 +21,9 @@ import type { HotTake, Pick, Twin } from './data';
 import {
   Blank,
   Acts,
+  Aside,
   Cover,
+  Covers,
   EmptyState,
   Head,
   MediaFilter,
@@ -31,7 +33,7 @@ import {
   Sub,
   TYPE_LABEL,
   Title,
-  tight,
+  centred,
   ON_HOVER,
   useOpenItem,
   useWidth
@@ -164,7 +166,7 @@ export function HotTakes({ ctx, media, onMedia, w, h }: WidgetProps) {
   if (error) throw new Error(error); // the tile's boundary shows it, with Retry
 
   const head = (
-    <Head title="Hot takes" media={media} onMedia={onMedia} bare={tight(w, h)}>
+    <Head title="Hot takes" media={media} onMedia={onMedia} bare={w === 4}>
       {data.length > 1 && (
         <Arrows onStep={d => setAt(a => (a + d + data.length) % data.length)} />
       )}
@@ -194,8 +196,10 @@ export function HotTakes({ ctx, media, onMedia, w, h }: WidgetProps) {
   const colour = take.harsher ? 'var(--color-coral-soft)' : 'var(--color-mint)';
   return (
     <Poster item={take} w={w} h={h} head={head}>
-      <Scale yours={take.yours} theirs={take.theirs} colour={colour} />
-      <span className="mt-1 shrink-0 truncate text-meta font-bold" style={{ color: colour }}>
+      <div className={centred(w, h) ? 'mt-1 w-full max-w-62.5' : ''}>
+        <Scale yours={take.yours} theirs={take.theirs} colour={colour} />
+      </div>
+      <span className="mt-1 max-w-full shrink-0 truncate text-meta font-bold" style={{ color: colour }}>
         {take.harsher ? 'Harsher' : 'Kinder'} than {take.beat}% of {CROWD[take.type]}
       </span>
     </Poster>
@@ -272,7 +276,7 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
 
   // as many large covers as the room holds; one row shows them small, with the words beside
   const room = boxW || w * 102 - 60;
-  const count = h === 1 ? Math.max(3, Math.floor(w / 2.7)) : h === 2 ? Math.max(2, Math.floor((room + 18) / 200)) : Math.max(2, Math.ceil((room + 18) / 340));
+  const count = h === 1 ? Math.max(3, Math.floor(w / 2.7)) : h === 2 ? (w >= 11 ? 6 : w >= 9 ? 5 : 4) : Math.max(2, Math.ceil((room + 18) / 340));
 
   const anotherBtn = !filtered && ordered.length > 1 && (
     <button
@@ -305,7 +309,7 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
   };
 
   const switchingSkeleton = () => (
-    <div role="status" aria-label="Updating recommendations" className="because-skel flex min-h-0 flex-1 items-center gap-4.5">
+    <div role="status" aria-label="Updating recommendations" className="because-skel flex min-h-0 flex-1 items-center justify-between gap-4.5">
       {Array.from({ length: count }, (_, i) =>
         h === 1 ? (
           <div key={i} className="flex min-w-0 flex-1 items-center gap-3.5">
@@ -313,8 +317,8 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
             <div className="h-3.5 w-24 rounded-control bg-ink/14" />
           </div>
         ) : (
-          <div key={i} className="flex h-full min-w-0 flex-1 flex-col gap-2.5">
-            <div className="min-h-0 flex-1 rounded-[6px] bg-ink/10" />
+          <div key={i} className={`flex min-w-0 flex-1 flex-col gap-2.5 ${h === 2 ? 'max-w-44.5' : ''}`}>
+            <div className="aspect-3/4 rounded-[6px] bg-ink/10" />
             <div className="h-3.5 w-24 rounded-control bg-ink/14" />
             <div className="h-3 w-16 rounded-control bg-ink/10" />
           </div>
@@ -354,20 +358,20 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
     }
 
     return (
-      <div key={seed?.mediaId} className={`flex min-h-0 flex-1 gap-4.5 ${h === 2 ? '' : 'items-center'}`}>
+      <div key={seed?.mediaId} className={`flex min-h-0 flex-1 items-center gap-4.5 ${data.length >= count ? 'justify-between' : ''}`}>
         {data.slice(0, count).map((p, i) => (
           <div
             key={p.mediaId}
             {...titled({ ...p, cover: patchedCovers[p.mediaId] ?? p.cover })}
             title={p.reason}
-            className={`group/pick relative min-w-0 flex-1 ${turned ? 'slide-in' : ''} ${h === 1 ? 'grid grid-cols-[84px_minmax(0,1fr)] items-center gap-3.5' : 'flex flex-col'}`}
+            className={`group/pick relative min-w-0 flex-1 ${turned ? 'slide-in' : ''} ${h === 1 ? 'grid grid-cols-[84px_minmax(0,1fr)] items-center gap-3.5' : `flex flex-col ${h === 2 ? 'max-w-44.5' : ''}`}`}
             style={{ ['--dx' as string]: '70px', animationDelay: `${i * 45}ms` }}
           >
             <div
               className={`relative overflow-hidden rounded-[6px] ring-1 ring-ink/13 ${
                 h === 1
                   ? 'h-28'
-                  : `transition-transform duration-300 motion-safe:group-hover/pick:-translate-y-1.5 ${h === 2 ? 'min-h-0 flex-1' : 'aspect-3/4'}`
+                  : `transition-transform duration-300 aspect-3/4 motion-safe:group-hover/pick:-translate-y-1.5`
               }`}
             >
               <button type="button" onClick={() => open(p.type, p.mediaId)} aria-label={`Open ${p.title}`} className="no-drag block h-full w-full cursor-pointer">
@@ -403,7 +407,7 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
 
 // ================================================================= taste twin
 
-export function TasteTwin({ ctx, media, onMedia, h }: WidgetProps) {
+export function TasteTwin({ ctx, media, onMedia, w, h }: WidgetProps) {
   const [at, setAt] = useState(0);
   const open = useOpenItem();
   const navigate = useNavigate();
@@ -445,74 +449,121 @@ export function TasteTwin({ ctx, media, onMedia, h }: WidgetProps) {
   // the more you agree, the more the two circles cover each other
   const apart = Math.min(64, Math.max(8, 60 - (twin.match - 65) * 1.5));
 
-  return (
-    // the head stays out of any positioned box: its menu is measured against the tile
-    <div className={`relative flex h-full ${h === 1 ? 'gap-5 px-4 pb-4 pt-3.5' : 'flex-col px-5.5 pb-5 pt-3.5'}`}>
-      {h > 1 && head}
-      <div className={`flex items-center justify-center ${h === 1 ? 'w-37 shrink-0' : 'min-h-0 flex-1'}`}>
-        <div role="img" aria-label={`${twin.match}% match`} className={`relative isolate h-21 w-37 shrink-0 ${h === 1 ? '' : 'scale-175'}`}>
-          <span className="absolute top-0 h-21 w-21 rounded-full bg-coral mix-blend-screen transition-[left] duration-700" style={{ left: (64 - apart) / 2 }} />
-          <span className="absolute top-0 h-21 w-21 rounded-full mix-blend-screen transition-[left,background-color] duration-700" style={{ left: (64 + apart) / 2, backgroundColor: swatch }} />
-          <span className="absolute inset-0 flex items-center justify-center text-[18px] font-bold tracking-[-0.02em] text-ground">{twin.match}%</span>
-        </div>
-      </div>
-      <div className={`flex min-w-0 flex-col gap-0.75 ${h === 1 ? 'flex-1' : 'shrink-0'}`}>
-        {h === 1 && <div className="mb-auto">{head}</div>}
+  const both = w < 6 ? [] : twin.both.flatMap(id => ctx.items.find(i => i.mediaId === id) ?? []).slice(0, w === 8 ? 4 : w === 6 && h === 1 ? 2 : 3);
+  const shows = both.length > 1;
+  const turn = () => {
+    setAt(a => (a + 1) % data.length);
+    setAdded(false); // the button belongs to the pick, and the pick just changed
+  };
+
+  const covers = (look: string) => (
+    <Covers items={both} says={i => `Open ${i.title}`} onPick={i => open(i.type, i.mediaId)} look={look} />
+  );
+  const circles = (look: string) => (
+    <div role="img" aria-label={`${twin.match}% match`} className={`relative isolate h-21 w-37 shrink-0 ${look}`}>
+      <span className="absolute top-0 h-21 w-21 rounded-full bg-coral mix-blend-screen transition-[left] duration-700" style={{ left: (64 - apart) / 2 }} />
+      <span className="absolute top-0 h-21 w-21 rounded-full mix-blend-screen transition-[left,background-color] duration-700" style={{ left: (64 + apart) / 2, backgroundColor: swatch }} />
+      <span className="absolute inset-0 flex items-center justify-center text-[18px] font-bold tracking-[-0.02em] text-ground">{twin.match}%</span>
+    </div>
+  );
+  const name = (
+    <>
+      <button
+        type="button"
+        onClick={() => navigate(`/@${twin.username}`, { state: { from: 'home' } })}
+        className={`no-drag max-w-full shrink-0 cursor-pointer truncate text-left font-bold leading-[1.25] tracking-[-0.02em] hover:underline ${h === 1 ? 'text-[20px]' : shows ? 'text-[28px]' : 'text-[26px]'}`}
+      >
+        You and {twin.username}
+      </button>
+      <Sub>
+        Agree on {twin.agree} of {twin.shared}{media === 'all' ? '' : ` ${PLURAL[media]}`}
+      </Sub>
+    </>
+  );
+  const acts = shows ? (
+    data.length > 1 && (
+      <Acts className={h === 1 ? '' : '!mt-3.5'}>
+        <button type="button" onClick={turn} className={SMALL}>Next twin</button>
+      </Acts>
+    )
+  ) : (twin.pick || data.length > 1) && (
+    <Acts className="max-w-full">
+      {twin.pick && (
         <button
           type="button"
-          onClick={() => navigate(`/@${twin.username}`, { state: { from: 'home' } })}
-          className="no-drag cursor-pointer truncate text-left text-[20px] font-bold leading-[1.25] tracking-[-0.02em] hover:underline"
+          {...titled(twin.pick)}
+          onClick={() => open(twin.pick!.type, twin.pick!.mediaId)}
+          title={`${twin.username} loved ${twin.pick.title}, ★ ${twin.pick.rating}`}
+          className={`!shrink min-w-0 truncate ${SMALL}`}
         >
-          You and {twin.username}
+          Loved {twin.pick.title}
         </button>
-        <Sub>
-          Agree on {twin.agree} of {twin.shared}{media === 'all' ? '' : ` ${PLURAL[media]}`}
-        </Sub>
-        {(twin.pick || data.length > 1) && (
-          <Acts>
-            {twin.pick && (
-              <button
-                type="button"
-                {...titled(twin.pick)}
-                onClick={() => open(twin.pick!.type, twin.pick!.mediaId)}
-                title={`${twin.username} loved ${twin.pick.title}, ★ ${twin.pick.rating}`}
-                className={`!shrink min-w-0 truncate ${SMALL}`}
-              >
-                Loved {twin.pick.title}
-              </button>
-            )}
-            {data.length > 1 && (
-              <button
-                type="button"
-                aria-label="Next twin"
-                onClick={() => {
-                  setAt(a => (a + 1) % data.length);
-                  setAdded(false); // the button belongs to the pick, and the pick just changed
-                }}
-                className={`flex w-8 items-center justify-center !px-0 ${SMALL}`}
-              >
-                <ChevronRight size={12} />
-              </button>
-            )}
-            {twin.pick && (
-              <button
-                type="button"
-                aria-pressed={added}
-                title={added ? 'On your list' : statusLabel(STATUS.notStarted, twin.pick.type)}
-                onClick={() => {
-                  const on = !added;
-                  setAdded(on);
-                  void ctx.shelve(twin.pick!.mediaId, on).catch(() => setAdded(!on));
-                }}
-                className={`w-8 !px-0 ${SMALL} ${added ? '!border-mint/60 text-mint' : ON_HOVER}`}
-              >
-                <span aria-hidden>{added ? '✓' : '+'}</span>
-                <span className="sr-only">{added ? 'On your list' : statusLabel(STATUS.notStarted, twin.pick.type)}</span>
-              </button>
-            )}
-          </Acts>
+      )}
+      {data.length > 1 && (
+        <button type="button" aria-label="Next twin" onClick={turn} className={`flex w-8 items-center justify-center !px-0 ${SMALL}`}>
+          <ChevronRight size={12} />
+        </button>
+      )}
+      {twin.pick && (
+        <button
+          type="button"
+          aria-pressed={added}
+          title={added ? 'On your list' : statusLabel(STATUS.notStarted, twin.pick.type)}
+          onClick={() => {
+            const on = !added;
+            setAdded(on);
+            void ctx.shelve(twin.pick!.mediaId, on).catch(() => setAdded(!on));
+          }}
+          className={`w-8 !px-0 ${SMALL} ${added ? '!border-mint/60 text-mint' : ON_HOVER}`}
+        >
+          <span aria-hidden>{added ? '✓' : '+'}</span>
+          <span className="sr-only">{added ? 'On your list' : statusLabel(STATUS.notStarted, twin.pick.type)}</span>
+        </button>
+      )}
+    </Acts>
+  );
+
+  // the head stays out of any positioned box: its menu is measured against the tile
+  if (h === 1)
+    return (
+      <div className="relative flex h-full">
+        <div className="flex min-w-0 flex-1 gap-5 py-4 pl-4 pr-4">
+          <div className="flex w-37 shrink-0 items-center">{circles('')}</div>
+          <div className="-mt-0.5 flex min-w-0 flex-1 flex-col gap-0.75">
+            <div className="mb-auto">{shows ? <div className="flex h-7 items-center"><Title>Taste twin</Title></div> : head}</div>
+            {name}
+            {acts}
+          </div>
+        </div>
+        {shows && (
+          <Aside label="You both loved" menu={<MediaFilter value={media} onPick={onMedia} bare={w === 6} />}>
+            {covers('h-28 w-21')}
+          </Aside>
         )}
       </div>
+    );
+  return (
+    <div className="relative flex h-full flex-col px-5 pb-5 pt-3.5">
+      {head}
+      {shows ? (
+        <div className="flex min-h-0 flex-1 items-center">
+          <div className="flex w-[42%] shrink-0 justify-center">{circles(w === 6 ? 'scale-160' : 'scale-190')}</div>
+          <div className="flex min-w-0 flex-1 flex-col items-start gap-0.75 pl-3">
+            {name}
+            <span className="mb-1.5 mt-3.5 text-meta text-ink/66">You both loved</span>
+            {covers('aspect-3/4 min-w-0 flex-[0_1_112px]')}
+            {acts}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="flex min-h-0 flex-1 items-center justify-center">{circles('scale-175')}</div>
+          <div className="flex shrink-0 flex-col items-center gap-0.75 text-center">
+            {name}
+            {acts}
+          </div>
+        </>
+      )}
     </div>
   );
 }

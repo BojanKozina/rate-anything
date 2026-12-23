@@ -304,10 +304,10 @@ function streakFrom(counts: Map<string, number>, now: Date): number {
 
 // ----------------------------------------------------------------- on this day
 
-export type Memory = { item: Logged; verb: 'Finished' | 'Rated'; when: string; years: number };
+export type Memory = { item: Logged; verb: 'Finished' | 'Rated' | 'Added'; when: string; years: number };
 
 /**
- * Things finished or rated on today's date in an earlier year, newest first.
+ * Things finished, rated or put on the list on today's date in an earlier year, newest first.
  *
  * 29 February simply has no matches in a common year. Shifting it to the 28th would
  * invent an anniversary the user did not have.
@@ -319,8 +319,8 @@ export function onThisDay(items: readonly Logged[], now = new Date()): Memory[] 
   const out: Memory[] = [];
 
   for (const item of items) {
-    // finished wins when both landed today: it is the bigger event of the two
-    for (const [iso, verb] of [[item.finishedAt, 'Finished'], [item.ratedAt, 'Rated']] as const) {
+    // one line per title: finishing it is the bigger event, putting it on the list the smallest
+    for (const [iso, verb] of [[item.finishedAt, 'Finished'], [item.ratedAt, 'Rated'], [item.addedAt, 'Added']] as const) {
       if (!iso) continue;
       const d = new Date(iso);
       if (d.getMonth() !== month || d.getDate() !== date || d.getFullYear() >= year) continue;

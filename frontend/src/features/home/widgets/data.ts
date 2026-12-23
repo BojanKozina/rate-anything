@@ -444,6 +444,8 @@ export type Twin = {
   match: number;
   /** The thing they loved that the user has not shelved. Null when there is none. */
   pick: { mediaId: number; title: string; type: Logged['type']; cover: string | null; rating: number } | null;
+  /** Titles you both rated 4 or more, best first. They are all on the user's own shelf. */
+  both: number[];
 };
 
 export async function fetchTwins(media: string): Promise<Twin[]> {
@@ -467,7 +469,8 @@ export async function fetchTwins(media: string): Promise<Twin[]> {
           cover: (r.pick_cover as string) ?? null,
           rating: Number(r.pick_rating)
         }
-      : null
+      : null,
+    both: ((r.both_loved as number[] | null) ?? []).map(Number)
   })));
 }
 
