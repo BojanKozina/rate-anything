@@ -135,7 +135,7 @@ type Props = {
 
 export default function WidgetGrid({ items, userId, editing, onEditing }: Props) {
   const reduced = useReducedMotion();
-  const { width, containerRef, mounted } = useContainerWidth();
+  const { width, containerRef, mounted } = useContainerWidth({ measureBeforeMount: true });
 
   // Seeded from the last visit's answers, so pressing back lands on the home that was
   // there rather than on a blank waiting for the database. The fetches below still run

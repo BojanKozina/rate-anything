@@ -59,6 +59,11 @@ export const statusLabel = (s: Status, type: MediaType) =>
 export const castPhoto = (path: string | null, size: 'w185' | 'w342' = 'w342') =>
   path ? `https://image.tmdb.org/t/p/${size}${path}` : null;
 
+/** The sharpest copy of a stored screenshot. IGDB's 2x and 4K sizes are the same 1080p picture
+ *  blown up, and its original is an 8 MB PNG; TMDB's original really is up to 4K. */
+export const sharpShot = (path: string) =>
+  path.replace(/\/t_screenshot_[a-z]+\//, '/t_1080p/').replace(/\/t\/p\/w\d+\//, '/t/p/original/');
+
 /** media_credits.role for an actor. Everything else in that table is crew. */
 export const CAST_ROLE = 'cast';
 

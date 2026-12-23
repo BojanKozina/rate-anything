@@ -3,6 +3,7 @@ import { Play } from '@/components/icons';
 import { useReducedMotion } from '@/components/motion';
 import { burst } from '@/components/static';
 import type { Asset, MediaType } from '@/features/library/api';
+import { sharpShot } from '@/features/library/labels';
 import { HEAD } from './parts';
 
 /** A frame grabbed from the thing itself, whatever the thing is. */
@@ -49,6 +50,15 @@ function Thumb({ url, big, className }: { url: string; big?: boolean; className?
     />
   );
 }
+/** The sharp copy, over the one the strip below already loaded until it is there. */
+function Shot({ path }: { path: string }) {
+  const [failed, setFailed] = useState(false);
+  return (
+    <span className="block h-full bg-cover bg-center" style={{ backgroundImage: `url("${path}")` }}>
+      {!failed && <img src={sharpShot(path)} alt="" onError={() => setFailed(true)} className="h-full w-full object-cover" />}
+    </span>
+  );
+}
 const trailerName = (t: Asset, i: number) => t.name || `Trailer ${i + 1}`;
 
 /** One big picture that shows whichever trailer or still is picked; trailers play in it. */
@@ -89,7 +99,7 @@ export function Stage({ type, trailers, shots }: { type: MediaType; trailers: As
               <span key={now.id} className="block h-full motion-safe:animate-[stageIn_.38s_cubic-bezier(.2,.8,.2,1)_both]">
                 {isVideo
                   ? <Thumb url={now.path} big className="h-full w-full object-cover" />
-                  : <img src={now.path} alt="" className="h-full w-full object-cover" />}
+                  : <Shot path={now.path} />}
               </span>
               {isVideo && (
                 <button
