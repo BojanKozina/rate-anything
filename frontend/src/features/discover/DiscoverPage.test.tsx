@@ -226,7 +226,7 @@ describe('DiscoverPage', () => {
     asUser();
     aroundMock.mockResolvedValue([near(200, 'game', 95), near(300, 'movie', 60)]);
     const part = (n: number, over = {}) => ({ externalId: `e${n}`, title: `Part ${n}`, cover: null, position: n, mediaId: n, out: true, releaseDate: null, status: null, rating: 0, ...over });
-    const parts = [part(1, { mediaId: 10, status: 'finished', rating: 5 }), part(2, { mediaId: null })];
+    const parts = [part(1, { mediaId: 10, status: 'finished', rating: 5 }), part(2, { mediaId: 77 })];
     endsMock.mockReturnValue({ ends: [{ id: 1, type: 'game', name: 'Mass Effect Trilogy', parts, last: parts[0], next: parts[1], progress: '' }], away: [] });
     const { host, button, click, close } = await open();
     await click('Mass Effect, game you like, show its picks');
@@ -234,6 +234,9 @@ describe('DiscoverPage', () => {
     expect(panel.textContent).toContain('You finished Part 1, so this comes next. Game 2 in the Mass Effect Trilogy.');
     expect(button('Already played it')).toBeTruthy();
     expect(button('Not interested')).toBeUndefined();
+    // on the map too: a second press opens its own page, not the stand-in's
+    await click('Part 2, game, next in the series');
+    expect(navigateMock).toHaveBeenCalledWith('/games/77', expect.anything());
     await click('Movies');
     expect(panel.textContent).toContain('Near 300');
     expect(nodes(host)).toEqual([10, 300]);

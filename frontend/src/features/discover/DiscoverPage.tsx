@@ -41,6 +41,7 @@ import {
   refillDiscoverCatalog
 } from './api';
 import type { ConstellationPick, DiscoverFilter, SvdMapNode } from './api';
+import { opensWith, titled } from '@/features/library/menuTag';
 
 const FILTERS = [['all', 'All'], ['game', 'Games'], ['movie', 'Movies'], ['book', 'Books']] as const;
 const VIEWS = [['map', 'Map'], ['tv', 'Taste TV']] as const;
@@ -76,7 +77,7 @@ const ALREADY: Record<MediaType, string> = { game: 'Already played it', movie: '
 /** The next part of a series, as a pick like the others. */
 const nextPick = (z: LooseEnd, seed: HubSeed): ConstellationPick => ({
   seedId: seed.id, seedTitle: seed.title, seedType: seed.type, seedCover: seed.cover, seedRating: seed.rating,
-  pickId: NEXT_ID, pickTitle: z.next.title, pickType: z.type, pickCover: z.next.cover, pickYear: z.next.releaseDate?.slice(0, 4) ?? '',
+  pickId: NEXT_ID, part: z.next, pickTitle: z.next.title, pickType: z.type, pickCover: z.next.cover, pickYear: z.next.releaseDate?.slice(0, 4) ?? '',
   pickRating: null, match: 0, reason: '', sharedThemes: [], themeScore: 0, tasteScore: 0, svdScore: 0, neuralScore: 0, seedThemes: {}, pickThemes: {}
 });
 
@@ -386,12 +387,12 @@ export default function DiscoverPage() {
     [filter, activeView, wanted, hub]
   );
 
-  const openMedia = useCallback(
-    (kind: MediaType, id: number) => navigate(mediaDetailPath(kind, id), { state: mediaLinkState }),
-    [navigate, mediaLinkState]
-  );
-
   const next = useNext(mediaLinkState);
+  const openMedia = (kind: MediaType, id: number) => {
+    // the next part has no page id of its own here, and may still have to be saved
+    if (id !== NEXT_ID) navigate(mediaDetailPath(kind, id), { state: mediaLinkState });
+    else if (end) void next.open(end);
+  };
   const [finishing, setFinishing] = useState(false);
 
   /** Lights the way to a title and carries its cover over to the panel. */
@@ -582,7 +583,7 @@ export default function DiscoverPage() {
     );
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-ground">
+    <div {...opensWith(mediaLinkState)} className="flex h-full min-h-0 flex-col bg-ground">
       <h1 className="sr-only">Discover</h1>
       <header className="relative z-10 flex shrink-0 items-center justify-between gap-5 px-8 py-3.5 max-[1180px]:px-5 max-[1180px]:py-3">
         <Seg label="Discover view" value={discoverTab} options={VIEWS} onPick={v => switchDiscoverTab(v)} />
@@ -689,7 +690,7 @@ export default function DiscoverPage() {
                 coverRef={panelCover}
                 series={nextUp}
                 onStep={shown.length > 1 ? by => { stepPick(by); refocus(`step${by}`); } : undefined}
-                onOpen={() => (nextUp ? void next.open(nextUp) : openMedia(selected.pickType, selected.pickId))}
+                onOpen={() => openMedia(selected.pickType, selected.pickId)}
                 onOpenSeed={() => openMedia(selected.seedType, selected.seedId)}
                 dev={isDevView}
               >
@@ -706,7 +707,7 @@ export default function DiscoverPage() {
                     : statusLabel(STATUS.notStarted, selected.pickType)}
                 </button>
                 <div className="flex gap-2.5">
-                  <button type="button" onClick={() => (nextUp ? void next.open(nextUp) : openMedia(selected.pickType, selected.pickId))} className={`${EDGE} flex-1`}>Details</button>
+                  <button type="button" onClick={() => openMedia(selected.pickType, selected.pickId)} className={`${EDGE} flex-1`}>Details</button>
                   <button type="button" onClick={() => (nextUp ? void next.run(nextUp, 'Could not open that in Taste TV.', async () => switchDiscoverTab('tv', await next.idOf(nextUp), nextUp.next.title)) : switchDiscoverTab('tv', selected.pickId, selected.pickTitle))} className={`${EDGE} flex-1 whitespace-nowrap px-1!`}>
                     Tune Taste TV
                   </button>
@@ -764,6 +765,7 @@ function Panel({ pick, series, themes, coverRef, onStep, onOpen, onOpenSeed, dev
   children: React.ReactNode;
 }) {
   const colour = MEDIUM_HEX[pick.pickType];
+  const mark = titled({ mediaId: pick.pickId, ...pick.part, type: pick.pickType, title: pick.pickTitle, cover: pick.pickCover, year: pick.pickYear });
   const shared = pick.sharedThemes.slice(0, 2).map(t => t.toLowerCase()).join(' and ');
   const step = 'flex h-8 w-9 cursor-pointer items-center justify-center rounded-control border border-ink/20 transition-colors hover:border-ink/50';
   // each part follows the cover in
@@ -786,20 +788,20 @@ function Panel({ pick, series, themes, coverRef, onStep, onOpen, onOpenSeed, dev
       </div>
       {/* in a low window the name stands beside its cover, which leaves room for the themes */}
       <div className="contents [@media(max-height:700px)]:flex [@media(max-height:700px)]:items-start [@media(max-height:700px)]:gap-3.5">
-      <span ref={coverRef} className="w-46 shrink-0 [@media(max-height:700px)]:w-18">
+      <span ref={coverRef} {...mark} className="w-46 shrink-0 [@media(max-height:700px)]:w-18">
         <button type="button" aria-label={`Open ${pick.pickTitle}`} onClick={onOpen} className="block w-full cursor-pointer">
           <Cover src={pick.pickCover} alt={pick.pickTitle} className="aspect-3/4 w-full rounded-control ring-1 ring-ink/13" />
         </button>
       </span>
       <div {...part(1)}>
-        <h2 title={pick.pickTitle} className="line-clamp-4 pb-[.1em] text-[32px] font-bold leading-[1.05] tracking-[-0.025em] [overflow-wrap:anywhere] max-[1180px]:text-[22px]">{pick.pickTitle}</h2>
+        <h2 {...mark} title={pick.pickTitle} className="line-clamp-4 pb-[.1em] text-[32px] font-bold leading-[1.05] tracking-[-0.025em] [overflow-wrap:anywhere] max-[1180px]:text-[22px]">{pick.pickTitle}</h2>
       </div>
       </div>
       <div {...part(2)}>
         <p className="text-[16px] leading-normal text-ink/62">
           {series ? <>You finished <b className="text-ink">{series.last.title}</b>, so this comes next. {MEDIUM_NAME[series.type]} {series.next.position} in {partOf(series.name)}.</> : <>
           {pick.seedRating > 0 ? 'You gave ' : 'You have '}
-          <button type="button" onClick={onOpenSeed} className="cursor-pointer text-left font-bold text-ink hover:text-coral">{pick.seedTitle}</button>
+          <button {...titled({ mediaId: pick.seedId, type: pick.seedType, title: pick.seedTitle, cover: pick.seedCover })} type="button" onClick={onOpenSeed} className="cursor-pointer text-left font-bold text-ink hover:text-coral">{pick.seedTitle}</button>
           {pick.seedRating > 0 ? ` ${STARS[pick.seedRating] ?? `${pick.seedRating} stars`}.` : ' on your shelves.'}
           {shared ? ` They share ${shared}.` : ` ${pick.reason}`}</>}
         </p>

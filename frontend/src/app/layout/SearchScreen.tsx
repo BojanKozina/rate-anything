@@ -25,6 +25,8 @@ import { DISCOVER_AT } from '@/features/home/homeData';
 import { retryAfter, useNet } from '@/lib/netStatus';
 import { supabase } from '@/lib/supabaseClient';
 import type { OpenSearch } from './openAdd';
+import { MENU_SAVED, titled } from '@/features/library/menuTag';
+import type { MenuSaved } from '@/features/library/menuTag';
 
 const KINDS: MediaType[] = ['game', 'movie', 'book'];
 const ONE: Record<MediaType, string> = { game: 'Game', movie: 'Movie', book: 'Book' };
@@ -39,6 +41,8 @@ const BIG = 'h-12 cursor-pointer rounded-card px-7 text-lead font-bold transitio
 /** One title in either list. `ref` is what saving and opening need to know about it. */
 type Row = {
   key: string;
+  /** Only in our own database's results. */
+  id?: number;
   type: MediaType;
   externalId: string | null;
   title: string;
@@ -66,6 +70,16 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
   const [finishing, setFinishing] = useState<Row | null>(null);
   const [shelf, setShelf] = useState(cachedLibrary);
   useEffect(() => onLibraryChange(() => setShelf(cachedLibrary())), []);
+  // the right-click menu shelves things too
+  useEffect(() => {
+    const on = (e: Event) => {
+      const { id, ext, type } = (e as CustomEvent<MenuSaved>).detail;
+      const status = cachedLibrary().find(i => i.mediaId === id)?.status ?? null;
+      setMine(m => ({ ...m, [`id:${id}`]: status, ...(ext && { [`${type}:${ext}`]: status }) }));
+    };
+    window.addEventListener(MENU_SAVED, on);
+    return () => window.removeEventListener(MENU_SAVED, on);
+  }, []);
   const loved = useMemo(() => (start.love ? lovedOf(shelf) : []), [start.love, shelf]);
   const input = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
@@ -159,7 +173,7 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
   };
 
   const open = async (row: Row) => {
-    if (start.love) return toggleLove(row);
+    if (start.love) return releaseState(row.releaseDate).released ? toggleLove(row) : undefined;
     remember();
     setSave(row.key, { s: 'saving' });
     try {
@@ -400,7 +414,7 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
             <div className={`transition-opacity ${main.fresh ? '' : 'opacity-60'}`}>
               <div className="grid grid-cols-[repeat(auto-fill,minmax(134px,1fr))] gap-x-4 gap-y-6 min-[1180px]:grid-cols-[repeat(auto-fill,minmax(168px,1fr))] min-[1180px]:gap-x-5.5 min-[1180px]:gap-y-8">
                 {rows.map(r => (
-                  <div key={r.key} data-cell className="min-w-0">
+                  <div key={r.key} data-cell {...titled({ ...r, mediaId: r.id })} className="min-w-0">
                     <button type="button" data-hit title={r.title} onClick={() => void open(r)} className="block w-full cursor-pointer rounded-control text-left">
                       <Cover src={r.cover} alt={r.title} className="aspect-[3/4] w-full rounded-control outline-1 outline-white/13" />
                       <span className="mt-2.5 block truncate text-body font-bold">{r.title}</span>
@@ -609,7 +623,7 @@ function SourceColumn({ type, q, f, offline, actions, open }: ListProps & { type
       ) : (
         <>
           {(wide ? rows : rows.slice(0, 6)).map(r => (
-            <div key={r.key} data-cell className="-mx-2 flex items-center gap-3 rounded-card p-2 focus-within:bg-white/7 hover:bg-white/7">
+            <div key={r.key} data-cell {...titled({ ...r, mediaId: r.id })} className="-mx-2 flex items-center gap-3 rounded-card p-2 focus-within:bg-white/7 hover:bg-white/7">
               <button type="button" data-hit aria-label={`Open ${r.title}`} onClick={() => void open(r)} className="shrink-0 cursor-pointer rounded-[5px]">
                 <Cover src={r.cover} alt={r.title} className="h-20 w-15 rounded-[5px]" />
               </button>

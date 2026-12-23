@@ -12,6 +12,7 @@ import { getPreviousRoute } from '@/lib/lastRoute';
 import { KNOWN, answerLeft, choices, keptState, openLeave, sentState, useFriends, useLeft } from './data';
 import type { Answer, Left, Tone } from './data';
 import { Face, Paper, useSay } from './parts';
+import { opensWith, titled } from '@/features/library/menuTag';
 
 const TONE: Record<Tone, string> = { mint: 'text-mint', gold: 'text-ink', dim: 'text-ink/64' };
 const KIND = { game: 'Game', movie: 'Movie', book: 'Book' } as const;
@@ -86,7 +87,7 @@ export default function LeftPage() {
   const others = waiting.filter(z => z !== hero);
 
   return (
-    <div ref={page} className="min-h-full bg-ground text-ink">
+    <div ref={page} {...opensWith({ left: true })} className="min-h-full bg-ground text-ink">
       <HiddenRail label="Back" onBack={() => (getPreviousRoute() ? navigate(-1) : navigate('/home'))} />
       <div className="mx-auto max-w-[1360px] px-12 pb-15 pt-6.5 min-[1181px]:pt-11">
         <header className="mb-5 flex items-center justify-between gap-6 min-[1181px]:mb-7.5">
@@ -155,7 +156,7 @@ function Hero({ ref, z, mine, onOpen, onAnswer }: {
   const { media, friend } = z;
   const c = choices(z, mine);
   return (
-    <section ref={ref} data-tour="left" aria-label={media.title} className="relative z-10 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-9 min-[1181px]:gap-14">
+    <section ref={ref} {...titled({ ...media, mediaId: media.id })} data-tour="left" aria-label={media.title} className="relative z-10 grid grid-cols-[auto_minmax(0,1fr)] items-center gap-9 min-[1181px]:gap-14">
       <button type="button" aria-label={`Open ${media.title}`} onClick={onOpen} className="cursor-pointer rounded-card transition-opacity hover:opacity-90">
         <span data-cover className="block">
           <Cover src={media.cover} alt={media.title} className="aspect-3/4 rounded-card" style={{ height: 'min(400px, calc(100vh - 330px))' }} />
@@ -209,6 +210,7 @@ function Row({ z, who, label, onOpen, onPick, children }: {
 }) {
   return (
     <div
+      {...titled({ ...z.media, mediaId: z.media.id })}
       onClick={onPick && (e => (e.target as HTMLElement).closest('button') || onPick(e.currentTarget, false))}
       className={`relative grid grid-cols-[42px_minmax(0,1.1fr)_minmax(0,2fr)_auto] items-center gap-4.5 border-t border-ink/10 py-2.5 text-[16px] ${
         onPick ? 'cursor-pointer before:pointer-events-none before:absolute before:-inset-x-3.5 before:inset-y-0 before:rounded-control before:bg-ink/5 before:opacity-0 before:transition-opacity hover:before:opacity-100' : ''

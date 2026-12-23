@@ -11,6 +11,7 @@ import { Cover, TOAST, UNDO, SMALL } from '@/components/controls';
 import { initialOf, swatchOf } from '@/features/profile/data';
 import { when } from './data';
 import type { Note } from './data';
+import { titled } from '@/features/library/menuTag';
 
 const FACE = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[17px] font-bold text-[#151213]';
 
@@ -48,7 +49,7 @@ export function Row({ note, onOpen, onDismiss, onAccept, onIgnore, onRepost }: {
           <span className="mt-0.5 block text-[13px] text-ink/58">{asks && note.meta ? note.meta : when(note.at)}</span>
         </span>
       </button>
-      {note.media && !note.removed && <Cover src={note.media.cover} alt={note.media.title} className="h-12 w-9 shrink-0 rounded-[4px] ring-1 ring-ink/13" />}
+      {note.media && !note.removed && <span {...titled({ ...note.media, mediaId: note.media.id })} className="shrink-0"><Cover src={note.media.cover} alt={note.media.title} className="h-12 w-9 rounded-[4px] ring-1 ring-ink/13" /></span>}
       {asks ? (
         <span className="flex shrink-0 gap-1.5">
           <button type="button" aria-label={`Accept ${note.who?.username}`} onClick={onAccept} className={`${SMALL} border-coral bg-coral text-ink-inverse hover:border-coral-hover hover:bg-coral-hover`}>Accept</button>

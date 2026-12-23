@@ -4,6 +4,7 @@ import { useScrollMemory } from '@/components/scrollMemory';
 import OfflineBanner from '@/components/errors/OfflineBanner';
 import { Maintenance, NoConnection, Suspended, TooMany, UpdateRequired } from '@/components/errors/pages';
 import { useSession } from '@/features/auth/useSession';
+import { isTextField } from '@/features/library/menuTag';
 import { CONTACT } from '@/features/settings/docs';
 import { refreshStatus, useAppStatus } from '@/lib/appStatus';
 import { clearLimited, useNet } from '@/lib/netStatus';
@@ -26,6 +27,14 @@ export default function AppLayout() {
     recordRoute(path);
   }, [path]);
   const scroller = useScrollMemory<HTMLDivElement>(path);
+  // the webview's own menu (Reload, Inspect…) has no place in an app, except to copy and paste
+  useEffect(() => {
+    const on = (e: MouseEvent) => {
+      if (!isTextField(e.target as Element)) e.preventDefault();
+    };
+    window.addEventListener('contextmenu', on);
+    return () => window.removeEventListener('contextmenu', on);
+  }, []);
   const net = useNet();
   const navigate = useNavigate();
   const status = useAppStatus();

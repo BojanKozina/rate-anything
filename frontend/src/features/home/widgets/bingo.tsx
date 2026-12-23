@@ -11,6 +11,7 @@ import type { BingoPick } from './data';
 import { BacklogButton, Title, MEDIA_META } from './shell';
 import type { WidgetProps } from './widgets';
 import type { Logged } from './stats';
+import { titled } from '@/features/library/menuTag';
 
 const BINGO_LINES: readonly number[][] = [
   [0, 1, 2, 3],
@@ -272,12 +273,12 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
 
         <div className="flex h-8 shrink-0 items-center justify-between gap-2.5 text-meta">
           {selectedTheme && selectedFill ? (
-            <span className="min-w-0 truncate">
+            <span {...titled(selectedFill)} className="min-w-0 truncate">
               Filled by {selectedFill.title}
             </span>
           ) : selectedTheme ? (
             <>
-              <span className="min-w-0 truncate">
+              <span {...(selectedPick && titled(selectedPick))} className="min-w-0 truncate">
                 {selectedPick === undefined ? (
                   `${selectedTheme}: finding a pick…`
                 ) : selectedPick ? (

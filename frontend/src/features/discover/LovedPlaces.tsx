@@ -1,6 +1,7 @@
 import { Cover } from '@/components/controls';
 import { DISCOVER_AT } from '@/features/home/homeData';
 import type { LibraryItem } from '@/features/library/api';
+import { titled } from '@/features/library/menuTag';
 import { canUnlove, unlove } from '@/features/library/love';
 
 /** The three places to fill. Only a title loved from the search can be taken out here:
@@ -14,12 +15,12 @@ export function LovedPlaces({ items, small }: { items: LibraryItem[]; small?: bo
         if (!item) return <i key={`empty${i}`} className={`${size} border-dashed border-ink/22 ${small ? 'border-[1.5px]' : 'border-2'}`} />;
         const cover = <Cover src={item.cover} alt={item.title} className={`${size} motion-safe:animate-[pop_.35s_ease-out]`} />;
         return canUnlove(item.mediaId) ? (
-          <button key={item.mediaId} type="button" aria-label={`Take out ${item.title}`} title={`Take out ${item.title}`}
+          <button key={item.mediaId} {...titled(item)} type="button" aria-label={`Take out ${item.title}`} title={`Take out ${item.title}`}
             onClick={() => void unlove(item.mediaId).catch(e => console.error('[RateAnything] could not take out', item.title, e))}
             className="cursor-pointer transition-opacity hover:opacity-55">
             {cover}
           </button>
-        ) : <span key={item.mediaId}>{cover}</span>;
+        ) : <span key={item.mediaId} {...titled(item)}>{cover}</span>;
       })}
     </span>
   );

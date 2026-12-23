@@ -81,6 +81,7 @@ export function Cover({
 
   return activeSrc && failed !== activeSrc ? (
     <img
+      data-cv
       src={activeSrc}
       alt=""
       loading="lazy"
@@ -91,7 +92,7 @@ export function Cover({
       className={`bg-white/8 object-cover ${className}`}
     />
   ) : (
-    <span style={style} className={`flex items-end bg-white/8 p-1.5 ${className}`}>
+    <span data-cv style={style} className={`flex items-end bg-white/8 p-1.5 ${className}`}>
       <span className="line-clamp-3 text-[11px] font-bold leading-tight text-white/60">{alt}</span>
     </span>
   );

@@ -38,6 +38,7 @@ import {
 } from './shell';
 import type { WidgetProps } from './widgets';
 import { byMedia } from './stats';
+import { titled } from '@/features/library/menuTag';
 
 /** What the crowd is called, per kind. "Harsher than 94% of players". */
 const CROWD = { game: 'players', movie: 'viewers', book: 'readers' } as const;
@@ -357,6 +358,7 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
         {data.slice(0, count).map((p, i) => (
           <div
             key={p.mediaId}
+            {...titled({ ...p, cover: patchedCovers[p.mediaId] ?? p.cover })}
             title={p.reason}
             className={`group/pick relative min-w-0 flex-1 ${turned ? 'slide-in' : ''} ${h === 1 ? 'grid grid-cols-[84px_minmax(0,1fr)] items-center gap-3.5' : 'flex flex-col'}`}
             style={{ ['--dx' as string]: '70px', animationDelay: `${i * 45}ms` }}
@@ -389,7 +391,7 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
     <Pad ref={box} className={h === 1 ? '!gap-2 !pb-4 !pr-4.5 !pt-3.5' : '!gap-3.5'}>
       <div className="flex min-h-8 shrink-0 items-center gap-2">
         <Title>
-          {filtered ? `${TYPE_LABEL[kind]}s for you` : seed ? <>Because you liked <span className="text-ink">{seed.title}</span></> : 'Because you liked…'}
+          {filtered ? `${TYPE_LABEL[kind]}s for you` : seed ? <>Because you liked <span {...titled(seed)} className="text-ink">{seed.title}</span></> : 'Because you liked…'}
         </Title>
         <MediaFilter value={media} onPick={onMedia} />
         {anotherBtn}
@@ -471,6 +473,7 @@ export function TasteTwin({ ctx, media, onMedia, h }: WidgetProps) {
             {twin.pick && (
               <button
                 type="button"
+                {...titled(twin.pick)}
                 onClick={() => open(twin.pick!.type, twin.pick!.mediaId)}
                 title={`${twin.username} loved ${twin.pick.title}, ★ ${twin.pick.rating}`}
                 className={`!shrink min-w-0 truncate ${SMALL}`}

@@ -8,6 +8,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useReducedMotion } from '@/components/motion';
 import { ChevronLeft, ChevronRight } from '@/components/icons';
+import { titled } from '@/features/library/menuTag';
 import { Cover, SMALL, useOpenItem } from './shell';
 import { dayTally } from './stats';
 import type { DayEvent } from './stats';
@@ -217,6 +218,7 @@ export function DayBloom({
         {events.map((e, i) => (
           <button
             key={`${e.item.mediaId}-${e.verb}-${e.at}`}
+            {...titled(e.item)}
             type="button"
             onClick={() => openItem(e.item.type, e.item.mediaId)}
             className={`no-drag flex shrink-0 cursor-pointer text-left ${h === 1 ? 'items-center gap-3' : 'flex-col'}`}

@@ -421,7 +421,7 @@ function Walk({ steps, i, onStep, onStop, onEnd }: {
   const last = i === steps.length - 1;
 
   return createPortal(
-    <div ref={overlay} style={{ top: BAR }} className="pointer-events-none fixed inset-x-0 bottom-0 z-140 overflow-hidden">
+    <div ref={overlay} data-touring style={{ top: BAR }} className="pointer-events-none fixed inset-x-0 bottom-0 z-140 overflow-hidden">
       {!picking && (
         <div
           ref={block}

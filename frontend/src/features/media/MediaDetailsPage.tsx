@@ -44,6 +44,8 @@ import { QUIET_LINK, WantButton, useNext } from '@/features/library/NextPart';
 import { findSeries, useLooseEnds } from '@/features/library/useLooseEnds';
 import { Stage } from './Stage';
 import { CORAL, DROP, EDGE, Expandable, HEAD } from './parts';
+import { MENU_SAVED, opensWith, titled } from '@/features/library/menuTag';
+import type { MenuSaved } from '@/features/library/menuTag';
 
 const SOURCE_LABEL: Record<MediaType, string> = { game: 'IGDB', movie: 'TMDB', book: 'Hardcover' };
 const KIND: Record<MediaType, string> = { game: 'Game', movie: 'Movie', book: 'Book' };
@@ -86,6 +88,10 @@ function Details({ type }: { type: MediaType }) {
     discover?: boolean;
     loose?: boolean;
     left?: boolean;
+    /** Opened from another title's page: that title's name. */
+    title?: string;
+    /** "Write a review" was asked for from outside the page; a new number each time. */
+    write?: number;
     discoverPath?: string;
     discoverState?: {
       filter?: 'all' | MediaType;
@@ -105,7 +111,9 @@ function Details({ type }: { type: MediaType }) {
   // be any page, not only the greeting, and the item's own category is just the guess
   // for when nobody said.
   const page = from ?? CATS.indexOf(`${type}s` as (typeof CATS)[number]) + 1;
-  const backTo = fromProfile
+  const backTo = opener?.title
+    ? opener.title
+    : fromProfile
     ? 'profile'
     : opener?.loose
     ? 'loose ends'
@@ -117,7 +125,8 @@ function Details({ type }: { type: MediaType }) {
         ? 'home'
         : CATS[page - 1];
   const back = () =>
-    fromProfile || opener?.loose || opener?.left
+    // one title at a time: each page in the history still knows where it was opened from
+    opener?.title || fromProfile || opener?.loose || opener?.left
       ? navigate(-1)
       : fromDiscover
         ? navigate(opener?.discoverPath || '/discover', { state: opener?.discoverState })
@@ -223,7 +232,7 @@ function Details({ type }: { type: MediaType }) {
   useEffect(() => {
     if (!composing) return;
     composer.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    composer.current?.querySelector<HTMLInputElement>('input[type=text]')?.focus({ preventScroll: true });
+    composer.current?.querySelector('input')?.focus({ preventScroll: true });
   }, [composing]);
 
   useEffect(() => () => {
@@ -237,6 +246,7 @@ function Details({ type }: { type: MediaType }) {
   useEffect(() => {
     if (!reposting.current || !ownReview) return;
     reposting.current = false;
+    forget('repost');
     setDraft({
       title: ownReview.title ?? '', body: ownReview.body ?? '', spoiler: true,
       status: ownReview.progress ?? game?.mine?.status ?? null, rating: ownReview.rating
@@ -244,6 +254,25 @@ function Details({ type }: { type: MediaType }) {
     setComposing(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ownReview]);
+
+  // "Write a review" from the right-click menu: the same as the button here, once there is something to review
+  const writeNow = useRef<(() => void) | null>(null);
+  const asked = useRef<number | undefined>(undefined);
+  useEffect(() => {
+    if (!opener?.write || asked.current === opener.write || !game) return;
+    asked.current = opener.write;
+    forget('write');
+    writeNow.current?.();
+  }, [opener?.write, game]);
+
+  // the menu can change the very title this page shows, which keeps its own copy
+  useEffect(() => {
+    const on = (e: Event) => {
+      if ((e as CustomEvent<MenuSaved>).detail.id === mediaId && userId) void load(userId);
+    };
+    window.addEventListener(MENU_SAVED, on);
+    return () => window.removeEventListener(MENU_SAVED, on);
+  }, [mediaId, userId, load]);
 
   if (err === MISSING) return <NotFound />;
   if (err && !game) return <ServerError onRetry={async () => !!userId && !!(await load(userId))} />;
@@ -282,6 +311,7 @@ function Details({ type }: { type: MediaType }) {
   const untouched = !status || status === STATUS.notStarted;
   const tooLong = !!over(draft.title, TITLE_MAX) || !!over(draft.body, BODY_MAX);
 
+  const mark = titled({ mediaId, type, title: game.name, cover, year });
   const openCompose = (as: Status | null = status, score = rating) => {
     setDraft({
       title: myReview?.title ?? '',
@@ -294,6 +324,7 @@ function Details({ type }: { type: MediaType }) {
     setComposing(true);
   };
   const write = !shelvable ? null : () => (untouched && !myReview ? setAsking({ write: true }) : openCompose());
+  writeNow.current = () => (composing ? composer.current?.querySelector('input')?.focus() : write?.());
 
   // optimistic: the control should move under the cursor, not after a round-trip
   const patchMine = async (patch: ShelfPatch) => {
@@ -529,16 +560,18 @@ function Details({ type }: { type: MediaType }) {
   return (
     <Shell cover={cover} type={type} to={backTo} onBack={back}>
       <PageLoader loading={false} skeleton={<MediaSkeleton />}>
-        <div className="flex flex-col gap-[var(--gap)]">
+        <div {...opensWith({ title: game.name })} className="flex flex-col gap-[var(--gap)]">
           {/* above the sections after it: the status menu is tall enough to reach them */}
           <div className="md-cols relative z-20">
             <div>
-              <Cover
-                key={cover}
-                src={cover}
-                alt={game.name}
-                className={`${type === 'book' ? 'aspect-2/3' : 'aspect-3/4'} w-full rounded-control ring-1 ring-ink/13 motion-safe:animate-[skIn_.35s_ease-out]`}
-              />
+              <span {...mark} className="block">
+                <Cover
+                  key={cover}
+                  src={cover}
+                  alt={game.name}
+                  className={`${type === 'book' ? 'aspect-2/3' : 'aspect-3/4'} w-full rounded-control ring-1 ring-ink/13 motion-safe:animate-[skIn_.35s_ease-out]`}
+                />
+              </span>
               {shelved && game.covers.length > 0 && (
                 <button
                   type="button"
@@ -562,6 +595,7 @@ function Details({ type }: { type: MediaType }) {
                   )}
                 </span>
                 <h1
+                  {...mark}
                   title={game.name}
                   className="title-in line-clamp-4 shrink-0 pb-[.08em] font-bold leading-[1.04] tracking-[-0.035em] [overflow-wrap:anywhere]"
                   style={{ fontSize: `min(${titleSize(game.name.length)}px, var(${game.name.length > 64 ? '--h1-long' : '--h1'}))` }}
@@ -683,7 +717,7 @@ function Details({ type }: { type: MediaType }) {
 
           <LeftHere mediaId={mediaId} onSaved={() => void load(userId)} />
 
-          {game.series.length > 1 && <Series type={type} list={game.series} name={game.seriesName} here={game.externalId} at={game.seriesPosition} />}
+          {game.series.length > 1 && <Series mediaId={mediaId} from={game.name} type={type} list={game.series} name={game.seriesName} here={game.externalId} at={game.seriesPosition} />}
 
           <Stage type={type} trailers={game.trailers} shots={game.screenshots} />
 
@@ -730,7 +764,7 @@ function Details({ type }: { type: MediaType }) {
             />
           </div>
 
-          <Similar mediaId={mediaId} state={opener} />
+          <Similar mediaId={mediaId} from={game.name} />
         </div>
       </PageLoader>
 
@@ -811,7 +845,16 @@ function Limit({ id, value, max, what }: { id: string; value: string; max: numbe
 /** The whole series as one strip of covers, in reading order, with the book you are
  *  on marked. Stored in Postgres the first time somebody needed the series, so drawing
  *  this costs the source nothing; only opening a part nobody has added yet does. */
-function Series({ type, list, name, here, at }: {
+/** A request that came with the link is read once: coming back to this page is not asking again. */
+const forget = (key: 'repost' | 'write') => {
+  const h = window.history.state as { usr?: object } | null;
+  window.history.replaceState({ ...h, usr: { ...h?.usr, [key]: undefined } }, '');
+};
+
+function Series({ mediaId, from, type, list, name, here, at }: {
+  mediaId: number;
+  /** This title's name, for the way back from the next one. */
+  from: string;
   type: MediaType;
   list: GameDetail['series'];
   name: string | null;
@@ -821,7 +864,7 @@ function Series({ type, list, name, here, at }: {
 }) {
   const navigate = useNavigate();
   const { ends } = useLooseEnds();
-  const next = useNext();
+  const next = useNext({ title: from });
   const listed = list.some(b => b.externalId === here);
   const isHere = (b: { externalId: string; position: number | null }) => (listed ? b.externalId === here : b.position === at);
   // the open end this very strip belongs to, unless its next part is the page you are on
@@ -841,7 +884,7 @@ function Series({ type, list, name, here, at }: {
     setErr('');
     setOpening(b.externalId);
     try {
-      navigate(`/${type}s/${await saveCatalogItem(type, b.externalId)}`);
+      navigate(`/${type}s/${await saveCatalogItem(type, b.externalId)}`, { state: { title: from } });
     } catch (e) {
       setErr(errText(e, `Could not open ${b.title}.`));
     } finally {
@@ -870,6 +913,7 @@ function Series({ type, list, name, here, at }: {
           return (
             <button
               key={b.externalId}
+              {...titled({ ...b, type, mediaId: on ? mediaId : null })}
               type="button"
               // the one you are looking at is the one place this cannot go
               disabled={on || !!opening}
@@ -938,7 +982,7 @@ function Cast({ list }: { list: GameDetail['cast'] }) {
 }
 
 /** Asked for only once it is about to be seen: the ranking takes the database seconds. */
-function Similar({ mediaId, state }: { mediaId: number; state: object | null }) {
+function Similar({ mediaId, from }: { mediaId: number; from: string }) {
   const navigate = useNavigate();
   const [picks, setPicks] = useState<Pick[] | null>(null);
   const box = useRef<HTMLElement>(null);
@@ -972,9 +1016,9 @@ function Similar({ mediaId, state }: { mediaId: number; state: object | null }) 
           p ? (
             <button
               key={p.mediaId}
+              {...titled(p)}
               type="button"
-              // the same way back as this page, minus the one-off "edit and repost"
-              onClick={() => navigate(`/${p.type}s/${p.mediaId}`, { state: { ...state, repost: false } })}
+              onClick={() => navigate(`/${p.type}s/${p.mediaId}`, { state: { title: from } })}
               className="group min-w-0 cursor-pointer text-left"
             >
               <Cover
@@ -1321,7 +1365,7 @@ function Shell({ cover, onBack, type, to, children }: {
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-300 motion-safe:group-hover:-translate-x-1">
             <path d="M20 12H5M11 5.5L4.5 12l6.500 6.500" />
           </svg>
-          <b className="rotate-180 whitespace-nowrap text-[14px] tracking-[.03em] [writing-mode:vertical-rl]">Back to {to}</b>
+          <b className="max-h-[calc(100%-64px)] rotate-180 truncate text-[14px] tracking-[.03em] [writing-mode:vertical-rl]">Back to {to}</b>
           <span className="h-2 w-2 rounded-[2px]" style={{ background: `var(--color-${type}s)` }} />
         </button>
       </div>

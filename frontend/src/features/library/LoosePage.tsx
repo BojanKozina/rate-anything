@@ -16,6 +16,7 @@ import type { MediaType } from './labels';
 import { QUIET_LINK, WantButton, useNext } from './NextPart';
 import { STATUS } from './shelf';
 import { putAway, useLooseEnds } from './useLooseEnds';
+import { opensWith, titled } from './menuTag';
 
 type Kind = 'all' | MediaType;
 const KINDS = [['game', 'Games'], ['movie', 'Movies'], ['book', 'Books']] as const;
@@ -55,7 +56,7 @@ export default function LoosePage() {
   };
 
   return (
-    <div ref={page} className="min-h-full bg-ground text-ink">
+    <div ref={page} {...opensWith({ loose: true })} className="min-h-full bg-ground text-ink">
       <HiddenRail label="Back" onBack={back} />
       <div className="mx-auto max-w-[1360px] px-12 pb-15 pt-6.5 min-[1180px]:pt-11">
         <header className="mb-5 flex items-center justify-between gap-6 min-[1180px]:mb-7.5">
@@ -136,6 +137,7 @@ function Parts({ z, order, busy, onOpen }: {
         return (
           <button
             key={p.externalId}
+            {...titled({ ...p, type: z.type })}
             type="button"
             data-next={isNext || undefined}
             disabled={busy}

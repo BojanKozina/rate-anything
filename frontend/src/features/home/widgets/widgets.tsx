@@ -78,6 +78,7 @@ import {
   yearStats
 } from './stats';
 import type { Day, Logged } from './stats';
+import { titled } from '@/features/library/menuTag';
 
 export type WidgetCtx = {
   userId: string;
@@ -272,6 +273,7 @@ function Continue({ ctx, media, onMedia, w, h }: WidgetProps) {
           return (
             <div
               key={d.mediaId}
+              {...titled(d)}
               className={`relative min-w-0 basis-0 overflow-hidden transition-[flex-grow] duration-500 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none ${on ? 'grow-9' : 'grow hover:grow-[1.35]'}`}
             >
               <CoverTint src={d.cover} />
@@ -430,7 +432,7 @@ function MonthPanel({ title, items, onClose }: { title: string; items: Logged[];
       </div>
       <div className="grid min-h-0 flex-1 grid-cols-[repeat(auto-fill,minmax(88px,1fr))] content-start gap-x-3 gap-y-3.5 overflow-y-auto px-5.5 pb-4.5 pt-1 scrollbar-thin">
         {items.map(i => (
-          <button key={i.mediaId} type="button" onClick={() => open(i.type, i.mediaId)} title={i.title} className="no-drag min-w-0 cursor-pointer text-left">
+          <button key={i.mediaId} {...titled(i)} type="button" onClick={() => open(i.type, i.mediaId)} title={i.title} className="no-drag min-w-0 cursor-pointer text-left">
             <Cover src={i.cover} alt={i.title} className="aspect-3/4 w-full rounded-[6px]" />
             <span className="mt-1.5 block truncate text-[13px] font-bold">{i.title}</span>
           </button>
@@ -680,7 +682,7 @@ function Friends({ ctx, media, onMedia, w, h }: WidgetProps) {
           {feed.map(f => {
             const who: Who = { id: f.userId, username: f.user, colour: null, photo: f.avatar };
             return (
-              <div key={f.key} className="group/row relative grid shrink-0 grid-cols-[38px_minmax(0,1fr)_42px] items-center gap-[13px] rounded-card px-2.5 py-2 hover:bg-ink/5">
+              <div key={f.key} {...titled(f)} className="group/row relative grid shrink-0 grid-cols-[38px_minmax(0,1fr)_42px] items-center gap-[13px] rounded-card px-2.5 py-2 hover:bg-ink/5">
                 <button
                   type="button"
                   onClick={() => navigate(`/@${f.user}`, { state: { from: 'home' } })}
@@ -1159,6 +1161,7 @@ function Favourites({ ctx, media, onMedia, w, h }: WidgetProps) {
         {favs.slice(page * per, page * per + per).map((f, i) => (
           <div
             key={f.mediaId}
+            {...titled(f)}
             className={`group/fav relative min-w-0 ${dir ? 'slide-in' : ''}`}
             style={{ ['--dx' as string]: `${dir * 70}px`, animationDelay: `${(dir > 0 ? i % across : across - 1 - (i % across)) * 28}ms` }}
           >

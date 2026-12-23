@@ -3,7 +3,7 @@ import { Star } from './icons';
 
 /** Ratings move in halves. A star is drawn empty, then the gold one is laid over it
  *  and clipped to however much of it was earned — 0, half or whole. */
-function StarFill({ fraction, size, solid }: { fraction: number; size: number; solid?: boolean }) {
+export function StarFill({ fraction, size, solid }: { fraction: number; size: number; solid?: boolean }) {
   return (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size }}>
       <Star size={size} on={solid} className={solid ? 'text-ink/20' : 'text-white/40'} />

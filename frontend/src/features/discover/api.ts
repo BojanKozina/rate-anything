@@ -12,6 +12,8 @@ export type ConstellationPick = {
   seedCover: string | null;
   seedRating: number;
   pickId: number;
+  /** Only on the next part of a series, which may not be saved yet. */
+  part?: { mediaId: number | null; externalId: string };
   pickTitle: string;
   pickType: MediaType;
   pickCover: string | null;

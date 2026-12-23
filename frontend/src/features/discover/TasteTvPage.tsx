@@ -50,6 +50,7 @@ import type {
   TasteTvSeedMeta
 } from './tasteTv';
 import './tasteTv.css';
+import { titled } from '@/features/library/menuTag';
 
 const EMPTY_DIMS: TasteTvDim[] = [];
 
@@ -688,22 +689,20 @@ export function TasteTvContent({
     );
   };
 
+  const linkState = {
+    discover: true,
+    discoverPath: embedded
+      ? `/discover?view=tv${activeSeedId != null ? `&seed=${activeSeedId}` : ''}`
+      : '/discover/tv',
+    discoverState: {
+      tvSeedId: activeSeedId,
+      tvBand: bandIdx,
+      tvChannel: channel,
+      tvDrawer: drawerOpen
+    }
+  };
   const openCurrentPick = () => {
-    if (!top) return;
-    navigate(mediaDetailPath(top.kind, top.id), {
-      state: {
-        discover: true,
-        discoverPath: embedded
-          ? `/discover?view=tv${activeSeedId != null ? `&seed=${activeSeedId}` : ''}`
-          : '/discover/tv',
-        discoverState: {
-          tvSeedId: activeSeedId,
-          tvBand: bandIdx,
-          tvChannel: channel,
-          tvDrawer: drawerOpen
-        }
-      }
-    });
+    if (top) navigate(mediaDetailPath(top.kind, top.id), { state: linkState });
   };
 
   const restIndices = useMemo(
@@ -791,12 +790,14 @@ export function TasteTvContent({
             return (
               <button
                 key={sd.id}
+                {...titled({ ...sd, mediaId: sd.id, type: sd.kind })}
                 type="button"
                 className="tv-seed"
                 aria-pressed={on}
                 onClick={() => selectSeed(sd)}
               >
                 <span
+                  data-cv
                   className="tv-cv w-[30px] rounded-[3px]"
                   style={{ background: flatCoverBg(sd.title, sd.kind) }}
                 >
@@ -847,6 +848,7 @@ export function TasteTvContent({
                   {searchHits.map(hit => (
                     <button
                       key={hit.id}
+                      {...titled({ ...hit, mediaId: hit.id, type: hit.kind })}
                       type="button"
                       onClick={() => {
                         setSearchOpen(false);
@@ -855,6 +857,7 @@ export function TasteTvContent({
                       className="flex w-full cursor-pointer items-center gap-2.5 rounded-control px-2 py-1.5 text-left hover:bg-white/7"
                     >
                       <span
+                        data-cv
                         className="h-8 w-6 shrink-0 overflow-hidden rounded-[3px]"
                         style={{ background: flatCoverBg(hit.title, hit.kind) }}
                       >
@@ -913,9 +916,10 @@ export function TasteTvContent({
                   </div>
                 </div>
               ) : top && pool && dims.length > 0 ? (
-                <div key={`${pool.seed.id}:${top.id}:${flipCount}`} className="tv-content" style={{ animation: inAnim }}>
+                <div key={`${pool.seed.id}:${top.id}:${flipCount}`} {...titled({ ...top, mediaId: top.id, type: top.kind })} className="tv-content" style={{ animation: inAnim }}>
                   <button
                     type="button"
+                    data-cv
                     onClick={openCurrentPick}
                     className="tv-cv w-full cursor-pointer border-0 p-0 text-left"
                     style={{ background: flatCoverBg(top.title, top.kind) }}

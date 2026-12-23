@@ -12,6 +12,7 @@ import { Cover } from '@/components/controls';
 import { closeOnFocusOut, useMenu } from '@/components/overlay';
 import { STATUS, statusLabel } from '@/features/library/api';
 import type { MediaType } from '@/features/library/api';
+import { titled } from '@/features/library/menuTag';
 import { MEDIA } from './layout';
 import type { Media } from './layout';
 
@@ -315,7 +316,7 @@ export function Poster({
   return (
     // The head must never sit in a positioned box of its own: its menu is measured
     // against the nearest one, and has to get the whole tile.
-    <div className={`relative flex h-full ${stacked ? 'flex-col' : ''}`}>
+    <div {...(!pic && titled(item))} className={`relative flex h-full ${stacked ? 'flex-col' : ''}`}>
       {stacked && <div className="shrink-0 pl-4.5 pr-3 pt-3.5">{head}</div>}
       <button
         type="button"

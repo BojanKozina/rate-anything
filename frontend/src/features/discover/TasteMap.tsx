@@ -5,6 +5,7 @@ import { useReducedMotion } from '@/components/motion';
 import type { MediaType } from '@/features/library/labels';
 import { MEDIUM_HEX, MEDIUM_NAME } from './api';
 import type { ConstellationPick } from './api';
+import { titled } from '@/features/library/menuTag';
 import { NEXT_ID } from './hub';
 import type { HubSeed } from './hub';
 
@@ -23,6 +24,7 @@ export type MapNode = {
   /** Seen from one title: the one in the middle, and the next part of its series. */
   hub?: boolean;
   next?: boolean;
+  part?: ConstellationPick['part'];
 };
 
 /** The same numbers every visit, so the sky and the threads never jump between loads. */
@@ -71,7 +73,7 @@ export function layoutHub(seed: HubSeed, picks: readonly ConstellationPick[]): M
     ...picks.map((p, i): MapNode => ({
       id: p.pickId, title: p.pickTitle, type: p.pickType, cover: p.pickCover,
       key: p.pickId === NEXT_ID ? `n${p.pickTitle}` : `p${p.pickId}`,
-      ang: -90 + (i * 360) / picks.length, par: 0, next: p.pickId === NEXT_ID, ...loose(i + 1)
+      ang: -90 + (i * 360) / picks.length, par: 0, next: p.pickId === NEXT_ID, part: p.part, ...loose(i + 1)
     }))
   ];
 }
@@ -472,6 +474,7 @@ export function TasteMap({ picks, hub = null, busy = false, selectedId, loading,
         return (
           <button
             key={n.key}
+            {...(real && titled({ ...n, mediaId: n.id, ...n.part }))}
             type="button"
             data-node={n.id}
             data-key={n.key}

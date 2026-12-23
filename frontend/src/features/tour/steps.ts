@@ -25,7 +25,7 @@ export type Step = {
 
 const STEPS: Step[] = [
   { key: 'libs', path: '/home', page: 1, el: 'tab-games', to: 'tab-books', play: true,
-    title: 'A shelf for each', body: 'Games, movies and books each get their own page. Use one, two or all three.' },
+    title: 'A shelf for each', body: 'Games, movies and books each get their own page. Use one, two or all three. Right-click any cover for quick actions.' },
   { key: 'find', path: '/home', page: 1, el: 'search',
     title: 'Search brings things in', body: 'Look up anything and add it to its shelf. Pressing / opens this from anywhere.' },
   { key: 'pick', path: '/home', page: 1, el: 'love',

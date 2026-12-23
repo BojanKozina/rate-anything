@@ -16,6 +16,7 @@ import {
 } from '@/features/discover/tasteTv';
 import { SMALL } from './shell';
 import type { WidgetProps } from './widgets';
+import { titled } from '@/features/library/menuTag';
 
 /** The eleven marks round a dial, every fifth one longer. */
 const TICKS = Array.from({ length: 11 }, (_, j) => {
@@ -199,7 +200,7 @@ export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPor
             aria-label={failed ? 'Taste TV couldn’t load. Try again' : `Open Taste TV tuned from ${activeSeed?.title ?? 'this title'}`}
             className="tvp-screen no-drag m-[5px] min-h-0 flex-1 cursor-pointer text-left"
           >
-            <div ref={picture} className="absolute inset-0 flex items-center gap-[18px] px-4 py-3.5">
+            <div ref={picture} {...(top && titled({ ...top, mediaId: top.id, type: top.kind }))} className="absolute inset-0 flex items-center gap-[18px] px-4 py-3.5">
               {top ? (
                 <>
                   <Cover src={top.cover} alt={top.title} className="aspect-3/4 h-full shrink-0 rounded" />

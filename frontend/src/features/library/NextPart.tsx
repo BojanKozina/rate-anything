@@ -7,6 +7,7 @@ import {
 } from './api';
 import type { Finish } from './api';
 import type { LooseEnd } from './loose';
+import { titled } from './menuTag';
 import { partSaved } from './useLooseEnds';
 
 const B = 'no-drag inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap border font-bold transition-[background-color,border-color,color,scale] active:scale-97 disabled:cursor-wait disabled:opacity-60';
@@ -123,7 +124,7 @@ export function WantButton({ z, next, size = 's', className = '' }: { z: LooseEn
 /** One series as its next part: the widget's and the library pages' version. */
 export function NextCard({ z, next, big }: { z: LooseEnd; next: Next; big?: boolean }) {
   return (
-    <div className={`flex min-h-0 min-w-0 items-center ${big ? 'gap-4.5' : 'gap-3.5'}`}>
+    <div {...titled({ ...z.next, type: z.type })} className={`flex min-h-0 min-w-0 items-center ${big ? 'gap-4.5' : 'gap-3.5'}`}>
       <button type="button" aria-label={`Open ${z.next.title}`} onClick={() => void next.open(z)}
         className="no-drag shrink-0 cursor-pointer rounded-md transition-opacity hover:opacity-85">
         <Cover src={z.next.cover} alt={z.next.title}

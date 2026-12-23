@@ -19,6 +19,7 @@ import type { OpenSearch } from './openAdd';
 const SearchScreen = lazy(() => import('./SearchScreen'));
 const Tour = lazy(() => import('@/features/tour/Tour'));
 const LeaveSomething = lazy(() => import('@/features/left/LeaveDialog'));
+const TitleMenu = lazy(() => import('@/features/library/TitleMenu'));
 const NotificationsPanel = lazy(() => import('@/features/notifications/NotificationsPage'));
 
 type Me = { username: string; profile_image_url: string | null; avatar_color: string | null };
@@ -209,6 +210,9 @@ export default function TopBar() {
           <LeaveSomething key={leave.n} ask={leave.ask} onDone={left} />
         </Suspense>
       )}
+      <Suspense fallback={null}>
+        <TitleMenu />
+      </Suspense>
       {notes && (
         <Suspense fallback={null}>
           <NotificationsPanel onClose={() => setNotes(false)} />

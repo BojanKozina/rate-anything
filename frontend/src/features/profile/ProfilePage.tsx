@@ -12,6 +12,7 @@ import { getPreviousRoute, routeLabel } from '@/lib/lastRoute';
 import { PageLoader, Skeleton } from '@/components/Skeleton';
 import { Gear, Lock } from '@/components/icons';
 import { CORAL, EDGE } from '@/features/media/parts';
+import { opensWith } from '@/features/library/menuTag';
 import { deleteReview, errText, fetchLibrary, onLibraryChange } from '@/features/library/api';
 import type { LibraryItem, MediaType } from '@/features/library/api';
 import {
@@ -528,7 +529,7 @@ export default function ProfilePage() {
         )}
       </aside>
 
-      <div className={MAIN}>
+      <div {...opensWith({ profile: header.username })} className={MAIN}>
         {header.muted && !header.blocked && (
           <div className="mb-8 flex items-center gap-3 rounded-card bg-panel px-5 py-3.5 text-[15px] text-ink/78">
             <span className="flex-1">Muted. Their activity won’t show in your feed or notifications.</span>

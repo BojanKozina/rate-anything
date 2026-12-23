@@ -13,6 +13,7 @@ import type { Shelf } from './api';
 import { PickPanel } from './edit';
 import { PANEL } from './safetyUi';
 import { Nothing, ROW6, TYPE_NAME, Tile } from './main';
+import { NO_MENU } from '@/features/library/menuTag';
 
 export const SHELF_NAME_MAX = 40;
 export const SHELF_DESC_MAX = 140;
@@ -251,7 +252,7 @@ export function ShelfEditor({ start, library, onBack, onOpen, onSave, onDelete }
       <p id="shelf-msg" role="alert" className="text-[14px] font-bold text-coral-soft empty:hidden [&:not(:empty)]:-mt-4 [&:not(:empty)]:mb-5">{err}</p>
 
       {!d.items.length && <Nothing title="Nothing on this shelf yet">Press Add titles to fill it from your library.</Nothing>}
-      <div className={`${ROW6} relative`}>
+      <div {...NO_MENU} className={`${ROW6} relative`}>
         {d.items.map((i, n) => (
           <div
             key={i.mediaId}

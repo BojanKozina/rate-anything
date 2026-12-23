@@ -14,6 +14,7 @@ import { lovedOf } from '@/features/library/love';
 import { CATS, DISCOVER_AT, greeting, typeOf } from './homeData';
 import { Banner } from './Banner';
 import WidgetGrid from './widgets/WidgetGrid';
+import { NO_MENU, opensWith } from '@/features/library/menuTag';
 
 const PAGES = ['Home', 'Games', 'Movies', 'Books'] as const;
 const WIPE_MS = 700;
@@ -275,6 +276,8 @@ function HomeContent({
 
       <div
         ref={scroller}
+        {...opensWith({ page: 0 })}
+        {...(editing && NO_MENU)}
         className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin"
       >
         <div className="mx-auto flex max-w-[1320px] flex-col gap-7.5 px-8 pb-24 pt-9 min-[1180px]:px-10 [@media(max-height:700px)]:gap-4 [@media(max-height:700px)]:pt-4">

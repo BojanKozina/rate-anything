@@ -12,6 +12,7 @@ import { NO_FILTERS, searchCatalog } from '@/features/library/catalogSearch';
 import type { CatalogHit } from '@/features/library/catalogSearch';
 import { FinishPopup } from '@/features/library/FinishDialog';
 import { StatusOptions } from '@/features/library/StatusOptions';
+import { titled } from '@/features/library/menuTag';
 import type { Finish, LibraryItem, Status } from '@/features/library/api';
 
 function Cover({
@@ -26,9 +27,9 @@ function Cover({
   className?: string;
 }) {
   return src ? (
-    <img src={src} alt="" loading="lazy" className={`${ratio} w-full bg-white/6 object-cover ${className}`} />
+    <img data-cv src={src} alt="" loading="lazy" className={`${ratio} w-full bg-white/6 object-cover ${className}`} />
   ) : (
-    <div className={`flex ${ratio} w-full items-end bg-white/6 p-2 ${className}`}>
+    <div data-cv className={`flex ${ratio} w-full items-end bg-white/6 p-2 ${className}`}>
       <span className="line-clamp-2 text-micro font-semibold text-white/55">{alt}</span>
     </div>
   );
@@ -89,6 +90,7 @@ export function ShelfCard({ item }: { item: LibraryItem }) {
 
   return (
     <article
+      {...titled(item)}
       /* isolate keeps the menu's z inside this box, so a card can never paint over
          the sticky filter bar; the open card still rises above its siblings. */
       className={`group relative isolate min-w-0 ${open ? 'z-30' : ''}`}
@@ -194,7 +196,7 @@ export function NowPanel({ item }: { item: LibraryItem }) {
   }
 
   return (
-    <article className="relative flex h-62.5 min-w-0 overflow-hidden rounded-panel only:col-span-full">
+    <article {...titled(item)} className="relative flex h-62.5 min-w-0 overflow-hidden rounded-panel only:col-span-full">
       <CoverTint src={item.cover} />
       <button
         type="button"
@@ -273,7 +275,7 @@ export function EmptyShelf({ category, onAdd }: { category: CategoryKey; onAdd: 
           {err && <p role="alert" className="mb-4 text-body text-coral-soft">{err}</p>}
           <div className="grid grid-cols-6 gap-4 min-[1180px]:gap-6">
             {picks.map(p => (
-              <div key={p.id} className="min-w-0">
+              <div key={p.id} {...titled({ ...p, mediaId: p.id })} className="min-w-0">
                 <button type="button" onClick={() => navigate(`/${category}/${p.id}`)} className="group block w-full cursor-pointer text-left">
                   <Cover src={p.cover} alt={p.title} className="rounded-md ring-1 ring-ink/13 transition-transform duration-300 motion-safe:group-hover:-translate-y-1.5" />
                   <span className="mt-2.5 block truncate text-[15px] font-bold" title={p.title}>{p.title}</span>

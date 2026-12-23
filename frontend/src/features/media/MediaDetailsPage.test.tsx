@@ -15,7 +15,7 @@ vi.mock('@/features/profile/safety', async original => ({
 }));
 vi.mock('@/features/library/api', async original => ({
   ...(await original<typeof import('@/features/library/api')>()),
-  fetchGameDetail: detail, setShelfState: shelf, enrichThinCatalogDetail: async () => false
+  fetchGameDetail: detail, setShelfState: shelf, enrichThinCatalogDetail: async () => false, saveCatalogItem: async (_t: string, ext: string) => Number(ext)
 }));
 import MediaDetailsPage from './MediaDetailsPage';
 
@@ -86,4 +86,30 @@ test('the rating bars filter the reviews and spoilers can be hidden', async () =
   await click('2 rated 3. Show them');
   await act(async () => box.querySelector<HTMLInputElement>('input[type=checkbox]')!.click());
   expect(box.querySelectorAll('article')).toHaveLength(2);
+});
+
+test('Back goes one title at a time, then to where the first one was opened from', async () => {
+  const names: Record<number, string> = { 1: 'Part one', 2: 'Part two', 3: 'Part three' };
+  const series = [1, 2, 3].map(n => ({ externalId: `${n}`, title: names[n], cover: null, position: n }));
+  detail.mockImplementation(async (id: number) => game({ id, name: names[id], externalId: `${id}`, series, seriesPosition: id }));
+  await act(async () => root.render(
+    <MemoryRouter initialEntries={[{ pathname: '/games/1', state: { discover: true } }]}>
+      <Routes>
+        <Route path="/games/:id" element={<MediaDetailsPage type="game" />} />
+        <Route path="/discover" element={<p>The map</p>} />
+      </Routes>
+    </MemoryRouter>
+  ));
+  const on = (id: number) => vi.waitFor(() => act(async () => { expect(box.querySelector('h1')?.textContent).toBe(names[id]); }));
+  await on(1);
+  await click('Part two, number 2');
+  await on(2);
+  await click('Part three, number 3');
+  await on(3);
+  await click('Back to Part two');
+  await on(2);
+  await click('Back to Part one');
+  await on(1);
+  await click('Back to discover');
+  expect(box.textContent).toBe('The map');
 });

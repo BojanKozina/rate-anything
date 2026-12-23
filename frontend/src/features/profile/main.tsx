@@ -17,6 +17,7 @@ import { UNDATED, YEAR_ONLY, bestOf, dayText, diary, monthName, shelfRows } from
 import type { OwnReview, Spine } from './data';
 import type { Fav } from './api';
 import type { Logged } from '@/features/home/widgets/stats';
+import { titled } from '@/features/library/menuTag';
 
 export const TYPE_COLOUR: Record<MediaType, string> = { game: '#5B9BFF', movie: '#FF8A3D', book: '#B57BFF' };
 export const TYPE_NAME: Record<MediaType, string> = { game: 'Game', movie: 'Movie', book: 'Book' };
@@ -47,7 +48,7 @@ export function Tile({ item, sub, onOpen }: {
   onOpen: (type: MediaType, id: number) => void;
 }) {
   return (
-    <button type="button" onClick={() => onOpen(item.type, item.mediaId)} className="group/t block w-full min-w-0 cursor-pointer text-left">
+    <button {...titled(item)} type="button" onClick={() => onOpen(item.type, item.mediaId)} className="group/t block w-full min-w-0 cursor-pointer text-left">
       <Cover src={item.cover} alt={item.title} className={`${COVER} transition-transform duration-300 motion-safe:group-hover/t:-translate-y-1.5`} />
       <span className="mt-2.5 block truncate text-[15px] font-bold" title={item.title}>{item.title}</span>
       <span className={`mt-0.5 block truncate text-[13px] ${DIM}`}>{sub}</span>
@@ -74,7 +75,7 @@ export function Favourites({ favs, mine, onOpen, onRemove, onPick }: {
       </div>
       <div className="grid grid-cols-[repeat(4,minmax(0,186px))] gap-5 max-[1180px]:gap-3.5">
         {favs.map((f, i) => (
-          <div key={f.mediaId} className="group relative">
+          <div key={f.mediaId} {...titled({ ...f, type: f.kind })} className="group relative">
             <button type="button" onClick={() => onOpen(f.kind, f.mediaId)} aria-label={f.title} title={f.title} className="block w-full cursor-pointer rounded-md">
               <Cover src={f.cover} alt={f.title} className={COVER} />
             </button>
@@ -222,6 +223,7 @@ function Shelf({ dated, undated, mine, onOpen, children }: {
       {r.map(({ item, w, h, gap, label }) => (
         <button
           key={item.mediaId}
+          {...titled(item)}
           type="button"
           data-kind={item.type}
           aria-label={`${item.title}, ${TYPE_NAME[item.type].toLowerCase()}, ${dayText(item.finishedAt, item.finishedPrecision)}`}
@@ -290,7 +292,7 @@ function Months({ months, year, onOpen }: { months: ReturnType<typeof diary>['mo
         </div>
         <div className="grid grid-cols-[repeat(auto-fill,96px)] gap-x-4 gap-y-5">
           {shown.map(i => (
-            <button key={i.mediaId} type="button" onClick={() => onOpen(i.type, i.mediaId)} title={i.title} aria-label={i.title} className="group/t cursor-pointer">
+            <button key={i.mediaId} {...titled(i)} type="button" onClick={() => onOpen(i.type, i.mediaId)} title={i.title} aria-label={i.title} className="group/t cursor-pointer">
               <Cover src={i.cover} alt={i.title} className={`${COVER} transition-transform duration-300 motion-safe:group-hover/t:-translate-y-1`} />
               <span className="mt-2 flex h-4.5 items-center justify-center gap-[7px] text-[14px] font-bold text-gold">
                 <Dot type={i.type} />{i.rating > 0 && `★ ${i.rating}`}
@@ -318,7 +320,7 @@ function BestOf({ slides, label, onOpen }: { slides: ReturnType<typeof bestOf>; 
   const { item, quote } = list[Math.min(at, list.length - 1)];
   const slide = (i: number) => ({ className: 'best-in', style: { animationDelay: `${i * 35}ms` } });
   return (
-    <section aria-label={label} className="mb-7.5 flex h-41 items-center gap-6 rounded-panel bg-panel py-4.5 pl-4.5 pr-6">
+    <section aria-label={label} {...titled(item)} className="mb-7.5 flex h-41 items-center gap-6 rounded-panel bg-panel py-4.5 pl-4.5 pr-6">
       <button type="button" aria-label={`Open ${item.title}`} onClick={() => onOpen(item.type, item.mediaId)} className="group/b h-32 w-24 shrink-0 cursor-pointer">
         <span key={item.mediaId} {...slide(0)}>
           <Cover src={item.cover} alt={item.title} className={`${COVER} transition-transform duration-300 motion-safe:group-hover/b:scale-105`} />
@@ -337,7 +339,7 @@ function BestOf({ slides, label, onOpen }: { slides: ReturnType<typeof bestOf>; 
       {list.length > 1 && (
         <div className="flex shrink-0 gap-2.5 max-[1180px]:hidden">
           {list.map((s, i) => (
-            <button key={s.item.mediaId} type="button" aria-label={`Show ${s.item.title}`} aria-pressed={s.item === item} onClick={() => setAt(i)}
+            <button key={s.item.mediaId} {...titled(s.item)} type="button" aria-label={`Show ${s.item.title}`} aria-pressed={s.item === item} onClick={() => setAt(i)}
                     className={`h-18 w-13.5 cursor-pointer overflow-hidden rounded-[5px] transition-opacity hover:opacity-100 ${s.item === item ? 'outline-2 outline-offset-2 outline-ink' : 'opacity-50'}`}>
               <Cover src={s.item.cover} alt={s.item.title} className="h-full w-full" />
             </button>
@@ -401,7 +403,7 @@ export function ReviewList({ reviews, onOpen, mine, username, onEdit, onDelete }
   return (
     <div className="pt-3.5">
       {reviews.map(r => (
-        <article key={r.mediaId} aria-label={`Review of ${r.title}`} className="grid grid-cols-[92px_minmax(0,1fr)_auto] items-start gap-6 border-b border-ink/10 py-6.5">
+        <article key={r.mediaId} {...titled(r)} aria-label={`Review of ${r.title}`} className="grid grid-cols-[92px_minmax(0,1fr)_auto] items-start gap-6 border-b border-ink/10 py-6.5">
           <button type="button" aria-label={`Open ${r.title}`} onClick={() => onOpen(r.type, r.mediaId)} className="cursor-pointer">
             <Cover src={r.cover} alt={r.title} className={COVER} />
           </button>
