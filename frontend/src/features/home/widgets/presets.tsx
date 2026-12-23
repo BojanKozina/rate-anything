@@ -11,7 +11,7 @@ import type { Kind, Rows, Widget } from './layout';
 const KCOLOR: Record<Kind, string> = {
   continue: 'coral', tvport: 'mint', streak: 'coral', year: 'games', taste: 'books', friends: 'mint',
   hot: 'movies', qrate: 'gold', spin: 'games', twin: 'mint', favs: 'coral', ratings: 'gold',
-  because: 'movies', bingo: 'books', otd: 'books', nudge: 'movies'
+  because: 'movies', bingo: 'books', otd: 'books', nudge: 'movies', loose: 'coral', left: 'ink'
 };
 
 /** The layout at a glance: one coloured block per widget on a twelve-column grid. */
@@ -43,7 +43,7 @@ export function Presets({
             type="button"
             aria-pressed={samePlaces(layout, next)}
             onClick={() => onPick(name, next)}
-            className="flex cursor-pointer flex-col items-center gap-1.75 rounded-[9px] p-2 text-[13px] font-bold text-ink/70 transition-colors hover:bg-ink/5 hover:text-ink aria-pressed:bg-coral/20 aria-pressed:text-ink"
+            className="flex cursor-pointer flex-col items-center gap-1.75 rounded-card p-2 text-[13px] font-bold text-ink/70 transition-colors hover:bg-ink/5 hover:text-ink aria-pressed:bg-coral/20 aria-pressed:text-ink"
           >
             <Thumb rows={rows} />
             {name}

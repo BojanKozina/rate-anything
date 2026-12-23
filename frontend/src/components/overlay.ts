@@ -93,6 +93,16 @@ export const closeOnFocusOut = (close: () => void) => (e: React.FocusEvent) => {
   if (!e.currentTarget.contains(e.relatedTarget as Node | null)) close();
 };
 
+/**
+ * Whether a page-wide shortcut should leave this key alone: something with focus already
+ * used it, or a dialog is over the page.
+ */
+export const keyTaken = (e: KeyboardEvent) =>
+  e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !!document.querySelector('[aria-modal=true]');
+
+/** Open dialogs, the innermost last: only that one answers Escape and Tab. */
+const stack: object[] = [];
+
 /** `iframe` is in the list because the trailer dialog is one: without it the trap
  *  saw a single button and bounced every Tab back off the player. */
 const FOCUSABLE =
@@ -109,10 +119,14 @@ export function useDialog(open: boolean, close: () => void) {
   useEffect(() => {
     if (!open) return;
     const opener = document.activeElement as HTMLElement | null;
-    const focusable = () => Array.from(panel.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []);
+    const focusable = () => Array.from(panel.current?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? [])
+      // the rest of a roving group: arrows reach it, Tab never does
+      .filter(el => el.tabIndex >= 0);
+    stack.push(panel);
     (focusable()[0] ?? panel.current)?.focus();
 
     const onKey = (e: KeyboardEvent) => {
+      if (stack[stack.length - 1] !== panel) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         latest.current();
@@ -123,10 +137,12 @@ export function useDialog(open: boolean, close: () => void) {
       if (!list.length) return;
       const first = list[0];
       const last = list[list.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
+      // what had focus is gone, say a row that was just dismissed
+      const lost = document.activeElement === document.body;
+      if (e.shiftKey && (lost || document.activeElement === first)) {
         e.preventDefault();
         last.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
+      } else if (!e.shiftKey && (lost || document.activeElement === last)) {
         e.preventDefault();
         first.focus();
       }
@@ -136,6 +152,7 @@ export function useDialog(open: boolean, close: () => void) {
     document.addEventListener('keydown', onKey, true);
     return () => {
       document.removeEventListener('keydown', onKey, true);
+      stack.splice(stack.indexOf(panel), 1);
       opener?.focus();
     };
   }, [open]);

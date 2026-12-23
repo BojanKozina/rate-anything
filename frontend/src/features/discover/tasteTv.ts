@@ -66,7 +66,7 @@ export function formatYearReadout(yrs: readonly [number, number]): string {
 export const TV_BANDS: ReadonlyArray<{ kind: DiscoverFilter; label: string }> = [
   { kind: 'all', label: 'ALL' },
   { kind: 'game', label: 'GAMES' },
-  { kind: 'movie', label: 'FILMS' },
+  { kind: 'movie', label: 'MOVIES' },
   { kind: 'book', label: 'BOOKS' }
 ];
 
@@ -74,14 +74,8 @@ export const BAND_DEG = [-60, -20, 20, 60] as const;
 
 export const SEED_KIND_LABEL: Record<MediaType, string> = {
   game: 'Game',
-  movie: 'Film',
+  movie: 'Movie',
   book: 'Book'
-};
-
-export const LIST_LABEL: Record<MediaType, string> = {
-  game: 'Games backlog',
-  movie: 'Watchlist',
-  book: 'Reading list'
 };
 
 const HUE: Record<MediaType, number> = { game: 220, movie: 24, book: 275 };
@@ -333,17 +327,3 @@ export const TASTE_TV_QUOTES: readonly TasteTvQuote[] = [
   { line: 'YOU DIED. Well, the signal did.', source: 'Dark Souls', media: 'game', isOriginal: false },
   { line: 'Praise the static!', source: 'Dark Souls', media: 'game', isOriginal: false }
 ];
-
-/** Pick a random quote matching the active band without repeating `excludeIdx`. */
-export function pickEmptyQuote(
-  bandKind: DiscoverFilter,
-  excludeIdx?: number | null
-): { index: number; quote: TasteTvQuote } {
-  const pool = TASTE_TV_QUOTES.map((q, idx) => ({ q, idx })).filter(
-    ({ q }) => bandKind === 'all' || q.media === bandKind
-  );
-  const candidates =
-    pool.length > 1 && excludeIdx != null ? pool.filter(p => p.idx !== excludeIdx) : pool;
-  const chosen = candidates[Math.floor(Math.random() * candidates.length)] ?? pool[0]!;
-  return { index: chosen.idx, quote: chosen.q };
-}

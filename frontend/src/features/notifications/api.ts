@@ -17,7 +17,7 @@ export type Feed = { me: string; notes: Note[]; prefs: Prefs };
 
 type NotifRow = {
   id: number;
-  kind: 'request' | 'accepted' | 'rated' | 'picked';
+  kind: 'request' | 'accepted' | 'rated' | 'picked' | 'left';
   actor_id: string | null;
   media_id: number | null;
   rating: number | null;
@@ -196,6 +196,22 @@ async function askFeed(me: string): Promise<Feed> {
         rest: r.kind === 'picked'
           ? ` added ${m.name} to their Top 4.${yours}`
           : ` rated ${m.name} ★ ${stars(Number(r.rating ?? 0))}.${yours}`,
+        read: !!r.read_at
+      });
+    } else if (r.kind === 'left' && r.media_id !== null) {
+      const m = mediaMap.get(r.media_id);
+      if (!prefs.left || !m) continue;
+      const key = keyOf.left(r.actor_id, r.media_id);
+      notifIdByKey.set(key, r.id);
+      notes.push({
+        key,
+        kind: 'left',
+        tab: 'activity',
+        at: r.created_at,
+        who: person,
+        media: { id: m.id, title: m.name, type: m.media_type, cover: coverMap.get(m.id) ?? null },
+        lead: person.username,
+        rest: ` left ${m.name} for you.`,
         read: !!r.read_at
       });
     }

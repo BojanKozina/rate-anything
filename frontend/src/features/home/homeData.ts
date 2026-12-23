@@ -18,7 +18,7 @@ export const CATEGORIES: Record<
 > = {
   games: {
     name: 'Games', singular: 'game', accent: 'var(--color-games)', text: 'var(--color-games-tint)',
-    tagline: 'Your library, from backlog to finished.',
+    tagline: 'Your library, from wanted to finished.',
     verb: ['playing', 'play', 'Played']
   },
   movies: {
@@ -33,7 +33,7 @@ export const CATEGORIES: Record<
   }
 };
 
-/** Discover unlocks once the shelves have this many items. */
+/** Discover opens once this many titles are rated 4 or more. */
 export const DISCOVER_AT = 3;
 
 export const greeting = (d = new Date()) => {

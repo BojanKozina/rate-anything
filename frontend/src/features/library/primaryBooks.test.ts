@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { isPrimary, needsStrip, primaryBooks } from './series';
-import type { SeriesBook } from './series';
+import { needsStrip, primaryBooks } from '../../../../supabase/functions/_shared/catalog';
+import type { SeriesRow } from '../../../../supabase/functions/_shared/catalog';
+import { isPrimary } from './series';
 
 /**
  * Red Rising Saga asked Hardcover for its books and got thirty-seven rows back, seven
@@ -8,7 +9,7 @@ import type { SeriesBook } from './series';
  * have their own book record under the same position. The strip drew all of them.
  * Nothing in the page says which row is a translation, so the rule is tested here.
  */
-const book = (position: number | null, externalId: string, users = 0, title = externalId): SeriesBook => ({
+const book = (position: number | null, externalId: string, users = 0, title = externalId): SeriesRow => ({
   externalId,
   title,
   cover: null,

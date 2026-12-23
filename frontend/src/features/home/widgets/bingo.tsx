@@ -229,7 +229,7 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
         else copy.add(pick.mediaId);
         return copy;
       });
-      setBacklogErr('Could not update your backlog. Try again.');
+      setBacklogErr('Could not update your list. Try again.');
     });
     shelving.current = false;
   };
@@ -289,6 +289,7 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
               {backlogErr && <span role="alert" className="shrink-0 text-coral-soft">{backlogErr}</span>}
               {selectedPick && (
                 <BacklogButton
+                  type={selectedPick.type}
                   on={addedIds.has(selectedPick.mediaId) || loggedIds.has(selectedPick.mediaId)}
                   onToggle={() => void toggleBacklog(selectedPick)}
                 />

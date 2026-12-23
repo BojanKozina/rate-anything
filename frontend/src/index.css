@@ -2,6 +2,25 @@
 
 /* `static` so every token is emitted to :root, not only the ones a utility class
    happens to reference — the status colours are read through var() from JS. */
+/* Kalam (SIL Open Font License, public/fonts/kalam-LICENSE.txt): what one friend writes to another. */
+@font-face {
+  font-family: Kalam; font-weight: 700; font-display: swap; size-adjust: 104%;
+  src: url('/fonts/kalam-latin-700-normal.woff2') format('woff2');
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+2000-206F, U+20AC, U+2122, U+2212;
+}
+@font-face {
+  font-family: Kalam; font-weight: 700; font-display: swap; size-adjust: 104%;
+  src: url('/fonts/kalam-latin-ext-700-normal.woff2') format('woff2');
+  unicode-range: U+0100-0130, U+0132-0151, U+0154-02BA, U+02BD-02C5, U+02C7-02CC, U+1E00-1E9F, U+1EF2-1EFF, U+20A0-20AB, U+20AD-20C0;
+}
+
+/* Only for the text of a note left with a title, never for names, dates or reviews. */
+@utility handwritten {
+  font-family: Kalam, var(--font-sans);
+  font-weight: 700;
+  letter-spacing: 0;
+}
+
 @theme static {
   /* --- type ------------------------------------------------------------- */
   --font-sans: "Segoe UI", system-ui, sans-serif;
@@ -485,12 +504,12 @@ to { transform: rotate(30deg); }
 .tv-static { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; pointer-events: none; image-rendering: pixelated; }
 
 /* ---- one title's page ---- */
-.md { --col: 318px; --gap: 56px; --px: 80px; --top: 44px; --band: 348px; --rail: 60px; --h1: 11vw; }
+.md { --col: 318px; --gap: 56px; --px: 80px; --top: 44px; --band: 348px; --rail: 60px; --h1: 11vw; --h1-long: 42px; }
 @media (max-width: 1439px) {
   .md { --col: 280px; --gap: 40px; --px: 44px; --h1: 5.6vw; }
 }
 @media (max-width: 1180px) {
-  .md { --col: 210px; --gap: 30px; --px: 32px; --top: 32px; --band: 286px; --rail: 46px; --h1: 6.4vw; }
+  .md { --col: 210px; --gap: 30px; --px: 32px; --top: 32px; --band: 304px; --rail: 46px; --h1: 4.2vw; --h1-long: 32px; }
 }
 .md-cols { display: grid; grid-template-columns: var(--col) minmax(0, 1fr); gap: var(--gap); }
 .md-lines { background: repeating-linear-gradient(rgba(244, 239, 234, 0.1) 0 12px, transparent 12px 36px); animation: skPulse 2s ease-in-out infinite; }
@@ -506,6 +525,7 @@ to { transform: rotate(30deg); }
   to { opacity: 0; transform: rotate(var(--a)) translateY(-24px); }
 }
 @keyframes favPop { 0% { transform: scale(0.4); } 45% { transform: scale(1.35); } 72% { transform: scale(0.92); } }
+@keyframes tourCover { from { opacity: 0; transform: translateY(22px); } }
 @keyframes finishIn { from { opacity: 0; transform: translateY(26px) scale(0.97); } }
 
 /* ---- Taste bingo matrix (home widget) ---- */
@@ -558,11 +578,13 @@ to { transform: rotate(30deg); }
 .tmap:not([data-ph='map']) .tmap-node { pointer-events: none; }
 .tmap-node > * { transition: filter 0.35s, scale 0.4s cubic-bezier(0.22, 0.9, 0.24, 1), opacity 0.15s; }
 .tmap-node > :first-child { cursor: pointer; transform-origin: 50% 100%; background-color: #3a3334; }
-.tmap-node > :last-child {
+.tmap-label { display: flex; flex-direction: column; align-items: center; }
+.tmap-label > em { margin-bottom: 4px; font-style: normal; font-size: 13px; font-weight: 700; line-height: 1.2; color: #ff7171; white-space: nowrap; }
+.tmap-label > span {
   max-width: 128px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
   font-size: 13px; font-weight: 700; line-height: 1.2;
 }
-.tmap-node[data-lit='false']:not(:hover):not(:focus-visible) > * { filter: brightness(0.5); }
+.tmap:not([data-hub]) .tmap-node[data-lit='false']:not(:hover):not(:focus-visible) > * { filter: brightness(0.5); }
 .tmap-node:hover { z-index: 2; }
 .tmap-node:hover > :first-child { scale: 1.1; }
 .tmap-bar { position: absolute; inset: 0 0 auto; height: 2px; overflow: hidden; }
@@ -577,8 +599,14 @@ to { transform: rotate(30deg); }
 .tmap-cap span i { width: 26px; height: 3px; border-radius: 2px; background: rgba(244, 239, 234, 0.16); transition: background 0.6s; }
 .tmap-cap i:nth-child(1), .tmap[data-s='1'] .tmap-cap i:nth-child(2), .tmap[data-s='2'] .tmap-cap i { background: #ff7171; }
 @media (max-width: 1180px) {
-  .tmap-node > :last-child { opacity: 0; }
-  .tmap-node:hover > :last-child, .tmap-node:focus-visible > :last-child, .tmap-node[data-lit='true'] > :last-child { opacity: 1; }
+  /* less room: names stay with your own titles and round one title, the rest say theirs when pointed at */
+  .tmap-label > span { max-width: 104px; -webkit-line-clamp: 1; transition: opacity 0.15s; }
+  .tmap:not([data-hub]) .tmap-node:not([data-seed], [data-lit='true'], :hover, :focus-visible) .tmap-label > span { opacity: 0; }
+  .tmap-label > em { position: absolute; left: 50%; bottom: 100%; margin-bottom: 20px; transform: translateX(-50%); }
+}
+@media (min-width: 1181px) {
+  /* one stack that grows upwards, so a long title never runs into "Next in the series" */
+  .tmap-node[data-up] .tmap-label { position: absolute; inset: auto 0 100%; margin-bottom: 8px; }
 }
 /* the panel beside it */
 .tmap-part { animation: tmapPart 0.44s cubic-bezier(0.22, 0.9, 0.24, 1) backwards; }

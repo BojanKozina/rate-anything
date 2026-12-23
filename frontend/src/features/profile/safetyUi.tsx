@@ -17,7 +17,7 @@ export type Who = { id: string; username: string; colour: string | null; photo: 
 
 /** The surface every popup in the app stands on. */
 export const PANEL =
-  'relative flex max-h-full max-w-full flex-col gap-5 overflow-y-auto rounded-2xl border border-ink/12 bg-raised px-7 pb-6 pt-6.5 text-ink scrollbar-thin motion-safe:animate-[finishIn_.32s_cubic-bezier(.22,.9,.24,1)]';
+  'relative flex max-h-full max-w-full flex-col gap-5 overflow-y-auto rounded-panel border border-ink/12 bg-raised px-7 pb-6 pt-6.5 text-ink scrollbar-thin motion-safe:animate-[finishIn_.32s_cubic-bezier(.22,.9,.24,1)]';
 const TITLE = 'text-[26px] font-bold leading-[1.15] tracking-[-0.02em] [overflow-wrap:anywhere]';
 
 // ---------------------------------------------------------------------- icons
@@ -42,7 +42,7 @@ export const BIN_ICON = 'M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3';
 export function ActionMenu({ label, items, small }: { label: string; items: Action[]; small?: boolean }) {
   const [open, setOpen] = useState(false);
   const m = useMenu(open, () => setOpen(false));
-  const size = small ? 'h-7.5 w-7.5 rounded-lg text-white/60 hover:bg-white/7' : 'h-9.5 w-9.5 rounded-[10px] border border-white/20 text-white/75 hover:bg-white/8';
+  const size = small ? 'h-7.5 w-7.5 rounded-control text-white/60 hover:bg-white/7' : 'h-9.5 w-9.5 rounded-card border border-white/20 text-white/75 hover:bg-white/8';
   return (
     // relative: the menu opens inside this box, so a tile's overflow keeps it in the tile
     <span className="no-drag relative shrink-0">
@@ -68,7 +68,7 @@ export function ActionMenu({ label, items, small }: { label: string; items: Acti
           role="menu"
           onKeyDown={m.onKeyDown}
           onClick={e => e.stopPropagation()}
-          className="absolute right-0 top-full z-30 mt-1.5 flex min-w-52.5 flex-col rounded-card bg-[#272122] p-[5px] shadow-panel motion-safe:animate-[pop_.14s_ease-out]"
+          className="absolute right-0 top-full z-30 mt-1.5 flex min-w-52.5 flex-col rounded-card bg-overlay p-[5px] shadow-panel motion-safe:animate-[pop_.14s_ease-out]"
         >
           {items.map(it => (
             <button
@@ -168,7 +168,7 @@ export function BlockDialog({ who, friends, onClose, onDone }: { who: Who; frien
           <li key={l} className="flex items-start gap-2.5"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-ink/50" />{l}</li>
         ))}
       </ul>
-      {err && <p className="m-0 text-meta text-coral-soft">{err}</p>}
+      {err && <p role="alert" className="m-0 text-meta text-coral-soft">{err}</p>}
       {/* Cancel first in the DOM, so it takes focus on open */}
       <div className="flex justify-end gap-2.5">
         <button type="button" onClick={onClose} className={EDGE}>Cancel</button>
@@ -217,7 +217,7 @@ export function ReportDialog({ who, review, blocked, onClose, onBlocked }: {
   if (sent) {
     return (
       <Modal label="Report sent" width={520} onClose={onClose}>
-        <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#16231C] text-mint">
+        <span className="flex h-12 w-12 items-center justify-center rounded-panel bg-[#16231C] text-mint">
           <I d="M5 12l5 5 9-10" size={22} />
         </span>
         <h2 className={TITLE}>Thanks for telling us</h2>
@@ -247,14 +247,14 @@ export function ReportDialog({ who, review, blocked, onClose, onBlocked }: {
           maxLength={NOTE_MAX}
           rows={3}
           aria-required={reason === 'other'}
-          className="mt-2 block w-full resize-none rounded-[9px] border border-ink/20 bg-[#1a1617] px-[13px] py-2.5 text-[15px] font-normal leading-[1.45] text-ink outline-none! focus:border-coral"
+          className="mt-2 block w-full resize-none rounded-control border border-ink/20 bg-sunk px-[13px] py-2.5 text-[15px] font-normal leading-[1.45] text-ink outline-none! focus:border-coral"
         />
       </label>
       <label className={`flex items-center gap-2.5 text-[15px] font-bold ${blocked ? 'text-ink/55' : 'cursor-pointer'}`}>
         <input type="checkbox" className="ckb" checked={blocked || also} disabled={blocked} onChange={e => setAlso(e.target.checked)} />
         {blocked ? `You’ve already blocked ${who.username}` : `Also block ${who.username}`}
       </label>
-      {err && <p className="m-0 text-meta text-coral-soft">{err}</p>}
+      {err && <p role="alert" className="m-0 text-meta text-coral-soft">{err}</p>}
       <div className="flex justify-end gap-2.5">
         <button type="button" onClick={onClose} className={EDGE}>Cancel</button>
         <button

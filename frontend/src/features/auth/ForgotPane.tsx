@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { BTN, Back, CODE_LEN, FIELD, LABEL, Header, Note, Pane, border, emailError } from './authUi';
+import { BTN, Back, CODE_LEN, FIELD, LABEL, Header, Note, Pane, border, emailError, focusBad } from './authUi';
 import type { Mode } from './authUi';
 
 type Props = {
@@ -28,7 +28,7 @@ export default function ForgotPane({ active, loginEmail, email, setEmail, go, on
     e.preventDefault();
     setTried(true);
     setErr('');
-    if (invalid) return;
+    if (invalid) return void focusBad(e.currentTarget as HTMLElement);
     setLoading(true);
     const { error } = await supabase.auth.resetPasswordForEmail(email);
     setLoading(false);
@@ -62,7 +62,7 @@ export default function ForgotPane({ active, loginEmail, email, setEmail, go, on
           <Note msg={tried ? invalid : ''} bad />
         </label>
 
-        <Note msg={err} bad />
+        <Note msg={err} bad alert />
 
         <button type="submit" disabled={loading} className={BTN}>
           {loading ? 'Sending…' : 'Send code'}

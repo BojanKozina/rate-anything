@@ -2,7 +2,7 @@ import { STATUS_META, STATUS_ORDER, statusLabel } from './api';
 import type { MediaType, Status } from './api';
 
 export const MENU_ROW =
-  'flex h-9 w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-[7px] px-3 text-left text-[14px] font-bold hover:bg-ink/10';
+  'flex h-9 w-full cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-control px-3 text-left text-[14px] font-bold hover:bg-ink/10';
 
 /**
  * The rows every status menu shows. The panel around them stays at the call site: the

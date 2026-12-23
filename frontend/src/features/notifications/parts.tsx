@@ -16,7 +16,7 @@ const FACE = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full t
 
 function Face({ note }: { note: Note }) {
   if (note.kind === 'removed') return <span aria-hidden className={`${FACE} bg-coral-soft`}>!</span>;
-  if (!note.who) return <span aria-hidden className={`${FACE} rounded-xl! bg-[#3a2325] text-coral-soft`}><Flame size={24} /></span>;
+  if (!note.who) return <span aria-hidden className={`${FACE} rounded-panel! bg-[#3a2325] text-coral-soft`}><Flame size={24} /></span>;
   const { username, avatar, colour } = note.who;
   return (
     <span aria-hidden className={FACE} style={{ background: avatar ? `url(${avatar}) center/cover no-repeat, var(--color-raised)` : swatchOf(username, colour)[2] }}>
@@ -56,7 +56,7 @@ export function Row({ note, onOpen, onDismiss, onAccept, onIgnore, onRepost }: {
         </span>
       ) : (
         <button type="button" onClick={onDismiss} aria-label="Dismiss notification"
-                className="flex h-7.5 w-7.5 shrink-0 cursor-pointer items-center justify-center rounded-lg text-ink/60 opacity-0 hover:bg-ink/12 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100">
+                className="flex h-7.5 w-7.5 shrink-0 cursor-pointer items-center justify-center rounded-control text-ink/60 opacity-0 hover:bg-ink/12 hover:text-ink focus-visible:opacity-100 group-hover:opacity-100">
           <Close size={13} />
         </button>
       )}
@@ -75,7 +75,7 @@ export function Row({ note, onOpen, onDismiss, onAccept, onIgnore, onRepost }: {
 export function Empty({ mark = '✓', title, body, children }: { mark?: string; title: string; body: string; children?: React.ReactNode }) {
   return (
     <div className="m-auto flex max-w-82.5 flex-col items-center gap-2 text-center text-[15px] leading-normal text-ink/70">
-      <span aria-hidden className="mb-2 flex h-15 w-15 items-center justify-center rounded-full bg-[#231d1e] text-[24px] font-bold text-[#bff0d2]">{mark}</span>
+      <span aria-hidden className="mb-2 flex h-15 w-15 items-center justify-center rounded-full bg-[#231d1e] text-[22px] font-bold text-[#bff0d2]">{mark}</span>
       <b className="text-[20px] text-ink">{title}</b>
       {body}
       {children}
@@ -85,16 +85,28 @@ export function Empty({ mark = '✓', title, body, children }: { mark?: string; 
 
 // --------------------------------------------------------------------------- toast
 
-export function Toast({ text, onUndo, onClose }: { text: string; onUndo?: () => void; onClose: () => void }) {
+export function Toast({ text, action = 'Undo', onUndo, onClose, onHold }: {
+  text: string;
+  action?: string;
+  onUndo?: () => void;
+  onClose: () => void;
+  /** The pointer or the keyboard is on it: whoever runs the clock should stop it. */
+  onHold?: (on: boolean) => void;
+}) {
   return (
     <div
       role="status"
+      data-toast
       className={TOAST}
+      onMouseEnter={() => onHold?.(true)}
+      onMouseLeave={() => onHold?.(false)}
+      onFocus={() => onHold?.(true)}
+      onBlur={() => onHold?.(false)}
     >
       {text}
       {onUndo && (
         <button type="button" onClick={onUndo} className={UNDO}>
-          Undo
+          {action}
         </button>
       )}
       <button type="button" onClick={onClose} aria-label="Dismiss" className="cursor-pointer text-ground/50 hover:text-ground">

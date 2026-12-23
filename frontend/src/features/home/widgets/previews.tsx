@@ -163,8 +163,8 @@ const SKETCH: Record<Kind, () => React.ReactNode> = {
     </div>
   ),
   tvport: () => (
-    <div className="flex h-full flex-col justify-between rounded-[14px] bg-[#241c19] p-3">
-      <div className="flex items-center gap-3 rounded-[10px] bg-[#0d0c0e] p-2.5">
+    <div className="flex h-full flex-col justify-between rounded-panel bg-[#241c19] p-3">
+      <div className="flex items-center gap-3 rounded-card bg-[#0d0c0e] p-2.5">
         <Cover i={0} className="h-14 w-10" />
         <div className="flex flex-1 flex-col gap-1.5"><Line w="65%" strong /><Line w="40%" /></div>
       </div>
@@ -181,6 +181,25 @@ const SKETCH: Record<Kind, () => React.ReactNode> = {
           className={`rounded-[5px] ${i % 5 === 0 ? 'border border-coral bg-coral/20' : i % 3 === 1 ? 'bg-white/15' : 'border border-dashed border-white/15'}`}
         />
       ))}
+    </div>
+  ),
+  loose: () => (
+    <div className="flex h-full items-center gap-5">
+      {[0, 1, 2].map(i => (
+        <div key={i} className="flex flex-1 items-center gap-2.5">
+          <Cover i={i} className="h-24 w-16" />
+          <div className="flex flex-1 flex-col gap-2"><Line w="60%" /><Line w="90%" strong /><Pill /></div>
+        </div>
+      ))}
+    </div>
+  ),
+  left: () => (
+    <div className="flex h-full items-center gap-4">
+      <Cover i={1} className="h-28 w-21" />
+      <div className="flex flex-1 flex-col gap-3">
+        <span className="flex -rotate-2 flex-col gap-2 rounded-[3px] bg-ink p-3"><i className="h-1.5 w-4/5 rounded bg-ground/40" /><i className="h-1.5 w-1/2 rounded bg-ground/40" /></span>
+        <Line w="70%" strong /><Pill />
+      </div>
     </div>
   )
 };

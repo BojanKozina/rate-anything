@@ -29,7 +29,7 @@ export class WidgetBoundary extends Component<{ title: string; children: ReactNo
           <i aria-hidden className="flex h-7 w-7 items-center justify-center rounded-full bg-[#3a2325] font-bold not-italic text-coral-soft">!</i>
           <b>This widget couldn’t load</b>
           {/* resetting remounts the widget, which fetches again behind its own skeleton */}
-          <button type="button" onClick={() => this.setState({ failed: false })} className={SMALL}>Retry</button>
+          <button type="button" onClick={() => this.setState({ failed: false })} className={SMALL}>Try again</button>
         </div>
       </div>
     );

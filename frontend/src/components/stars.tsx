@@ -23,13 +23,13 @@ function StarFill({ fraction, size, solid }: { fraction: number; size: number; s
 export const starFill = (value: number, i: number) => Math.min(Math.max(value - i + 1, 0), 1);
 
 /** Read-only. `n` of 0 means nobody has rated it, which is not the same as a 0.5. */
-export function Stars({ n, size = 13, none }: { n: number; size?: number; none?: string }) {
+export function Stars({ n, size = 13, none, plain }: { n: number; size?: number; none?: string; /** In the colour of the words around it, earned stars only. */ plain?: boolean }) {
   if (!n) return none ? <span className="text-micro text-white/55">{none}</span> : null;
   return (
     <span role="img" className="flex items-center gap-px" aria-label={`${n} out of 5`}>
-      {[1, 2, 3, 4, 5].map(i => (
-        <StarFill key={i} fraction={starFill(n, i)} size={size} />
-      ))}
+      {plain
+        ? `${'★'.repeat(Math.floor(n))}${n % 1 ? '½' : ''}`
+        : [1, 2, 3, 4, 5].map(i => <StarFill key={i} fraction={starFill(n, i)} size={size} />)}
     </span>
   );
 }
@@ -99,6 +99,9 @@ export function StarPicker({
             <button
               key={n}
               type="button"
+              role="radio"
+              aria-checked={n === value}
+              aria-description={n === value ? 'Press again to clear' : undefined}
               disabled={disabled}
               aria-label={`Rate ${n} of 5`}
               data-n={n}

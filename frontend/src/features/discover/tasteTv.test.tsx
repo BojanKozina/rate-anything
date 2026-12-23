@@ -11,7 +11,6 @@ import {
   explainTasteTvMatch,
   formatYearReadout,
   knobWord,
-  pickEmptyQuote,
   rankTasteTvPool,
   selectBalancedSeeds,
   TASTE_TV_QUOTES
@@ -278,7 +277,7 @@ describe('TasteTvPage', () => {
     fetchTasteTvPoolMock.mockReset().mockResolvedValue(SAMPLE_POOL);
   });
 
-  it('tunes channels via band dial, knob keys, drawer latch, and Add to list', async () => {
+  it('tunes channels via band dial, knob keys, drawer latch, and the list button', async () => {
     const host = document.createElement('div');
     document.body.appendChild(host);
     const root = createRoot(host);
@@ -303,10 +302,10 @@ describe('TasteTvPage', () => {
     });
     expect(host.textContent).toContain('Mass Effect 2');
 
-    // Band dial FILMS has no movies in SAMPLE_POOL -> NO SIGNAL + Show all bands
-    const filmsBtn = [...host.querySelectorAll('[role="radio"]')].find(b => b.textContent === 'FILMS') as HTMLButtonElement;
+    // Band dial MOVIES has no movies in SAMPLE_POOL -> NO SIGNAL + Show all bands
+    const moviesBtn = [...host.querySelectorAll('[role="radio"]')].find(b => b.textContent === 'MOVIES') as HTMLButtonElement;
     await act(async () => {
-      filmsBtn.click();
+      moviesBtn.click();
     });
     expect(host.textContent).toContain('NO SIGNAL');
     expect(host.textContent).toContain('Show all bands');
@@ -324,12 +323,12 @@ describe('TasteTvPage', () => {
     });
     expect(host.textContent).toContain('Mass Effect 2');
 
-    const addBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Add to list')!;
+    const addBtn = [...host.querySelectorAll('button')].find(b => b.textContent?.startsWith('Want to'))!;
     await act(async () => {
       addBtn.click();
     });
     expect(shelveMock).toHaveBeenCalledWith('user-1', 203, 'not_started');
-    expect(host.textContent).toContain('On your list ✓');
+    expect(host.textContent).toContain('✓ On your list');
 
     // Normal mode hides the extra-themes line until MORE TUNING (Advanced mode) is opened.
     expect(host.textContent).not.toContain('1 more theme:');
@@ -363,12 +362,7 @@ describe('TasteTvPage', () => {
     host.remove();
   });
 
-  it('cycles band-specific no-signal quotes without repeating and clears cleanly', async () => {
-    const first = pickEmptyQuote('movie', null);
-    const second = pickEmptyQuote('movie', first.index);
-    expect(first.quote.media).toBe('movie');
-    expect(second.quote.media).toBe('movie');
-    expect(second.index).not.toBe(first.index);
+  it('shows band-specific no-signal quotes and clears cleanly', async () => {
     expect(TASTE_TV_QUOTES).toHaveLength(30);
 
     const host = document.createElement('div');
@@ -383,11 +377,11 @@ describe('TasteTvPage', () => {
       );
     });
 
-    const filmsBtn = [...host.querySelectorAll('[role="radio"]')].find(
-      b => b.textContent === 'FILMS'
+    const moviesBtn = [...host.querySelectorAll('[role="radio"]')].find(
+      b => b.textContent === 'MOVIES'
     ) as HTMLButtonElement;
     await act(async () => {
-      filmsBtn.click();
+      moviesBtn.click();
     });
 
     expect(host.textContent).toContain('NO SIGNAL');

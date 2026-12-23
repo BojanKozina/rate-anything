@@ -7,9 +7,21 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 
 const rpc = vi.fn(async () => ({ data: [], error: null }));
-vi.mock('@/lib/supabaseClient', () => ({ supabase: { rpc: (..._args: unknown[]) => rpc() } }));
+/** One theme per title, handed out a thousand rows at a time as the real one does. */
+const asked: number[] = [];
+const from = () => {
+  let ids: number[] = [];
+  const q = {
+    select: () => q,
+    order: () => q,
+    in: (_: string, v: number[]) => (asked.push((ids = v).length), q),
+    range: async (a: number, b: number) => ({ data: ids.flatMap(id => Array.from({ length: 6 }, (_, n) => ({ media_id: id, themes: { name: `t${n}` } }))).slice(a, Math.min(b, a + 999) + 1), error: null })
+  };
+  return q;
+};
+vi.mock('@/lib/supabaseClient', () => ({ supabase: { rpc: (..._args: unknown[]) => rpc(), from: () => from() } }));
 
-const { cachedRemote, clearWidgetCache, fetchHotTakes, fetchTwins, takesKey } = await import('./data');
+const { cachedRemote, clearWidgetCache, fetchHotTakes, fetchThemes, fetchTwins, takesKey } = await import('./data');
 
 beforeEach(() => {
   clearWidgetCache();
@@ -24,6 +36,13 @@ it('asks once, then answers from what it already knows', async () => {
   expect(rpc).toHaveBeenCalledTimes(1);
   // the same array, not a copy: the tiles memo on it and must not rebuild
   expect(second).toBe(first);
+});
+
+it('reads every theme of a big shelf, past the thousand rows one answer holds', async () => {
+  const got = await fetchThemes(Array.from({ length: 450 }, (_, i) => i + 1));
+  expect(got.size).toBe(450);
+  expect([...got.values()].every(t => t.length === 6)).toBe(true);
+  expect(Math.max(...asked)).toBeLessThanOrEqual(200);
 });
 
 it('keeps each question apart', async () => {

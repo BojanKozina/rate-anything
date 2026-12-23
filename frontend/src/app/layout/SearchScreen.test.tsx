@@ -58,7 +58,7 @@ test('a failed save says so and can be tried again', async () => {
   await show('dune');
   await act(async () => button('Want')!.click());
   expect(box.textContent).toContain('Didn’t save');
-  await act(async () => button('Retry')!.click());
+  await act(async () => button('Try again')!.click());
   expect(box.textContent).toContain('Saved');
 });
 
@@ -94,4 +94,15 @@ test('Esc closes the open filter first, then the search', async () => {
   expect(onClose).not.toHaveBeenCalled();
   await esc();
   expect(onClose).toHaveBeenCalled();
+});
+
+test('"Three things you love" saves five stars without a date, and takes it back', async () => {
+  rpc.mockResolvedValue(page([item]));
+  await act(async () => root.render(<MemoryRouter><SearchScreen start={{ type: null, query: 'dune', love: true }} onClose={() => {}} /></MemoryRouter>));
+  await wait(250);
+  expect(box.textContent).toContain('Three things you love');
+  expect(button('Pick three')!.disabled).toBe(true);
+  expect(button('Want')).toBeUndefined();
+  await act(async () => button('I love it')!.click());
+  expect(shelf).toHaveBeenCalledWith('', 7, { status: 'finished', finished: { at: null, precision: null }, rating: 5 });
 });

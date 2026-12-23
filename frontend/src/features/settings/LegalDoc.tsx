@@ -7,7 +7,7 @@ import { CONTACT, DOC_PATH, DOCS, GITHUB } from './docs';
 import type { DocKey, DocLink } from './docs';
 
 const A = 'w-fit text-[15px] font-bold text-coral-soft underline-offset-4 hover:underline';
-const H3 = 'mb-2 mt-8.5 text-[21px] font-bold tracking-[-0.01em] text-ink';
+const H3 = 'mb-2 mt-8.5 text-[20px] font-bold tracking-[-0.01em] text-ink';
 const LINKS = 'flex flex-wrap gap-x-6 gap-y-2';
 
 export function LegalDoc({ which, onLink }: { which: DocKey; onLink: (to: DocKey | 'data') => void }) {
@@ -25,7 +25,7 @@ export function LegalDoc({ which, onLink }: { which: DocKey; onLink: (to: DocKey
     <article className="max-w-170 text-[16px] leading-[1.65] text-ink/84">
       <h1 className="text-[42px] font-bold leading-[.98] tracking-[-0.035em] text-ink">{d.title}</h1>
       <p className="mb-6.5 mt-2.5 text-[15px] text-ink/62">{d.meta}</p>
-      {d.intro && <p className="mb-3 text-[19px]">{d.intro}</p>}
+      {d.intro && <p className="mb-3 text-[18px]">{d.intro}</p>}
       {d.introLinks && <div className={LINKS}>{d.introLinks.map(link)}</div>}
       {d.summary && (
         <>
@@ -35,7 +35,7 @@ export function LegalDoc({ which, onLink }: { which: DocKey; onLink: (to: DocKey
       )}
       {d.sources?.map(s => (
         <div key={s.name} className="flex items-center gap-5 border-b border-ink/10 py-4">
-          <span aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-xl text-[16px] font-bold" style={{ background: s.bg, color: s.fg }}>{s.mark}</span>
+          <span aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-panel text-[16px] font-bold" style={{ background: s.bg, color: s.fg }}>{s.mark}</span>
           <div>
             <b className="text-[18px] text-ink">{s.name}</b>
             <p className="mt-0.5 leading-normal">{s.what} {s.notice}</p>
@@ -63,7 +63,7 @@ export function LegalPage({ which }: { which: DocKey }) {
     <div className="h-full overflow-y-auto bg-ground px-6 pb-24 pt-12 text-ink scrollbar-thin">
       <div className="mx-auto max-w-170">
         <button type="button" onClick={() => (history.length > 1 ? navigate(-1) : navigate('/'))}
-                className="mb-6 inline-flex cursor-pointer items-center gap-1.5 text-[14px] font-bold text-ink/72 hover:text-ink">
+                className="mb-6 inline-flex min-h-6 cursor-pointer items-center gap-1.5 text-[14px] font-bold text-ink/72 hover:text-ink">
           ‹ Back
         </button>
         <LegalDoc which={which} onLink={to => navigate(to === 'data' ? '/settings/data' : DOC_PATH[to])} />
@@ -75,9 +75,9 @@ export function LegalPage({ which }: { which: DocKey }) {
 /** "Terms · Privacy · Credits", under the auth forms. */
 export function LegalFooter() {
   const navigate = useNavigate();
-  const L = 'cursor-pointer hover:text-white hover:underline';
+  const L = 'inline-flex min-h-6 items-center cursor-pointer hover:text-white hover:underline';
   return (
-    <nav aria-label="Legal" className="flex justify-center gap-2 text-[12px] text-white/50">
+    <nav aria-label="Legal" className="flex items-center justify-center gap-2 text-[13px] text-white/50">
       <button type="button" className={L} onClick={() => navigate('/terms')}>Terms</button> ·
       <button type="button" className={L} onClick={() => navigate('/privacy')}>Privacy</button> ·
       <button type="button" className={L} onClick={() => navigate('/credits')}>Credits</button> ·

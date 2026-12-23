@@ -66,6 +66,11 @@ const deleteReview = vi.fn(async () => {});
 const fetchLibrary = vi.fn(async (): Promise<LibraryItem[]> => []);
 vi.mock('@/features/notifications/api', () => ({ fetchFeed: async () => ({ notes: [] }), clearFeedCache: () => {} }));
 vi.mock('@/features/home/widgets/data', () => ({ fetchTwins: async () => [], fetchFriendFeed: async () => [] }));
+vi.mock('@/features/left/data', () => ({
+  openLeave: () => {},
+  useFriends: () => [],
+  useLeft: () => ({ waiting: [] })
+}));
 vi.mock('@/features/library/api', () => ({
   STATUS: { finished: 'finished' },
   deleteReview: (...a: unknown[]) => deleteReview(...(a as [])),

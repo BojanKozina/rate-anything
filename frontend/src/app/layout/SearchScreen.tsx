@@ -9,7 +9,7 @@ import { Cover, GHOST, MENU, Spinner } from '@/components/controls';
 import { Check, ChevronDown } from '@/components/icons';
 import { closeOnFocusOut, useDialog, useMenu } from '@/components/overlay';
 import {
-  SOURCE, STATUS, cachedLibrary, enrichHit, fetchLibrary, onLibraryChange, releaseState, removeFromLibrary,
+  STATUS, cachedLibrary, fetchLibrary, onLibraryChange, releaseState, removeFromLibrary,
   saveCatalogItem, searchMedia, setShelfState
 } from '@/features/library/api';
 import type { Finish, MediaType, SearchHit, Status } from '@/features/library/api';
@@ -19,6 +19,9 @@ import {
 import type { CatalogPage, Filters } from '@/features/library/catalogSearch';
 import { statusLabel, year } from '@/features/library/labels';
 import { FinishDialog } from '@/features/library/FinishDialog';
+import { canUnlove, love, lovedOf, unlove } from '@/features/library/love';
+import { LovedPlaces } from '@/features/discover/LovedPlaces';
+import { DISCOVER_AT } from '@/features/home/homeData';
 import { retryAfter, useNet } from '@/lib/netStatus';
 import { supabase } from '@/lib/supabaseClient';
 import type { OpenSearch } from './openAdd';
@@ -37,6 +40,7 @@ const BIG = 'h-12 cursor-pointer rounded-card px-7 text-lead font-bold transitio
 type Row = {
   key: string;
   type: MediaType;
+  externalId: string | null;
   title: string;
   year: string | null;
   by: string | null;
@@ -60,6 +64,9 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
   /** What was changed here, ahead of either list being asked again. */
   const [mine, setMine] = useState<Record<string, Status | null>>({});
   const [finishing, setFinishing] = useState<Row | null>(null);
+  const [shelf, setShelf] = useState(cachedLibrary);
+  useEffect(() => onLibraryChange(() => setShelf(cachedLibrary())), []);
+  const loved = useMemo(() => (start.love ? lovedOf(shelf) : []), [start.love, shelf]);
   const input = useRef<HTMLInputElement>(null);
   const alive = useRef(true);
 
@@ -103,13 +110,13 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
   const setSave = (key: string, v: Save | null) =>
     alive.current && setSaves(was => ({ ...was, [key]: v }));
 
-  const save = async (row: Row, status: Status, finish?: Finish) => {
-    const again = () => void save(row, status, finish);
+  const save = async (row: Row, status: Status, finish?: Finish, rating?: number | null) => {
+    const again = () => void save(row, status, finish, rating);
     if (!uid) return setSave(row.key, { s: 'fail', go: again });
     setSave(row.key, { s: 'saving' });
     try {
       const id = await row.mediaId();
-      await setShelfState(uid, id, finish ? { status, finished: finish } : { status });
+      await setShelfState(uid, id, finish ? { status, finished: finish, ...(rating && { rating }) } : { status });
       setMine(m => ({ ...m, [row.key]: status }));
       const undo = async () => {
         setSave(row.key, { s: 'saving' });
@@ -134,7 +141,25 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
     }
   };
 
+  const lovedId = (row: Row) =>
+    loved.find(i => row.key === `id:${i.mediaId}` || (i.type === row.type && !!row.externalId && i.externalId === row.externalId))?.mediaId;
+
+  /** "I love it", and pressing it again takes back what it did. */
+  const toggleLove = async (row: Row) => {
+    const on = lovedId(row);
+    if (on !== undefined && !canUnlove(on)) return;
+    setSave(row.key, { s: 'saving' });
+    try {
+      await (on === undefined ? love(await row.mediaId()) : unlove(on));
+      setSave(row.key, null);
+    } catch (e) {
+      console.error('[RateAnything] could not save', row.title, e);
+      setSave(row.key, { s: 'fail', go: () => void toggleLove(row) });
+    }
+  };
+
   const open = async (row: Row) => {
+    if (start.love) return toggleLove(row);
     remember();
     setSave(row.key, { s: 'saving' });
     try {
@@ -156,10 +181,19 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
           {v.s === 'saving' ? <><Spinner label="" /> Saving…</> : v.s === 'saved' ? 'Saved' : <b className="text-coral-soft">Didn’t save</b>}
           {v.go && (
             <button type="button" data-undo={row.key} onClick={v.go} className={SMALL}>
-              {v.s === 'saved' ? 'Undo' : 'Retry'}
+              {v.s === 'saved' ? 'Undo' : 'Try again'}
             </button>
           )}
         </span>
+      );
+    }
+    if (start.love && releaseState(row.releaseDate).released) {
+      const on = lovedId(row);
+      return (
+        <button type="button" aria-pressed={on !== undefined} aria-label={`I love ${row.title}`} disabled={on !== undefined && !canUnlove(on)}
+          onClick={() => void toggleLove(row)} className={on === undefined ? SMALL : `${SMALL} border-mint/60 text-mint`}>
+          I love it
+        </button>
       );
     }
     if (status) return <span className="truncate text-meta font-semibold text-white/65">{statusLabel(status, row.type)}</span>;
@@ -240,6 +274,7 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
       role="dialog"
       aria-modal="true"
       aria-label={deep ? 'Search deeper' : 'Search'}
+      data-tour={start.love ? 'love' : undefined}
       onKeyDown={onKeyDown}
       // below the title bar, so the window can still be moved and closed
       className="fixed inset-x-0 bottom-0 top-7 z-60 flex flex-col bg-ground px-8 pt-5 motion-safe:animate-[stFade_.18s_ease-out_both] min-[1180px]:px-11 min-[1180px]:pt-8"
@@ -262,6 +297,21 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
           className="h-16 min-w-0 flex-1 border-b-2 border-coral bg-transparent text-display font-bold tracking-[-0.035em] text-ink caret-coral outline-none! placeholder:text-white/28 min-[1180px]:h-22 min-[1180px]:text-hero"
         />
       </div>
+
+      {start.love && (
+        <div className="flex shrink-0 items-center gap-5 pb-1 pt-5">
+          <b className="text-[18px] tracking-[-0.01em]">Three things you love</b>
+          <LovedPlaces items={loved} small />
+          <button
+            type="button"
+            disabled={loved.length < DISCOVER_AT}
+            onClick={() => { onClose(); navigate('/discover'); }}
+            className={`ml-auto h-10 min-w-33 rounded-control px-4.5 text-[14px] font-bold ${loved.length < DISCOVER_AT ? 'bg-overlay text-ink/70' : 'cursor-pointer bg-coral text-ink-inverse hover:bg-coral-hover'}`}
+          >
+            {!loved.length ? 'Pick three' : loved.length < DISCOVER_AT ? `${DISCOVER_AT - loved.length} to go` : 'Draw my map'}
+          </button>
+        </div>
+      )}
 
       <div className="relative z-10 my-4 flex shrink-0 items-center justify-between gap-3">
         {deep ? (
@@ -311,7 +361,7 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
       ) : (
         <div data-results className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 pb-14 pt-1 scrollbar-thin [scrollbar-color:rgba(244,239,234,0.2)_transparent]">
           {idle ? (
-            recent.length ? (
+            recent.length && !start.love ? (
               <div className="flex max-w-full flex-col items-start gap-1">
                 <span className="mb-1.5 text-body font-bold text-white/60">Recent</span>
                 {recent.map(r => (
@@ -322,7 +372,7 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
                 ))}
               </div>
             ) : (
-              <Say>Type a title, a studio, a director or an author. Or pick a filter to browse.</Say>
+              <Say>{start.love ? 'Type something you love. Or pick games, movies or books to browse.' : 'Type a title, a studio, a director or an author. Or pick a filter to browse.'}</Say>
             )
           ) : offline ? (
             <Say>You’re offline. This search runs as soon as you’re back.</Say>
@@ -378,9 +428,10 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
           <FinishDialog
             item={finishing}
             onClose={() => setFinishing(null)}
-            onPick={finish => {
+            rating={0}
+            onPick={(finish, stars) => {
               setFinishing(null);
-              void save(finishing, STATUS.finished, finish);
+              void save(finishing, STATUS.finished, finish, stars);
             }}
           />
         </div>
@@ -516,11 +567,11 @@ function SourceColumn({ type, q, f, offline, actions, open }: ListProps & { type
     if (col.s !== 'ok') return [];
     const mine = new Map(shelf.filter(i => i.type === type && i.externalId).map(i => [i.externalId!, i.status]));
     return narrow(col.hits, f.year, f.sort).map(h => ({
-      key: `${type}:${h.externalId}`, type, title: h.title, year: h.year, by: h.developers[0] ?? null,
+      key: `${type}:${h.externalId}`, type, externalId: h.externalId, title: h.title, year: h.year, by: h.developers[0] ?? null,
       // a small thumb needs TMDB's small size, not the 780px poster
       cover: h.cover?.replace('/t/p/w780/', '/t/p/w185/') ?? null,
       releaseDate: h.releaseDate, status: mine.get(h.externalId) ?? null,
-      mediaId: async () => saveCatalogItem(type, SOURCE[type], await enrichHit(type, h))
+      mediaId: () => saveCatalogItem(type, h.externalId)
     }));
   }, [col, shelf, f.year, f.sort, type]);
 

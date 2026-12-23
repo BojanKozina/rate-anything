@@ -5,19 +5,28 @@ import { Seg } from '@/components/Seg';
 import { ChevronLeft, ChevronRight } from '@/components/icons';
 import { CORAL, Cover, QUIET, TOAST, UNDO } from '@/components/controls';
 import { exportMlDebugReport } from '@/features/dev/mlReport';
+import { openAdd } from '@/app/layout/openAdd';
 import { DISCOVER_AT } from '@/features/home/homeData';
 import { forgetCommunity } from '@/features/home/widgets/data';
+import { keyTaken } from '@/components/overlay';
 import { fetchLibrary, libraryOwner, onLibraryChange, removeFromLibrary, shelveMedia } from '@/features/library/api';
 import type { LibraryItem } from '@/features/library/api';
+import { FinishPopup } from '@/features/library/FinishDialog';
+import { useNext, wantState } from '@/features/library/NextPart';
+import { lovedOf } from '@/features/library/love';
+import { useLooseEnds } from '@/features/library/useLooseEnds';
+import type { LooseEnd } from '@/features/library/loose';
 import { errText, statusLabel } from '@/features/library/labels';
 import type { MediaType } from '@/features/library/labels';
 import { STATUS } from '@/features/library/shelf';
 import { setUserViewPreview, useAppStatus, useUserViewPreview } from '@/lib/appStatus';
 import { supabase } from '@/lib/supabaseClient';
 import { LatentMapCanvas } from './LatentMapCanvas';
-import { PickThree } from './PickThree';
+import { LovedStart } from './LovedPlaces';
 import { TasteMap } from './TasteMap';
 import { TasteTvContent } from './TasteTvPage';
+import { NEXT_ID, RING, fetchAround, replaceInRing, ring } from './hub';
+import type { HubSeed } from './hub';
 import { selectBalancedSeeds } from './tasteTv';
 import {
   MEDIUM_HEX,
@@ -36,7 +45,6 @@ import type { ConstellationPick, DiscoverFilter, SvdMapNode } from './api';
 const FILTERS = [['all', 'All'], ['game', 'Games'], ['movie', 'Movies'], ['book', 'Books']] as const;
 const VIEWS = [['map', 'Map'], ['tv', 'Taste TV']] as const;
 const DEV_VIEWS = [['constellation', 'Constellation'], ['map', '2D Taste Map']] as const;
-const LIST: Record<MediaType, string> = { game: 'playlist', movie: 'watchlist', book: 'reading list' };
 const STARS: Record<number, string> = { 5: 'five stars', 4: 'four stars', 3: 'three stars' };
 const EDGE = 'h-10 cursor-pointer rounded-control border border-ink/20 px-[18px] text-[14px] font-bold transition-colors hover:border-ink/50 disabled:opacity-45';
 
@@ -60,10 +68,23 @@ function fly(from: Element | null | undefined, to: Element | null) {
 /** A saved answer is back well before this; past it the server is working the matches out again, and the stars come on. */
 const STARS_AFTER = 600;
 
+/** The map seen from one title. `pool` is everything close to it, `list` what is in the ring. */
+type Hub = { seed: HubSeed; keep: number[]; pool: ConstellationPick[]; list: ConstellationPick[] };
+
+const ALREADY: Record<MediaType, string> = { game: 'Already played it', movie: 'Already seen it', book: 'Already read it' };
+
+/** The next part of a series, as a pick like the others. */
+const nextPick = (z: LooseEnd, seed: HubSeed): ConstellationPick => ({
+  seedId: seed.id, seedTitle: seed.title, seedType: seed.type, seedCover: seed.cover, seedRating: seed.rating,
+  pickId: NEXT_ID, pickTitle: z.next.title, pickType: z.type, pickCover: z.next.cover, pickYear: z.next.releaseDate?.slice(0, 4) ?? '',
+  pickRating: null, match: 0, reason: '', sharedThemes: [], themeScore: 0, tasteScore: 0, svdScore: 0, neuralScore: 0, seedThemes: {}, pickThemes: {}
+});
+
 type DiscoverNavState = {
   filter?: DiscoverFilter;
   view?: 'constellation' | 'map';
   selectedId?: number | null;
+  hub?: Pick<Hub, 'seed' | 'keep'> | null;
   tvDials?: number[];
   tuneSeedTitle?: string;
 };
@@ -111,7 +132,14 @@ export default function DiscoverPage() {
 
   const [filter, setFilter] = useState<DiscoverFilter>(() => navState?.filter ?? 'all');
   const [view, setView] = useState<'constellation' | 'map'>(() => navState?.view ?? 'constellation');
+  /** Your whole map. */
   const [picks, setPicks] = useState<ConstellationPick[]>([]);
+  const [hub, setHub] = useState<Hub | null>(null);
+  /** The title whose picks are on their way. */
+  const [opening, setOpening] = useState<number | null>(() => navState?.hub?.seed.id ?? null);
+  const [hubSel, setHubSel] = useState<number | null>(null);
+  const hubReq = useRef(0);
+  const { ends } = useLooseEnds();
 
   useEffect(() => {
     if (userId && picks.length) {
@@ -125,14 +153,14 @@ export default function DiscoverPage() {
   const [loaderKind, setLoaderKind] = useState<'long' | 'quick'>('quick');
   const [holdLoader, setHoldLoader] = useState(false);
   /** The title "Not interested" just took away, while it can still come back. */
-  const [gone, setGone] = useState<{ pick: ConstellationPick; before: ConstellationPick[] } | null>(null);
+  const [gone, setGone] = useState<{ pick: ConstellationPick; before: ConstellationPick[]; hub: Hub | null; filter: DiscoverFilter } | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [pulling, setPulling] = useState(false);
   const [exportingReport, setExportingReport] = useState(false);
   const [exportNotice, setExportNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
-  const mainRef = useRef<HTMLElement>(null);
+  const mainRef = useRef<HTMLDivElement>(null);
   const panelCover = useRef<HTMLSpanElement>(null);
   const loadReqRef = useRef(0);
   const holdTimerRef = useRef<number | null>(null);
@@ -148,7 +176,7 @@ export default function DiscoverPage() {
       off();
     };
   }, [userId]);
-  const locked = !!items && items.length < DISCOVER_AT && seedParam === null;
+  const locked = !!items && lovedOf(items).length < DISCOVER_AT && seedParam === null;
   const ratingCount = useMemo(() => items && (items.filter(i => i.rating > 0).length || items.length), [items]);
   const seedKinds = useMemo(() => {
     const seeds = items ? selectBalancedSeeds(items, 6) : [];
@@ -267,11 +295,74 @@ export default function DiscoverPage() {
 
   const activeView = isDevView ? view : 'constellation';
 
-  const selectedIndex = useMemo(
-    () => picks.findIndex(p => p.pickId === selectedId),
-    [picks, selectedId]
+  /** The open series the title in the middle belongs to, unless another type is being looked at. */
+  const end = useMemo(
+    () => (hub && ends?.find(z => z.type === hub.seed.type && (filter === 'all' || filter === z.type) && z.parts.some(p => p.mediaId === hub.seed.id))) || null,
+    [hub, ends, filter]
   );
-  const selected = selectedIndex >= 0 ? picks[selectedIndex] : picks[0] ?? null;
+  /** What is on the map right now. */
+  const shown = useMemo(() => {
+    if (!hub) return picks;
+    if (!end) return hub.list;
+    const own = new Set(end.parts.map(p => p.mediaId));
+    return [nextPick(end, hub.seed), ...hub.list.filter(p => !own.has(p.pickId))].slice(0, RING);
+  }, [hub, end, picks]);
+  const wanted = hub ? hubSel : selectedId;
+  const selectedIndex = useMemo(() => shown.findIndex(p => p.pickId === wanted), [shown, wanted]);
+  const selected = selectedIndex >= 0 ? shown[selectedIndex] : shown[0] ?? null;
+  /** The series the selected pick carries on, if it is that pick. */
+  const nextUp = selected?.pickId === NEXT_ID ? end : null;
+
+  const goHub = useCallback(async (seed: HubSeed, keep: number[], sel: number | null = null) => {
+    const req = ++hubReq.current;
+    setOpening(seed.id);
+    setError(null);
+    try {
+      const pool = await fetchAround(seed, libraryOwner());
+      if (req !== hubReq.current) return;
+      if (!pool.length) return setError(`Nothing close to ${seed.title} yet.`);
+      setHubSel(sel);
+      setHub({ seed, keep, pool, list: ring(pool, filterRef.current, keep) });
+    } catch (e) {
+      if (req === hubReq.current) setError(errText(e, `Could not load the picks for ${seed.title}.`));
+    } finally {
+      if (req === hubReq.current) setOpening(null);
+    }
+  }, []);
+  const openHub = (id: number) => {
+    const mine = picks.filter(p => p.seedId === id);
+    const [p] = mine;
+    if (!p || waiting) return;
+    void goHub({ id, title: p.seedTitle, type: p.seedType, cover: p.seedCover, rating: p.seedRating }, mine.map(m => m.pickId));
+  };
+  const leaveHub = useCallback(() => {
+    hubReq.current++;
+    setOpening(null);
+    if (!hub) return;
+    // the same pick stays selected if the big map has it, else that title's first
+    setSelectedId((picks.find(p => p.pickId === hubSel) ?? picks.find(p => p.seedId === hub.seed.id))?.pickId ?? null);
+    setHub(null);
+    const id = hub.seed.id;
+    if (document.activeElement === document.body || document.activeElement?.closest('[data-hub-back],[data-node]'))
+      requestAnimationFrame(() => mainRef.current?.querySelector<HTMLElement>(`[data-key="s${id}"]`)?.focus({ preventScroll: true }));
+  }, [hub, hubSel, picks]);
+
+  const filterRef = useRef(filter);
+  filterRef.current = filter;
+  const changeFilter = (f: DiscoverFilter) => {
+    setFilter(f);
+    setHub(h => h && { ...h, list: ring(h.pool, f, h.keep) });
+  };
+
+  // back from a title's page: the same one is still in the middle
+  const cameWith = useRef(navState?.hub ?? null);
+  useEffect(() => {
+    const was = cameWith.current;
+    cameWith.current = null;
+    if (was) void goHub(was.seed, was.keep, navState?.selectedId ?? null);
+  // only what the page was opened with
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [goHub]);
 
   const themeCompare = useMemo(() => {
     if (!selected) return [];
@@ -291,8 +382,8 @@ export default function DiscoverPage() {
   }, [selected]);
 
   const mediaLinkState = useMemo(
-    () => ({ discover: true, discoverState: { filter, view: activeView, selectedId } }),
-    [filter, activeView, selectedId]
+    () => ({ discover: true, discoverState: { filter, view: activeView, selectedId: wanted, ...(hub && { hub: { seed: hub.seed, keep: hub.keep } }) } }),
+    [filter, activeView, wanted, hub]
   );
 
   const openMedia = useCallback(
@@ -300,31 +391,50 @@ export default function DiscoverPage() {
     [navigate, mediaLinkState]
   );
 
+  const next = useNext(mediaLinkState);
+  const [finishing, setFinishing] = useState(false);
+
   /** Lights the way to a title and carries its cover over to the panel. */
   const choose = useCallback((id: number) => {
     fly(mainRef.current?.querySelector(`[data-node="${id}"] img`), panelCover.current);
-    setSelectedId(id);
-  }, []);
+    (hub ? setHubSel : setSelectedId)(id);
+  }, [hub]);
+
+  /** The panel is a new one for every title: the button that was pressed has its twin there. */
+  const refocus = (part: string) =>
+    requestAnimationFrame(() => {
+      if (document.activeElement === document.body) document.querySelector<HTMLElement>(`[data-part="${part}"]`)?.focus({ preventScroll: true });
+    });
 
   const stepPick = useCallback(
     (delta: -1 | 1) => {
-      if (!picks.length) return;
+      if (!shown.length) return;
       const idx = selectedIndex < 0 ? 0 : selectedIndex;
-      const next = (idx + delta + picks.length) % picks.length;
-      choose(picks[next].pickId);
+      const next = (idx + delta + shown.length) % shown.length;
+      choose(shown[next].pickId);
     },
-    [picks, selectedIndex, choose]
+    [shown, selectedIndex, choose]
   );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || discoverTab !== 'map') return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || discoverTab !== 'map' || keyTaken(e)) return;
       if (e.key === 'ArrowLeft') stepPick(-1);
       else if (e.key === 'ArrowRight') stepPick(1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [stepPick, discoverTab]);
+
+  // before anything else hears it, so an open menu or dialog is still there to be seen, and goes first
+  useEffect(() => {
+    if (!hub || discoverTab !== 'map') return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !document.querySelector('[role="dialog"],[role="menu"]')) leaveHub();
+    };
+    window.addEventListener('keydown', onEsc, true);
+    return () => window.removeEventListener('keydown', onEsc, true);
+  }, [hub, discoverTab, leaveHub]);
 
   const handleAddToShelf = async () => {
     if (!userId || !selected || busyAction) return;
@@ -358,6 +468,28 @@ export default function DiscoverPage() {
   const handleDismiss = async () => {
     if (!selected || busyAction) return;
     const pick = selected;
+    if (hub) {
+      setBusyAction(true);
+      setError(null);
+      try {
+        await dismissRecommendation(pick.pickId, pick.seedId);
+        const list = replaceInRing(hub.list, hub.pool, filter, pick.pickId);
+        const at = hub.list.findIndex(p => p.pickId === pick.pickId);
+        // the map may have moved on to another title, or another type, while this was saving
+        setHub(h => (h?.seed.id === hub.seed.id
+          ? { ...h, list: filterRef.current === filter ? list : h.list.filter(p => p.pickId !== pick.pickId), pool: h.pool.filter(p => p.pickId !== pick.pickId) }
+          : h));
+        setHubSel(s => (s === pick.pickId || s === null ? (list[at] ?? list[0])?.pickId ?? null : s));
+        // it may be on the big map as well
+        setPicks(all => all.filter(p => p.pickId !== pick.pickId));
+        setGone({ pick, before: picks, hub, filter });
+      } catch (e) {
+        setError(errText(e, 'Could not dismiss that recommendation.'));
+      } finally {
+        setBusyAction(false);
+      }
+      return;
+    }
     const before = picks;
     const rest = picks.filter(p => p.pickId !== pick.pickId);
     const req = loadReqRef.current;
@@ -365,9 +497,9 @@ export default function DiscoverPage() {
     setError(null);
     try {
       await dismissRecommendation(pick.pickId, pick.seedId);
-      setPicks(rest);
+      setPicks(all => all.filter(p => p.pickId !== pick.pickId));
       setSelectedId((rest.find(p => p.seedId === pick.seedId) ?? rest[Math.min(selectedIndex, rest.length - 1)])?.pickId ?? null);
-      setGone({ pick, before });
+      setGone({ pick, before, hub: null, filter });
     } catch (e) {
       setError(errText(e, 'Could not dismiss that recommendation.'));
       return;
@@ -392,12 +524,17 @@ export default function DiscoverPage() {
 
   const undoDismiss = async () => {
     if (!gone) return;
-    const { pick, before } = gone;
+    const { pick, before, hub: was, filter: then } = gone;
     setGone(null);
     try {
       await allowRecommendation(pick.pickId);
-      setPicks(before);
-      setSelectedId(pick.pickId);
+      // another type is on the map by now: what was there before does not belong on it
+      if (filterRef.current === then) setPicks(before);
+      else if (!was) return void load(filterRef.current);
+      if (!was) return setSelectedId(pick.pickId);
+      // still looking at the same title: put it back in its place
+      setHub(h => (h?.seed.id === was.seed.id ? { ...was, list: filterRef.current === then ? was.list : ring(was.pool, filterRef.current, was.keep) } : h));
+      setHubSel(pick.pickId);
     } catch (e) {
       setError(errText(e, 'Could not bring that title back.'));
     }
@@ -413,6 +550,8 @@ export default function DiscoverPage() {
       const [top] = await fetchTasteDna(5);
       await refillDiscoverCatalog(targetKind, top?.theme ?? 'Science Fiction');
       await load(filter, 'long');
+    } catch (e) {
+      setError(errText(e, 'Could not look for more titles.'));
     } finally {
       setPulling(false);
     }
@@ -433,12 +572,12 @@ export default function DiscoverPage() {
     }
   };
 
-  const waiting: 'long' | 'quick' | null = pulling ? 'long' : loading || holdLoader ? loaderKind : null;
+  const waiting: 'long' | 'quick' | null = hub ? null : pulling ? 'long' : loading || holdLoader ? loaderKind : null;
 
   if (locked && userId)
     return (
       <div className="h-full overflow-y-auto bg-ground">
-        <PickThree userId={userId} items={items} />
+        <LovedStart items={lovedOf(items)} onOpen={() => openAdd(null, '', true)} />
       </div>
     );
 
@@ -469,7 +608,7 @@ export default function DiscoverPage() {
               {userView ? 'Dev view' : 'Preview as user'}
             </button>
           )}
-          {discoverTab === 'map' && <Seg label="Show" value={filter} options={FILTERS} onPick={setFilter} />}
+          {discoverTab === 'map' && <Seg label="Show" value={filter} options={FILTERS} onPick={changeFilter} />}
         </div>
       </header>
 
@@ -483,8 +622,11 @@ export default function DiscoverPage() {
           />
         </div>
       ) : (
-        <div className="flex min-h-0 flex-1">
-          <main ref={mainRef} aria-busy={waiting ? true : undefined} className="relative flex min-w-0 flex-1 flex-col">
+        <div data-tour="map" className="flex min-h-0 flex-1">
+          <div ref={mainRef} aria-busy={waiting ? true : undefined} className="relative flex min-w-0 flex-1 flex-col">
+            {hub && activeView === 'constellation' && (
+              <button type="button" data-hub-back onClick={leaveHub} className={`${EDGE} absolute left-8 top-2.5 z-4 bg-ground`}>‹ Your whole map</button>
+            )}
             {error && (
               <p role="alert" className="absolute left-8 top-2 z-10 rounded-control bg-raised px-4 py-2.5 text-[14px] text-coral-soft">
                 {error}{' '}
@@ -495,7 +637,7 @@ export default function DiscoverPage() {
                 )}
               </p>
             )}
-            {!waiting && !picks.length ? (
+            {!waiting && !shown.length && !hub ? (
               <div className="flex max-w-130 flex-1 flex-col items-start justify-center gap-3 px-16">
                 <b className="text-[32px] leading-[1.05] tracking-[-0.025em]">No matches here yet</b>
                 <p className="text-[16px] leading-normal text-ink/62">
@@ -518,7 +660,10 @@ export default function DiscoverPage() {
               )
             ) : (
               <TasteMap
-                picks={picks}
+                picks={shown}
+                hub={hub?.seed}
+                busy={opening !== null}
+                onHub={openHub}
                 selectedId={selected?.pickId ?? null}
                 loading={waiting}
                 ratingCount={ratingCount}
@@ -527,12 +672,13 @@ export default function DiscoverPage() {
                 onOpen={openMedia}
               />
             )}
-          </main>
+          </div>
 
           <aside
             aria-label="Picked title"
             className="relative flex w-96 shrink-0 flex-col gap-[18px] overflow-y-auto border-l border-ink/8 px-8 pt-5 [scrollbar-width:none]! max-[1180px]:w-[290px] max-[1180px]:px-5 max-[1180px]:pt-4 [@media(max-height:700px)]:gap-3"
           >
+            <p role="status" className="sr-only">{!waiting && selected?.pickTitle}</p>
             {waiting ? (
               <div aria-hidden className="tmap-panel">{Array.from({ length: 8 }, (_, i) => <i key={i} />)}</div>
             ) : selected && (
@@ -541,40 +687,56 @@ export default function DiscoverPage() {
                 pick={selected}
                 themes={themeCompare}
                 coverRef={panelCover}
-                onStep={picks.length > 1 ? stepPick : undefined}
-                onOpen={() => openMedia(selected.pickType, selected.pickId)}
+                series={nextUp}
+                onStep={shown.length > 1 ? by => { stepPick(by); refocus(`step${by}`); } : undefined}
+                onOpen={() => (nextUp ? void next.open(nextUp) : openMedia(selected.pickType, selected.pickId))}
                 onOpenSeed={() => openMedia(selected.seedType, selected.seedId)}
                 dev={isDevView}
               >
                 <button
                   type="button"
-                  disabled={busyAction}
-                  onClick={() => void handleAddToShelf()}
-                  className={shelvedIds.has(selected.pickId) ? `${EDGE} border-ink bg-ink/10` : `${CORAL} h-10 text-[14px]`}
+                  disabled={busyAction || next.busy !== null}
+                  onClick={() => void (nextUp ? next.want(nextUp) : handleAddToShelf())}
+                  className={(nextUp ? wantState(nextUp).on : shelvedIds.has(selected.pickId)) ? `${EDGE} border-ink bg-ink/10` : `${CORAL} h-10 text-[14px]`}
                 >
-                  {shelvedIds.has(selected.pickId)
-                    ? `✓ On your ${LIST[selected.pickType]}`
+                  {nextUp
+                    ? `${wantState(nextUp).on ? '✓ ' : ''}${wantState(nextUp).label}`
+                    : shelvedIds.has(selected.pickId)
+                    ? '✓ On your list'
                     : statusLabel(STATUS.notStarted, selected.pickType)}
                 </button>
                 <div className="flex gap-2.5">
-                  <button type="button" onClick={() => openMedia(selected.pickType, selected.pickId)} className={`${EDGE} flex-1`}>Details</button>
-                  <button type="button" onClick={() => switchDiscoverTab('tv', selected.pickId, selected.pickTitle)} className={`${EDGE} flex-1`}>
-                    Tune TV
+                  <button type="button" onClick={() => (nextUp ? void next.open(nextUp) : openMedia(selected.pickType, selected.pickId))} className={`${EDGE} flex-1`}>Details</button>
+                  <button type="button" onClick={() => (nextUp ? void next.run(nextUp, 'Could not open that in Taste TV.', async () => switchDiscoverTab('tv', await next.idOf(nextUp), nextUp.next.title)) : switchDiscoverTab('tv', selected.pickId, selected.pickTitle))} className={`${EDGE} flex-1 whitespace-nowrap px-1!`}>
+                    Tune Taste TV
                   </button>
                 </div>
                 <button
                   type="button"
-                  disabled={busyAction}
-                  onClick={() => void handleDismiss()}
+                  disabled={busyAction || next.busy !== null}
+                  data-part="no"
+                  onClick={() => (nextUp ? setFinishing(true) : void handleDismiss().then(() => refocus('no')))}
                   className="h-[34px] cursor-pointer text-[14px] font-bold text-ink/72 hover:text-ink"
                 >
-                  Not interested
+                  {nextUp ? ALREADY[nextUp.type] : 'Not interested'}
                 </button>
               </Panel>
             )}
           </aside>
         </div>
       )}
+      {finishing && nextUp && (
+        <FinishPopup
+          item={{ title: nextUp.next.title, type: nextUp.type, releaseDate: nextUp.next.releaseDate, cover: nextUp.next.cover }}
+          onClose={() => setFinishing(false)}
+          rating={0}
+          onPick={(f, stars) => {
+            setFinishing(false);
+            void next.finish(nextUp, f, stars);
+          }}
+        />
+      )}
+      {next.toast}
       {gone && (
         <div role="status" className={TOAST}>
           We won’t suggest {gone.pick.pickTitle} again
@@ -585,8 +747,13 @@ export default function DiscoverPage() {
   );
 }
 
-function Panel({ pick, themes, coverRef, onStep, onOpen, onOpenSeed, dev, children }: {
+/** "the Red Rising Saga", but "Dishonored". */
+const partOf = (name: string) => (/^the /i.test(name) || !/saga|trilogy/i.test(name) ? name : `the ${name}`);
+
+function Panel({ pick, series, themes, coverRef, onStep, onOpen, onOpenSeed, dev, children }: {
   pick: ConstellationPick;
+  /** Set when the pick is the next part of this series. */
+  series: LooseEnd | null;
   themes: { name: string; seed: number; pick: number }[];
   coverRef: React.Ref<HTMLSpanElement>;
   onStep?: (by: -1 | 1) => void;
@@ -598,7 +765,7 @@ function Panel({ pick, themes, coverRef, onStep, onOpen, onOpenSeed, dev, childr
 }) {
   const colour = MEDIUM_HEX[pick.pickType];
   const shared = pick.sharedThemes.slice(0, 2).map(t => t.toLowerCase()).join(' and ');
-  const step = 'flex h-8 w-9 cursor-pointer items-center justify-center rounded-[7px] border border-ink/20 transition-colors hover:border-ink/50';
+  const step = 'flex h-8 w-9 cursor-pointer items-center justify-center rounded-control border border-ink/20 transition-colors hover:border-ink/50';
   // each part follows the cover in
   const part = (i: number) => ({ className: 'tmap-part', style: { animationDelay: `${90 + i * 45}ms` } });
   return (
@@ -611,40 +778,49 @@ function Panel({ pick, themes, coverRef, onStep, onOpen, onOpenSeed, dev, childr
           </span>
           {onStep && (
             <span className="flex gap-2">
-              <button type="button" aria-label="Previous match" onClick={() => onStep(-1)} className={step}><ChevronLeft size={12} /></button>
-              <button type="button" aria-label="Next match" onClick={() => onStep(1)} className={step}><ChevronRight size={12} /></button>
+              <button type="button" aria-label="Previous match" data-part="step-1" onClick={() => onStep(-1)} className={step}><ChevronLeft size={12} /></button>
+              <button type="button" aria-label="Next match" data-part="step1" onClick={() => onStep(1)} className={step}><ChevronRight size={12} /></button>
             </span>
           )}
         </div>
       </div>
-      <span ref={coverRef} className="w-46 shrink-0 [@media(max-height:700px)]:w-23">
+      {/* in a low window the name stands beside its cover, which leaves room for the themes */}
+      <div className="contents [@media(max-height:700px)]:flex [@media(max-height:700px)]:items-start [@media(max-height:700px)]:gap-3.5">
+      <span ref={coverRef} className="w-46 shrink-0 [@media(max-height:700px)]:w-18">
         <button type="button" aria-label={`Open ${pick.pickTitle}`} onClick={onOpen} className="block w-full cursor-pointer">
-          <Cover src={pick.pickCover} alt={pick.pickTitle} className="aspect-3/4 w-full rounded-[7px] ring-1 ring-ink/13" />
+          <Cover src={pick.pickCover} alt={pick.pickTitle} className="aspect-3/4 w-full rounded-control ring-1 ring-ink/13" />
         </button>
       </span>
       <div {...part(1)}>
-        <h2 title={pick.pickTitle} className="line-clamp-4 pb-[.1em] text-[32px] font-bold leading-[1.05] tracking-[-0.025em] [overflow-wrap:anywhere] max-[1180px]:text-[24px]">{pick.pickTitle}</h2>
+        <h2 title={pick.pickTitle} className="line-clamp-4 pb-[.1em] text-[32px] font-bold leading-[1.05] tracking-[-0.025em] [overflow-wrap:anywhere] max-[1180px]:text-[22px]">{pick.pickTitle}</h2>
+      </div>
       </div>
       <div {...part(2)}>
         <p className="text-[16px] leading-normal text-ink/62">
+          {series ? <>You finished <b className="text-ink">{series.last.title}</b>, so this comes next. {MEDIUM_NAME[series.type]} {series.next.position} in {partOf(series.name)}.</> : <>
           {pick.seedRating > 0 ? 'You gave ' : 'You have '}
           <button type="button" onClick={onOpenSeed} className="cursor-pointer text-left font-bold text-ink hover:text-coral">{pick.seedTitle}</button>
           {pick.seedRating > 0 ? ` ${STARS[pick.seedRating] ?? `${pick.seedRating} stars`}.` : ' on your shelves.'}
-          {shared ? ` They share ${shared}.` : ` ${pick.reason}`}
+          {shared ? ` They share ${shared}.` : ` ${pick.reason}`}</>}
         </p>
       </div>
       {themes.length > 0 && (
         <div {...part(3)}>
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-2">
+            <p aria-hidden className="flex gap-4 text-[13px] text-ink/62">
+              {[['rgba(244,239,234,.6)', pick.seedTitle], [colour, pick.pickTitle]].map(([c, name]) => (
+                <span key={c} className="flex min-w-0 items-center gap-1.5"><i className="h-[5px] w-3.5 shrink-0 rounded" style={{ background: c }} /><span className="truncate">{name}</span></span>
+              ))}
+            </p>
             {themes.map(t => (
-              <div key={t.name} className="text-[14px] font-bold">
-                {t.name}
+              <div key={t.name} className="grid grid-cols-[minmax(0,1fr)_55%] items-center gap-x-3 text-[14px] font-bold">
+                <span title={t.name} className="row-span-2 truncate">{t.name}</span>
                 {([[t.seed, 'rgba(244,239,234,.6)', pick.seedTitle], [t.pick, colour, pick.pickTitle]] as const).map(([v, c, whose]) => (
                   <span
                     key={c}
                     role="img"
                     aria-label={`${whose}: ${Math.round(v * 100)}%`}
-                    className="mt-[3px] block h-[5px] overflow-hidden rounded bg-ink/9 first-of-type:mt-1.5"
+                    className="my-px block h-[5px] overflow-hidden rounded bg-ink/9"
                   >
                     <span className="block h-full" style={{ width: `${Math.min(100, v * 100)}%`, background: c }} />
                   </span>
@@ -654,7 +830,7 @@ function Panel({ pick, themes, coverRef, onStep, onOpen, onOpenSeed, dev, childr
           </div>
         </div>
       )}
-      {dev && (
+      {dev && !series && (
         <dl className="grid grid-cols-[1fr_auto] gap-1 text-micro text-ink/62">
           <dt className="font-bold text-ink">ML breakdown</dt><dd>{pick.match}% match</dd>
           {([['Neural plot', pick.neuralScore], ['Theme cosine', pick.themeScore], ['Joint LSA', pick.svdScore], ['Taste DNA', pick.tasteScore]] as const).map(([l, v]) => (
@@ -662,7 +838,7 @@ function Panel({ pick, themes, coverRef, onStep, onOpen, onOpenSeed, dev, childr
           ))}
         </dl>
       )}
-      <div className="sticky bottom-0 mt-auto flex flex-col gap-2.5 bg-ground pb-6 pt-3">{children}</div>
+      <div className="sticky bottom-0 mt-auto flex flex-col gap-2.5 bg-ground pb-6 pt-3 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:pb-2">{children}</div>
     </>
   );
 }

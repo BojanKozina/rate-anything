@@ -1,9 +1,12 @@
-import { useEffect, useMemo, useRef } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import { Cover } from '@/components/controls';
+import { useCovered } from '@/app/layout/openAdd';
 import { useReducedMotion } from '@/components/motion';
 import type { MediaType } from '@/features/library/labels';
 import { MEDIUM_HEX, MEDIUM_NAME } from './api';
 import type { ConstellationPick } from './api';
+import { NEXT_ID } from './hub';
+import type { HubSeed } from './hub';
 
 /** One cover on the map. `par` is the index of the title it grew out of, or -1 for You. */
 export type MapNode = {
@@ -17,6 +20,9 @@ export type MapNode = {
   /** Its own drift, and how far its thread bows. */
   ph: number;
   bend: number;
+  /** Seen from one title: the one in the middle, and the next part of its series. */
+  hub?: boolean;
+  next?: boolean;
 };
 
 /** The same numbers every visit, so the sky and the threads never jump between loads. */
@@ -56,6 +62,20 @@ export function layoutMap(picks: readonly ConstellationPick[], kinds: readonly M
   return nodes;
 }
 
+/** One title in the middle and its picks in a ring, clockwise from the top. */
+export function layoutHub(seed: HubSeed, picks: readonly ConstellationPick[]): MapNode[] {
+  const loose = (i: number) => ({ ph: (i * 1.7) % 6.28, bend: (i % 2 ? -1 : 1) * 0.09 });
+  return [
+    // the same keys as on the big map, so a cover on both glides from one to the other
+    { id: seed.id, title: seed.title, type: seed.type, cover: seed.cover, key: `s${seed.id}`, ang: 0, par: -1, hub: true, ...loose(0) },
+    ...picks.map((p, i): MapNode => ({
+      id: p.pickId, title: p.pickTitle, type: p.pickType, cover: p.pickCover,
+      key: p.pickId === NEXT_ID ? `n${p.pickTitle}` : `p${p.pickId}`,
+      ang: -90 + (i * 360) / picks.length, par: 0, next: p.pickId === NEXT_ID, ...loose(i + 1)
+    }))
+  ];
+}
+
 type P2 = [number, number];
 type Curve = [P2, P2, P2];
 /** load: stars joining up. in: covers growing out of them. out / skel / fill: the grey outline between two maps. */
@@ -67,32 +87,83 @@ const pop = (k: number) => (k <= 0 ? 0 : 1 + 2.4 * Math.pow(k - 1, 3) + 1.4 * Ma
 const at = ([a, b, c]: Curve, u: number): P2 =>
   [0, 1].map(i => (1 - u) ** 2 * a[i] + 2 * (1 - u) * u * b[i] + u * u * c[i]) as P2;
 const LOOP = 9.4;
+/** How long covers take to change places between two maps. */
+const SWAP = 1250;
+type Swap = { t0: number; from: Map<string, [number, number, number]>; into: boolean; same: boolean };
+const widthOf = (n: MapNode, hubW: number) => (n.hub ? hubW : n.next || n.par < 0 ? 66 : 54);
+const hubWidth = () => (window.innerWidth < 1180 ? 84 : 104);
 
-export function TasteMap({ picks, selectedId, loading, ratingCount, seedKinds, onSelect, onOpen }: {
+export function TasteMap({ picks, hub = null, busy = false, selectedId, loading, ratingCount, seedKinds, onSelect, onHub, onOpen }: {
   picks: ConstellationPick[];
+  /** The title in the middle, or null for the whole map. */
+  hub?: HubSeed | null;
+  /** The picks round a title are on their way. */
+  busy?: boolean;
   selectedId: number | null;
   /** long: the matches are being worked out again, stars and captions. quick: a grey outline while a saved map loads. */
   loading: 'long' | 'quick' | null;
   ratingCount: number | null;
   seedKinds?: MediaType[];
   onSelect: (pickId: number) => void;
+  /** One of your own titles was pressed on the big map. */
+  onHub: (seedId: number) => void;
   onOpen: (type: MediaType, id: number) => void;
 }) {
   const reduced = useReducedMotion();
-  const nodes = useMemo(() => layoutMap(picks, seedKinds), [picks, seedKinds]);
+  const covered = useCovered();
+  const rest = useRef(covered);
+  const wake = useRef(() => {});
+  const nodes = useMemo(() => (hub ? layoutHub(hub, picks) : layoutMap(picks, seedKinds)), [hub, picks, seedKinds]);
   const sel = nodes.findIndex(n => n.par >= 0 && n.id === selectedId);
   const real = picks.length > 0;
 
   const box = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   /** What the drawing loop reads; React renders the covers, the loop moves them. */
-  const live = useRef({ nodes, sel, ph: 'map' as Phase, t0: 0, from: 0, pickedAt: 0 });
+  const live = useRef({
+    nodes, sel, hub: null as number | null, ph: 'map' as Phase, t0: 0, from: 0, pickedAt: 0,
+    at: new Map<string, [number, number, number]>(), els: new Map<string, HTMLElement>(), swap: null as Swap | null
+  });
   live.current.nodes = nodes;
+  const hubId = hub?.id ?? null;
+  const hubW = hubWidth();
+
+  // The map changed under the same covers: what stays glides, what left fades out where it was, the rest grows in.
+  useLayoutEffect(() => {
+    const l = live.current;
+    const map = box.current;
+    if (!map) return;
+    const els = new Map([...map.querySelectorAll<HTMLElement>('[data-key]')].map(el => [el.dataset.key!, el]));
+    const moved = els.size !== l.els.size || [...els.keys()].some(k => !l.els.has(k)) || l.hub !== hubId;
+    if (moved && !reduced && !loading && l.ph === 'map' && l.at.size) {
+      l.swap = { t0: performance.now(), from: new Map(l.at), into: hubId !== null, same: l.hub === hubId };
+      for (const [k, el] of l.els) {
+        const p = l.at.get(k);
+        if (els.has(k) || !p) continue;
+        const ghost = el.cloneNode(true) as HTMLElement;
+        for (const a of ['data-node', 'data-key']) ghost.removeAttribute(a);
+        ghost.setAttribute('aria-hidden', 'true');
+        ghost.tabIndex = -1;
+        ghost.style.pointerEvents = 'none';
+        map.append(ghost);
+        const to = `translate(${p[0]}px,${p[1]}px)`;
+        const run = ghost.animate(
+          [{ transform: to, opacity: 1 }, { transform: `${to} scale(${hubId !== null ? 0.9 : 0.4})`, opacity: 0 }],
+          { duration: 300, easing: 'ease-in', fill: 'forwards' }
+        );
+        run.onfinish = run.oncancel = () => ghost.remove();
+      }
+    }
+    l.els = els;
+    l.hub = hubId;
+  }, [nodes, hubId, reduced, loading]);
 
   useEffect(() => {
     live.current.sel = sel;
-    live.current.pickedAt = performance.now();
-  }, [sel]);
+    // into another map the thread waits until the covers have arrived
+    const s = live.current.swap;
+    live.current.pickedAt = performance.now() + (s && !s.same && performance.now() - s.t0 < 100 ? 620 : 0);
+  }, [sel, hubId]);
 
   useEffect(() => {
     const l = live.current;
@@ -165,6 +236,41 @@ export function TasteMap({ picks, selectedId, loading, ratingCount, seedKinds, o
           h / 2 - 8 + Math.sin(a) * ry + Math.cos(T * 0.42 + n.ph) * 3.5 + M.y * k
         ];
       });
+      const middle = !!N[0]?.hub;
+      const hw = hubWidth();
+      if (middle)
+        N.forEach((n, i) => {
+          const a = (n.ang * Math.PI) / 180;
+          const x = n.hub ? 0 : Math.cos(a) * Math.min(w * 0.37, 430);
+          const y = n.hub ? 0 : Math.sin(a) * h * (w < 760 ? 0.34 : 0.36) + 8;
+          const [k, drift] = n.hub ? [8, 0] : [18, 3.5];
+          pos[i] = [
+            w / 2 + x + Math.sin(T * 0.5 + n.ph) * drift + M.x * k,
+            h / 2 - 8 + y + Math.cos(T * 0.42 + n.ph) * drift + M.y * k
+          ];
+          // the title sits above a cover up here, so it needs room under the edge and the back button
+          if (n.next) pos[i][1] = Math.max(pos[i][1], w < 760 ? 76 : 116);
+          else if (w >= 760 && !n.hub) pos[i][1] = Math.max(pos[i][1], 142);
+        });
+
+      // where each cover is while two maps change places: its size, how solid it is, and its thread
+      if (l.swap && (reduced || l.ph !== 'map' || now - l.swap.t0 > SWAP)) l.swap = null;
+      const S = l.swap;
+      const ms = S ? now - S.t0 : 0;
+      const calm = S && !S.same ? io(clamp(ms / 620)) : 1;
+      const home = [...pos];
+      const moving = S && N.map((n, i): [number, number, number] => {
+        const f = S.from.get(n.key);
+        const size = widthOf(n, hw);
+        const e = f ? io(clamp((ms - (n.hub ? 0 : 60)) / 620)) : 1 - Math.pow(1 - clamp((ms - 230 - (i % 10) * 38) / 520), 3);
+        const c: P2 = [w / 2, h / 2 - 8];
+        // new picks come out of the title in the middle, and the big map closes in from outside
+        const s = f ?? (S.into ? (S.same ? home[i] : pos[0]) : S.same ? home[i] : [c[0] + (home[i][0] - c[0]) * 1.18, c[1] + (home[i][1] - c[1]) * 1.18]);
+        pos[i] = [s[0] + (home[i][0] - s[0]) * e, s[1] + (home[i][1] - s[1]) * e];
+        const z = f ? f[2] / size : 0.35;
+        return [z + (1 - z) * e, f ? 1 : clamp(e * 2), f ? calm : e];
+      });
+      l.at = new Map(N.map((n, i) => [n.key, [pos[i][0], pos[i][1], widthOf(n, hw) * (moving ? moving[i][0] : 1)]]));
       const curves = N.map((n, i): Curve => {
         const a = n.par < 0 ? you : pos[n.par];
         const b = pos[i];
@@ -246,8 +352,8 @@ export function TasteMap({ picks, selectedId, loading, ratingCount, seedKinds, o
           : 0.22 * (reduced ? 1 : io(clamp(t / 0.7)) * (lt > 8 ? 1 - io((lt - 8) / 1.4) : 1));
         if (ph === 'in' && t > 1.4) Object.assign(l, { ph: 'map', pickedAt: now });
       } else if (ph === 'map') {
-        threads(() => 1);
-        N.forEach((_, i) => show(i, 1, 1));
+        threads(i => (N[i].hub ? 0 : moving ? moving[i][2] : 1));
+        N.forEach((_, i) => show(i, moving ? moving[i][0] : 1, moving ? moving[i][1] : 1));
       } else {
         const wave = ((T * 300) % (far + 260)) - 110;
         const seen = N.map((_, i) =>
@@ -286,10 +392,13 @@ export function TasteMap({ picks, selectedId, loading, ratingCount, seedKinds, o
       const pick = N[l.sel];
       if (l.ph === 'map' && pick) {
         const e = reduced ? 1 : clamp((now - l.pickedAt) / 760);
-        const legs: [Curve, string, number][] = [
-          [curves[pick.par], MEDIUM_HEX[N[pick.par].type], io(clamp(e * 2))],
-          [curves[l.sel], MEDIUM_HEX[pick.type], io(clamp(e * 2 - 1))]
-        ];
+        // from the title in the middle there is only the one leg
+        const legs: [Curve, string, number][] = middle
+          ? [[curves[l.sel], MEDIUM_HEX[pick.type], io(e)]]
+          : [
+              [curves[pick.par], MEDIUM_HEX[N[pick.par].type], io(clamp(e * 2))],
+              [curves[l.sel], MEDIUM_HEX[pick.type], io(clamp(e * 2 - 1))]
+            ];
         c.lineCap = 'round';
         c.lineWidth = 3;
         c.globalAlpha = 1;
@@ -298,24 +407,26 @@ export function TasteMap({ picks, selectedId, loading, ratingCount, seedKinds, o
           c.strokeStyle = colour;
           trace(part(q, k));
         }
-        if (!reduced) {
+        if (!reduced && now >= l.pickedAt) {
           const cycle = (((now - l.pickedAt - 760) / 3200) % 1) * 2;
-          const leg = e < 1 ? Number(e >= 0.5) : Number(cycle >= 1);
+          const leg = middle ? 0 : e < 1 ? Number(e >= 0.5) : Number(cycle >= 1);
           dot(...at(legs[leg][0], e < 1 ? legs[leg][2] : io(cycle % 1)), 5, '#F4EFEA', 1);
         }
       }
       c.globalAlpha = 1;
 
       const y = map.querySelector<HTMLElement>('[data-you]')!;
-      y.style.transform = `translate(${you[0]}px,${you[1]}px) scale(${youZ})`;
+      const there = middle ? (S && !S.same ? 1 - calm : 0) : S && !S.same ? calm : 1;
+      y.style.transform = `translate(${you[0]}px,${you[1]}px) scale(${youZ * there})`;
       y.style.color = youZ < 0.6 ? 'transparent' : '';
       raf = 0;
-      if (!reduced && !document.hidden) raf = requestAnimationFrame(draw);
+      if (!reduced && !document.hidden && !rest.current) raf = requestAnimationFrame(draw);
     };
 
     const again = () => {
       if (!raf && !document.hidden) raf = requestAnimationFrame(draw);
     };
+    wake.current = again;
     again();
     const ro = new ResizeObserver(again);
     ro.observe(map);
@@ -330,6 +441,12 @@ export function TasteMap({ picks, selectedId, loading, ratingCount, seedKinds, o
   // with motion off nothing loops, so each change draws its own frame
   }, [reduced, ...(reduced ? [nodes, sel, loading] : [null, null, null])]);
 
+  // the search is over the map: nobody sees it move
+  useEffect(() => {
+    rest.current = covered;
+    if (!covered) wake.current();
+  }, [covered]);
+
   const captions = [
     ratingCount ? `Reading your ${ratingCount} ${ratingCount === 1 ? 'rating' : 'ratings'}…` : 'Reading your ratings…',
     'Finding shared themes…',
@@ -338,10 +455,10 @@ export function TasteMap({ picks, selectedId, loading, ratingCount, seedKinds, o
   const path = sel >= 0 ? [sel, nodes[sel].par] : [];
 
   return (
-    <div ref={box} className="tmap" data-ph={loading ?? 'map'} data-s="0" aria-busy={!!loading || undefined}>
+    <div ref={box} className="tmap" data-hub={hub ? '' : undefined} data-ph={loading ?? 'map'} data-s="0" aria-busy={!!loading || undefined}>
       <canvas ref={canvas} aria-hidden="true" />
       <span data-you className="tmap-you">You</span>
-      {loading === 'quick' && <div className="tmap-bar" role="status" aria-label="Updating your map"><i /></div>}
+      {(loading === 'quick' || busy) && <div className="tmap-bar" role="status" aria-label="Updating your map"><i /></div>}
       {loading === 'long' && (
         <div className="tmap-cap" role="status" aria-label="Drawing your map">
           <span>{captions.map(l => <b key={l}>{l}</b>)}</span>
@@ -351,32 +468,43 @@ export function TasteMap({ picks, selectedId, loading, ratingCount, seedKinds, o
       {nodes.map((n, i) => {
         const seed = n.par < 0;
         const on = i === sel;
-        const mine = seed ? picks.filter(p => p.seedId === n.id) : [];
+        const width = widthOf(n, hubW);
         return (
           <button
             key={n.key}
             type="button"
             data-node={n.id}
-            data-lit={path.includes(i)}
+            data-key={n.key}
+            data-lit={path.includes(i) || !!n.hub}
+            data-seed={seed || undefined}
+            // above the cover in the upper part, so the threads don't run through the words
+            data-up={(hub && !seed && Math.sin((n.ang * Math.PI) / 180) < -0.3) || undefined}
             aria-pressed={seed ? undefined : on}
             tabIndex={real && !loading ? 0 : -1}
             aria-hidden={!real || !!loading || undefined}
-            aria-label={`${n.title}, ${MEDIUM_NAME[n.type].toLowerCase()}${seed ? ' you like' : ''}`}
+            aria-label={`${n.title}, ${MEDIUM_NAME[n.type].toLowerCase()}${n.hub ? ', open details' : seed ? ' you like, show its picks' : n.next ? ', next in the series' : ''}`}
             onClick={() => {
-              // a second press opens it, so the keyboard can get there too
-              if (on || (seed && path.includes(i))) onOpen(n.type, n.id);
-              else onSelect(seed ? mine[0].pickId : n.id);
+              // a quick second click must not land on whatever just arrived under the pointer
+              const s = live.current.swap;
+              if (s && !s.same) return;
+              if (seed && !n.hub) onHub(n.id);
+              // a second press opens a pick, so the keyboard can get there too
+              else if (on || n.hub) onOpen(n.type, n.id);
+              else onSelect(n.id);
             }}
             className="tmap-node"
-            style={{ marginTop: seed ? -44 : -36 }}
+            style={{ marginTop: (-width * 2) / 3 }}
           >
             <Cover
               src={n.cover}
               alt={n.title}
-              className={`${seed ? 'h-22 w-16.5' : 'h-18 w-13.5'} rounded-[5px]`}
-              style={on ? { boxShadow: `0 0 0 3px ${MEDIUM_HEX[n.type]}` } : undefined}
+              className="aspect-3/4 rounded-[5px]"
+              style={{ width, boxShadow: on ? `0 0 0 3px ${MEDIUM_HEX[n.type]}` : undefined }}
             />
-            <span>{n.title}</span>
+            <span className="tmap-label">
+              {n.next && <em>Next in the series</em>}
+              <span>{n.title}</span>
+            </span>
           </button>
         );
       })}

@@ -2,7 +2,7 @@ import { Check } from '@/components/icons';
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { BTN, FIELD, LABEL, TOGGLE, Header, Note, Pane, border } from './authUi';
+import { BTN, FIELD, LABEL, TOGGLE, Header, Note, Pane, border, focusBad } from './authUi';
 
 type Props = { active: boolean; onDone: () => void };
 
@@ -34,7 +34,7 @@ export default function ResetPane({ active, onDone }: Props) {
     e.preventDefault();
     setTried(true);
     setErr('');
-    if (errs.pw || errs.pw2) return;
+    if (errs.pw || errs.pw2) return void focusBad(e.currentTarget as HTMLElement);
     setLoading(true);
     // verifyOtp on the previous screen left a recovery session, which is what authorises this
     const { error } = await supabase.auth.updateUser({ password: pw });
@@ -78,7 +78,7 @@ export default function ResetPane({ active, onDone }: Props) {
           <Note msg={bad('pw2')} bad />
         </label>
 
-        <Note msg={err} bad />
+        <Note msg={err} bad alert />
 
         <button type="submit" disabled={loading || done} className={BTN}>
           {done ? (

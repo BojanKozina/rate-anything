@@ -91,7 +91,7 @@ export function Favourites({ favs, mine, onOpen, onRemove, onPick }: {
             key={`pick${i}`}
             type="button"
             onClick={() => onPick(favs.length + i)}
-            className="flex aspect-3/4 w-full cursor-pointer flex-col items-start rounded-[9px] border-2 border-dashed border-ink/20 p-4 text-left text-[19px] font-bold transition-colors hover:border-ink/45 max-[1180px]:text-[16px]"
+            className="flex aspect-3/4 w-full cursor-pointer flex-col items-start rounded-card border-2 border-dashed border-ink/20 p-4 text-left text-[18px] font-bold transition-colors hover:border-ink/45 max-[1180px]:text-[16px]"
           >
             <span aria-hidden className="mb-auto text-[44px] font-light leading-none">+</span>
             Pick one
@@ -148,7 +148,7 @@ export function Diary({ items, reviews, year, years, onYear, onOpen, mine, usern
           <span role="group" aria-label="Show" className="flex gap-5.5">
             {FILTERS.map(([v, label]) => (
               <button key={v} type="button" aria-pressed={type === v} onClick={() => setType(v)}
-                      className={`cursor-pointer text-[15px] font-bold transition-colors ${type === v ? 'text-ink' : 'text-ink/58 hover:text-ink'}`}>
+                      className={`min-w-6 cursor-pointer py-1 text-[15px] font-bold transition-colors ${type === v ? 'text-ink' : 'text-ink/58 hover:text-ink'}`}>
                 {label}
               </button>
             ))}
@@ -285,7 +285,7 @@ function Months({ months, year, onOpen }: { months: ReturnType<typeof diary>['mo
     return (
       <section key={month} aria-label={name} className="mb-3 border-b border-ink/9 pb-5.5 pt-1.5 last:border-b-0">
         <div className="mb-3 flex min-h-10 items-center justify-between gap-4">
-          <h3 className="text-[21px] font-bold tracking-[-0.015em]">{name} <span className={`text-[15px] font-semibold ${DIM}`}>{items.length}</span></h3>
+          <h3 className="text-[20px] font-bold tracking-[-0.015em]">{name} <span className={`text-[15px] font-semibold ${DIM}`}>{items.length}</span></h3>
           {long && <button type="button" onClick={() => flip(month)} className={LINK}>{open ? 'Show less' : `Show all ${items.length}`}</button>}
         </div>
         <div className="grid grid-cols-[repeat(auto-fill,96px)] gap-x-4 gap-y-5">
@@ -300,7 +300,7 @@ function Months({ months, year, onOpen }: { months: ReturnType<typeof diary>['mo
           {rest > 0 && (
             <button type="button" onClick={() => flip(month)} aria-label={`Show ${rest} more from ${name}`}
                     className="flex h-32 cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed border-ink/20 text-[14px] text-ink/70 transition-colors hover:border-ink/45">
-              <b className="text-[19px] text-ink">+{rest}</b>more
+              <b className="text-[18px] text-ink">+{rest}</b>more
             </button>
           )}
         </div>
@@ -326,7 +326,7 @@ function BestOf({ slides, label, onOpen }: { slides: ReturnType<typeof bestOf>; 
       </button>
       <div key={item.mediaId} aria-live="polite" className="flex min-w-0 flex-1 flex-col gap-1.5 text-[15px]">
         <span {...slide(1)}><span className={DIM}>{label}</span></span>
-        <span {...slide(2)}><b className="line-clamp-2 pb-[.06em] text-[32px] leading-[1.08] tracking-[-0.03em] max-[1180px]:text-[24px]">{item.title}</b></span>
+        <span {...slide(2)}><b className="line-clamp-2 pb-[.06em] text-[32px] leading-[1.08] tracking-[-0.03em] max-[1180px]:text-[22px]">{item.title}</b></span>
         <span {...slide(3)}>
           <span className="flex items-center gap-2 whitespace-nowrap text-ink/75">
             <Dot type={item.type} />{TYPE_NAME[item.type]}, {dayText(item.finishedAt, item.finishedPrecision)} <Stars n={item.rating} size={15} />
@@ -361,7 +361,7 @@ function YearPicker({ items, year, years, onYear }: { items: LibraryItem[]; year
       <button type="button" aria-label="Previous year" disabled={i >= list.length - 1} onClick={() => onYear(list[i + 1])} className={ARROW}>‹</button>
       <span className="relative" onBlur={closeOnFocusOut(() => open && setOpen(false))}>
         <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={open} aria-label={`Year: ${year}`} onClick={() => setOpen(o => !o)}
-                className="flex h-10 cursor-pointer items-center gap-2 rounded-control px-2 text-[27px] font-bold tracking-[-0.02em] tabular-nums transition-colors hover:bg-ink/7">
+                className="flex h-10 cursor-pointer items-center gap-2 rounded-control px-2 text-[26px] font-bold tracking-[-0.02em] tabular-nums transition-colors hover:bg-ink/7">
           {year}
           <ChevronDown size={12} />
         </button>

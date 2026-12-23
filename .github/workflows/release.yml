@@ -28,7 +28,8 @@ jobs:
           dotnet-version: '8.0.x'
 
       - name: Install Velopack CLI
-        run: dotnet tool install -g vpk
+        # the same version as the velopack library in CMakeLists.txt
+        run: dotnet tool install -g vpk --version 1.2.161
 
       - name: Setup MSVC
         uses: ilammy/msvc-dev-cmd@v1
@@ -42,6 +43,9 @@ jobs:
           VITE_SUPABASE_PUBLISHABLE_KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
         run: |
           npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm test
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build
 
       - name: Configure & build desktop app

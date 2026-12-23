@@ -29,6 +29,7 @@ if(WIN32)
     FetchContent_Declare(
         velopack
         URL https://github.com/velopack/velopack/releases/download/1.2.161/velopack_libc_1.2.161.zip
+        URL_HASH SHA256=31de8f2cf05a47bd5328a9f98b0c41aec1582156f6075f1058b26941f7f17c20
         DOWNLOAD_EXTRACT_TIMESTAMP TRUE
     )
     FetchContent_MakeAvailable(velopack)

@@ -18,12 +18,11 @@ import {
   STATUS_ORDER,
   cacheCover,
   castPhoto,
-  detailError,
   enrichThinCatalogDetail,
   errText,
   fetchGameDetail,
   finishedLabel,
-  openSeriesBook,
+  saveCatalogItem,
   releaseState,
   removeFromLibrary,
   saveReview,
@@ -34,10 +33,15 @@ import {
 import type { Asset, Finish, GameDetail, MediaType, ShelfPatch, Status } from '@/features/library/api';
 import { FinishPopup } from '@/features/library/FinishDialog';
 import { MENU_ROW, StatusOptions } from '@/features/library/StatusOptions';
+import { answerLeft, choices, openLeave, useLeft } from '@/features/left/data';
+import type { Left } from '@/features/left/data';
+import { Paper, useSay } from '@/features/left/parts';
 import { BODY_MAX, TITLE_MAX, over, overflowNote } from '@/features/library/review';
 import { saveShelf } from '@/features/profile/api';
 import { supabase } from '@/lib/supabaseClient';
 import { ON_REVIEW, Reviews } from './Reviews';
+import { QUIET_LINK, WantButton, useNext } from '@/features/library/NextPart';
+import { findSeries, useLooseEnds } from '@/features/library/useLooseEnds';
 import { Stage } from './Stage';
 import { CORAL, DROP, EDGE, Expandable, HEAD } from './parts';
 
@@ -80,6 +84,8 @@ function Details({ type }: { type: MediaType }) {
     profile?: string;
     repost?: boolean;
     discover?: boolean;
+    loose?: boolean;
+    left?: boolean;
     discoverPath?: string;
     discoverState?: {
       filter?: 'all' | MediaType;
@@ -101,13 +107,17 @@ function Details({ type }: { type: MediaType }) {
   const page = from ?? CATS.indexOf(`${type}s` as (typeof CATS)[number]) + 1;
   const backTo = fromProfile
     ? 'profile'
+    : opener?.loose
+    ? 'loose ends'
+    : opener?.left
+    ? 'left for you'
     : fromDiscover
       ? (opener?.discoverPath === '/discover/tv' ? 'taste tv' : 'discover')
       : page === 0
         ? 'home'
         : CATS[page - 1];
   const back = () =>
-    fromProfile
+    fromProfile || opener?.loose || opener?.left
       ? navigate(-1)
       : fromDiscover
         ? navigate(opener?.discoverPath || '/discover', { state: opener?.discoverState })
@@ -150,6 +160,10 @@ function Details({ type }: { type: MediaType }) {
   const reviewCap = useRef(REVIEW_PAGE);
   const loadReq = useRef(0);
 
+  /** The same title with more of its catalogue data. Your own row stays as it is on screen:
+   *  this one may have been read before the stars you just gave were saved. */
+  const refill = (full: GameDetail) => setGame(g => (g?.id === full.id ? { ...full, mine: g.mine } : full));
+
   /** Fills what the catalog is missing from the source, then swaps the fuller title in. */
   const enrich = useCallback(
     (detail: GameDetail, uid: string, wantCovers = false) => {
@@ -158,7 +172,7 @@ function Details({ type }: { type: MediaType }) {
       void enrichThinCatalogDetail(type, detail, wantCovers)
         .then(updated => (updated ? fetchGameDetail(mediaId, uid, reviewCap.current) : null))
         .then(full => {
-          if (full && reqId === loadReq.current) setGame(full);
+          if (full && reqId === loadReq.current) refill(full);
         })
         .catch(() => {})
         .finally(() => reqId === loadReq.current && setFilling(false));
@@ -178,6 +192,14 @@ function Details({ type }: { type: MediaType }) {
         setErr('');
         // seeded titles lack credits/cast: show what we have now, swap in the upstream fill after
         enrich(detail, uid);
+        // a book's series comes with the book; a game's or movie's is asked for once
+        if (type !== 'book' && !detail.seriesChecked)
+          void findSeries(type, [mediaId])
+            .then(found => (found ? fetchGameDetail(mediaId, uid, reviewCap.current) : null))
+            .then(full => {
+              if (full && reqId === loadReq.current) refill(full);
+            })
+            .catch(() => {});
         return true;
       } catch (e) {
         if (reqId !== loadReq.current) return false;
@@ -284,8 +306,8 @@ function Details({ type }: { type: MediaType }) {
       before ? { status: before.status, finishedAt: before.finishedAt } : null,
       new Date().toISOString()
     );
-    setGame({
-      ...game,
+    setGame(g => g && {
+      ...g,
       mine: {
         status: patch.status ?? before?.status ?? STATUS.notStarted,
         rating:
@@ -307,7 +329,7 @@ function Details({ type }: { type: MediaType }) {
       await setShelfState(userId, mediaId, patch);
       return true;
     } catch (e) {
-      setGame({ ...game, mine: before });
+      setGame(g => g && { ...g, mine: before });
       setSaveErr(errText(e, 'Could not save that.'));
       return false;
     }
@@ -354,8 +376,8 @@ function Details({ type }: { type: MediaType }) {
     const before = game!.mine;
     setPicking(false);
     setSaveErr('');
-    setGame({
-      ...game!,
+    setGame(g => g && {
+      ...g,
       mine: {
         status: STATUS.notStarted,
         rating: 0,
@@ -371,7 +393,7 @@ function Details({ type }: { type: MediaType }) {
       const chosen = assetId ? game!.covers.find(c => c.id === assetId)?.path : game!.covers[0]?.path;
       cacheCover(mediaId, chosen ?? null); // so the shelf cards agree without a refetch
     } catch (e) {
-      setGame({ ...game!, mine: before });
+      setGame(g => g && { ...g, mine: before });
       setSaveErr(errText(e, 'Could not change the cover.'));
     }
   }
@@ -424,7 +446,7 @@ function Details({ type }: { type: MediaType }) {
         e.preventDefault();
         postReview();
       }}
-      className="mb-7 flex flex-col gap-3.5 rounded-xl bg-[#1a1617] px-6 py-5.5"
+      className="mb-7 flex flex-col gap-3.5 rounded-panel bg-sunk px-6 py-5.5"
     >
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
         <b className="text-[20px]">Your review</b>
@@ -536,18 +558,18 @@ function Details({ type }: { type: MediaType }) {
                 <span className="flex items-center gap-2.5 text-[16px] font-bold text-ink/85">
                   {meta}
                   {!out.released && (
-                    <span className="rounded-md bg-gold px-2 py-0.5 text-[13px] text-ink-inverse">{out.label}</span>
+                    <span className="rounded-md bg-ink px-2 py-0.5 text-[13px] text-ink-inverse">{out.label}</span>
                   )}
                 </span>
                 <h1
                   title={game.name}
-                  className="title-in line-clamp-4 pb-[.08em] font-bold leading-[1.04] tracking-[-0.035em] [overflow-wrap:anywhere]"
-                  style={{ fontSize: `min(${titleSize(game.name.length)}px, var(--h1))` }}
+                  className="title-in line-clamp-4 shrink-0 pb-[.08em] font-bold leading-[1.04] tracking-[-0.035em] [overflow-wrap:anywhere]"
+                  style={{ fontSize: `min(${titleSize(game.name.length)}px, var(${game.name.length > 64 ? '--h1-long' : '--h1'}))` }}
                 >
                   {game.name}
                 </h1>
                 {line ? (
-                  <p className="line-clamp-2 max-w-200 text-[20px] leading-[1.4] text-ink/90">{line}</p>
+                  <p className={`${game.seriesName ? 'line-clamp-1' : 'line-clamp-2'} max-w-200 shrink-0 text-[20px] leading-[1.4] text-ink/90`}>{line}</p>
                 ) : filling && <Skeleton w="min(420px,70%)" h={18} />}
                 {game.seriesName && (
                   <span className="text-[16px] font-bold">
@@ -613,7 +635,7 @@ function Details({ type }: { type: MediaType }) {
                   >
                     Tune Taste TV
                   </button>
-                  {shelved && <MoreMenu userId={userId} mediaId={mediaId} onRemove={() => setConfirming(true)} />}
+                  {shelved && <MoreMenu userId={userId} mediaId={mediaId} onLeave={() => openLeave({ media: { id: mediaId, title: game.name, type, cover } })} onRemove={() => setConfirming(true)} />}
                   <button type="button" onClick={() => write?.()} disabled={!write} className={CORAL}>
                     {!shelvable ? out.label : myReview ? 'Edit review' : 'Write a review'}
                   </button>
@@ -643,11 +665,6 @@ function Details({ type }: { type: MediaType }) {
                 </div>
               )}
               {saveErr && <p role="alert" className="mb-4 text-[14px] text-coral-soft">{saveErr}</p>}
-              {detailError(mediaId) && (
-                <p className="mb-4 text-[14px] text-coral-soft">
-                  Some details could not be saved, so parts of this page may be missing. Open it from search to try again.
-                </p>
-              )}
 
               {themes.length ? (
                 <div className="grid grid-cols-2 gap-x-12 gap-y-[18px] max-[1180px]:grid-cols-1 max-[1180px]:gap-y-3">
@@ -664,7 +681,9 @@ function Details({ type }: { type: MediaType }) {
             </div>
           </div>
 
-          {game.series.length > 1 && <Series list={game.series} name={game.seriesName} here={game.externalId} />}
+          <LeftHere mediaId={mediaId} onSaved={() => void load(userId)} />
+
+          {game.series.length > 1 && <Series type={type} list={game.series} name={game.seriesName} here={game.externalId} at={game.seriesPosition} />}
 
           <Stage type={type} trailers={game.trailers} shots={game.screenshots} />
 
@@ -758,7 +777,7 @@ const Fact = ({ label, children }: { label: string; children: React.ReactNode })
 /**
  * The soft half of a length limit: the field keeps taking what you type, and this
  * says how much of it will not post. Quiet until the end is in sight — a counter
- * sitting at 0 / 8000 is noise on a box most people put two sentences in — then gold,
+ * sitting at 0 / 8000 is noise on a box most people put two sentences in — then brighter,
  * then coral with a count of what has to go.
  *
  * Sits under the field rather than inside it: the body is resizable, and a counter
@@ -776,7 +795,7 @@ function Limit({ id, value, max, what }: { id: string; value: string; max: numbe
     <div className="-mt-1 flex flex-col gap-1">
       <span
         id={`${id}-count`}
-        className={`self-end text-micro font-bold tabular-nums ${past ? 'text-coral-soft' : 'text-gold'}`}
+        className={`self-end text-micro font-bold tabular-nums ${past ? 'text-coral-soft' : 'text-ink/80'}`}
       >
         {past ? `-${past.toLocaleString()}` : `${used.toLocaleString()} / ${max.toLocaleString()}`}
       </span>
@@ -790,10 +809,23 @@ function Limit({ id, value, max, what }: { id: string; value: string; max: numbe
 }
 
 /** The whole series as one strip of covers, in reading order, with the book you are
- *  on marked. Stored in Postgres when the first book of the series was catalogued, so
- *  drawing this costs Hardcover nothing; only opening a book nobody has added yet does. */
-function Series({ list, name, here }: { list: GameDetail['series']; name: string | null; here: string | null }) {
+ *  on marked. Stored in Postgres the first time somebody needed the series, so drawing
+ *  this costs the source nothing; only opening a part nobody has added yet does. */
+function Series({ type, list, name, here, at }: {
+  type: MediaType;
+  list: GameDetail['series'];
+  name: string | null;
+  here: string | null;
+  /** This title's number, for a version of a part that isn't the one listed (a remaster). */
+  at: number | null;
+}) {
   const navigate = useNavigate();
+  const { ends } = useLooseEnds();
+  const next = useNext();
+  const listed = list.some(b => b.externalId === here);
+  const isHere = (b: { externalId: string; position: number | null }) => (listed ? b.externalId === here : b.position === at);
+  // the open end this very strip belongs to, unless its next part is the page you are on
+  const end = ends?.find(z => z.type === type && z.parts.length > 0 && z.parts.every(p => list.some(b => b.externalId === p.externalId)));
   const [opening, setOpening] = useState('');
   const [err, setErr] = useState('');
   const row = useRef<HTMLDivElement>(null);
@@ -809,7 +841,7 @@ function Series({ list, name, here }: { list: GameDetail['series']; name: string
     setErr('');
     setOpening(b.externalId);
     try {
-      navigate(`/books/${await openSeriesBook(b.externalId)}`);
+      navigate(`/${type}s/${await saveCatalogItem(type, b.externalId)}`);
     } catch (e) {
       setErr(errText(e, `Could not open ${b.title}.`));
     } finally {
@@ -819,18 +851,27 @@ function Series({ list, name, here }: { list: GameDetail['series']; name: string
 
   return (
     <section>
-      <h2 className={`${HEAD} mb-3`}>
-        {name ?? 'The series'} <span className="text-ink/62">{list.length}</span>
-        {err && <span role="alert" className="ml-3 text-[14px] text-coral-soft">{err}</span>}
-      </h2>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+        <h2 className={HEAD}>
+          {name ?? 'The series'} <span className="text-ink/62">{list.length}</span>
+          {err && <span role="alert" className="ml-3 text-[14px] text-coral-soft">{err}</span>}
+        </h2>
+        {end && !isHere(end.next) && (
+          <span className="flex items-center gap-3.5">
+            <button type="button" onClick={() => void next.open(end)} className={QUIET_LINK}>Next up: {end.next.title}</button>
+            <WantButton z={end} next={next} />
+          </span>
+        )}
+      </div>
+      {next.toast}
       <div ref={row} className="relative -mx-2 flex gap-[18px] overflow-x-auto p-2">
         {list.map(b => {
-          const on = !!here && b.externalId === here;
+          const on = isHere(b);
           return (
             <button
               key={b.externalId}
               type="button"
-              // the book you are reading about is the one place this cannot go
+              // the one you are looking at is the one place this cannot go
               disabled={on || !!opening}
               onClick={() => void open(b)}
               title={b.title}
@@ -853,7 +894,7 @@ function Series({ list, name, here }: { list: GameDetail['series']; name: string
                 </span>
               )}
               {b.position !== null && (
-                <b className="absolute bottom-[7px] right-[7px] h-6.5 rounded-md bg-gold px-2 text-[13px] leading-[26px] text-[#1e1503]">
+                <b className="absolute bottom-[7px] right-[7px] h-6.5 rounded-md bg-ink px-2 text-[13px] leading-[26px] text-ink-inverse">
                   #{b.position}
                 </b>
               )}
@@ -1045,11 +1086,36 @@ function ConfirmRemove({
   );
 }
 
+/** A friend left this very title: their note, and an answer while it waits. */
+function LeftHere({ mediaId, onSaved }: { mediaId: number; onSaved: () => void }) {
+  const { waiting, kept, mineOf } = useLeft();
+  const { say, toast } = useSay();
+  const here = (z: Left) => z.media.id === mediaId;
+  const z = waiting.find(here) ?? kept.find(here);
+  const c = z?.state === 'new' ? choices(z, mineOf(mediaId)) : null;
+  return (
+    <>
+      {z && (
+        <section aria-label={`From ${z.friend.username}`} className="flex flex-wrap items-center gap-x-7 gap-y-4">
+          <Paper note={z.note}>{z.friend.username} left this for you</Paper>
+          {c && (
+            <span className="flex gap-2.5">
+              <button type="button" onClick={() => void answerLeft(z, c.yes, say, onSaved)} className={EDGE}>{c.long}</button>
+              <button type="button" onClick={() => void answerLeft(z, 'no', say, onSaved)} className={EDGE}>{c.no}</button>
+            </span>
+          )}
+        </section>
+      )}
+      {toast}
+    </>
+  );
+}
+
 type OwnShelf = { id: number; name: string; description: string | null; private: boolean; items: number[] };
 
 /** Your own shelves, and the way out of the library. The shelves are read when the menu
  *  opens, so what is written back is the list as it stands now. */
-function MoreMenu({ userId, mediaId, onRemove }: { userId: string; mediaId: number; onRemove: () => void }) {
+function MoreMenu({ userId, mediaId, onLeave, onRemove }: { userId: string; mediaId: number; onLeave: () => void; onRemove: () => void }) {
   const [open, setOpen] = useState(false);
   const [shelves, setShelves] = useState<OwnShelf[]>([]);
   const [note, setNote] = useState('');
@@ -1114,6 +1180,9 @@ function MoreMenu({ userId, mediaId, onRemove }: { userId: string; mediaId: numb
       </button>
       {open && (
         <div ref={menu} role="menu" aria-label="More" onKeyDown={onKeyDown} className={`${DROP} right-0 max-h-80 w-59 overflow-y-auto max-[1180px]:left-0 max-[1180px]:right-auto`}>
+          <button type="button" role="menuitem" onClick={() => { setOpen(false); onLeave(); }} className={`${MENU_ROW} shrink-0`}>
+            Leave it for a friend
+          </button>
           {shelves.map(s => (
             <button key={s.id} type="button" role="menuitem" onClick={() => void toggle(s)} className={`${MENU_ROW} shrink-0`}>
               <span className="truncate">{s.items.includes(mediaId) ? 'Take off' : 'Add to'} {s.name}</span>
@@ -1158,7 +1227,7 @@ function StatusMenu({ value, type, onPick, onRemove, disabled, options, small }:
         aria-haspopup="menu"
         aria-expanded={open}
         onClick={() => setOpen(o => !o)}
-        className={`${EDGE} !px-3.5 ${small ? 'h-8 rounded-[7px]' : ''}`}
+        className={`${EDGE} !px-3.5 ${small ? 'h-8 rounded-control' : ''}`}
       >
         <span className="h-2 w-2 rounded-[2px]" style={{ background: value ? STATUS_META[value].dot : 'rgba(244,239,234,.25)' }} />
         {value ? statusLabel(value, type) : 'Add to shelf'}

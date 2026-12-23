@@ -14,7 +14,7 @@ describe('the colour behind a cover', () => {
   it('is always dark enough for light text, white and yellow covers included', () => {
     for (const c of [[255, 255, 255], [255, 230, 0], [0, 0, 0], [91, 155, 255]] as [number, number, number][]) {
       expect(lightness(readable(c))).toBeGreaterThanOrEqual(19);
-      expect(lightness(readable(c))).toBeLessThanOrEqual(30);
+      expect(lightness(readable(c))).toBeLessThanOrEqual(26);
     }
   });
 

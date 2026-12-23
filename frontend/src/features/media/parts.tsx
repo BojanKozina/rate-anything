@@ -7,7 +7,7 @@ export const EDGE = `${BTN} border-ink/20 not-disabled:hover:border-ink/50`;
 export const CORAL = `${BTN} border-coral bg-coral text-ink-inverse not-disabled:hover:border-coral-hover not-disabled:hover:bg-coral-hover`;
 export const HEAD = 'text-[26px] font-bold leading-[1.25] tracking-[-0.015em]';
 export const DROP =
-  'absolute top-[46px] z-50 flex min-w-52.5 flex-col rounded-card bg-[#272122] p-[5px] shadow-panel motion-safe:animate-[pop_.18s_ease-out]';
+  'absolute top-[46px] z-50 flex min-w-52.5 flex-col rounded-card bg-overlay p-[5px] shadow-panel motion-safe:animate-[pop_.18s_ease-out]';
 
 /** Clamps text and offers to open it where it stands. Measured rather than counted:
  *  only the element knows whether it overflowed at this width. */

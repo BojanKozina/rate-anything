@@ -43,16 +43,21 @@ export function Back({ children, onClick }: { children: ReactNode; onClick: () =
 export function Header({ title, sub }: { title: string; sub: ReactNode }) {
   return (
     <div className="flex flex-col gap-1.5">
-      <h2 className="text-section font-bold">{title}</h2>
+      <h1 className="text-section font-bold">{title}</h1>
       <p className="ra-pretty text-body text-ink-muted">{sub}</p>
     </div>
   );
 }
 
-export function Note({ msg, bad }: { msg: string; bad: boolean }) {
+/** `alert` is for what the server said; a field's own message is read with its field. */
+export function Note({ msg, bad, alert, id }: { msg: string; bad: boolean; alert?: boolean; id?: string }) {
   if (!msg) return null;
-  return <span className={`text-meta ${bad ? 'text-coral-soft' : 'text-ink-faint'}`}>{msg}</span>;
+  return <span id={id} role={alert ? 'alert' : undefined} className={`text-meta ${bad ? 'text-coral-soft' : 'text-ink-faint'}`}>{msg}</span>;
 }
+
+/** Takes the keyboard, and a screen reader with it, to the first field that is wrong. */
+export const focusBad = (form: HTMLElement) =>
+  requestAnimationFrame(() => form.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus());
 
 // m-auto, not items-center: auto margins centre a short form but collapse to 0 when it
 // overflows, so it spills downward only and the pane can actually scroll to the button.

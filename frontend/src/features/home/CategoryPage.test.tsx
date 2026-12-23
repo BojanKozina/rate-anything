@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import { MemoryRouter } from 'react-router';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
 // WebGL backgrounds: nothing to test here, and jsdom has no canvas context
@@ -22,7 +23,7 @@ beforeAll(() => {
 async function show(ready: boolean) {
   const host = document.createElement('div');
   await act(async () => {
-    createRoot(host).render(<CategoryPage category="games" live={false} items={[]} ready={ready} onAdd={() => {}} />);
+    createRoot(host).render(<MemoryRouter><CategoryPage category="games" live={false} items={[]} ready={ready} onAdd={() => {}} /></MemoryRouter>);
   });
   return host.textContent ?? '';
 }
@@ -53,7 +54,7 @@ describe('the library sort', () => {
       it_('Braid', { addedAt: '2026-01-01', finishedAt: '2026-06-01' })
     ];
     await act(async () => {
-      createRoot(host).render(<CategoryPage category="games" live={false} items={items as never} ready onAdd={() => {}} />);
+      createRoot(host).render(<MemoryRouter><CategoryPage category="games" live={false} items={items as never} ready onAdd={() => {}} /></MemoryRouter>);
     });
     const grid = () => [...host.querySelectorAll('[data-backlog] [data-card]')].map(c => c.textContent);
     const pick = async (label: string) => {
@@ -84,7 +85,7 @@ describe('the library search', () => {
     document.body.append(host);
     const items = [it_('Hades'), it_('Braided'), it_('Celeste')]; // ids are title lengths: Hades is 5
     await act(async () => {
-      createRoot(host).render(<CategoryPage category="games" live={false} items={items as never} ready onAdd={() => {}} />);
+      createRoot(host).render(<MemoryRouter><CategoryPage category="games" live={false} items={items as never} ready onAdd={() => {}} /></MemoryRouter>);
     });
     const shown = () => [...host.querySelectorAll('[data-backlog] [data-card]')].map(c => c.textContent);
 

@@ -2,13 +2,15 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { supabase } from '@/lib/supabaseClient';
 import PatternWaves from '@/components/PatternWaves';
+import { keyTaken } from '@/components/overlay';
 import { useReducedMotion } from '@/components/motion';
 import { useScrollMemory } from '@/components/scrollMemory';
-import { openAdd } from '@/app/layout/openAdd';
+import { openAdd, useCovered } from '@/app/layout/openAdd';
 import { cachedLibrary, errText, fetchLibrary, libraryOwner, onLibraryChange } from '@/features/library/api';
 import type { LibraryItem } from '@/features/library/api';
 import CategoryPage from './CategoryPage';
 import AppLoader from './AppLoader';
+import { lovedOf } from '@/features/library/love';
 import { CATS, DISCOVER_AT, greeting, typeOf } from './homeData';
 import { Banner } from './Banner';
 import WidgetGrid from './widgets/WidgetGrid';
@@ -147,6 +149,7 @@ export default function HomePage() {
       // arrows belong to whatever has focus first: a caret in a search box, or an
       // open menu. Only a bare page gets to page.
       const el = e.target as HTMLElement | null;
+      if (keyTaken(e)) return;
       // while the home is being rearranged the arrows move a tile, not the page
       if (editing || el?.closest('input,textarea,[contenteditable],[role="menu"],[aria-expanded="true"]')) {
         return;
@@ -157,6 +160,8 @@ export default function HomePage() {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   });
+
+  const covered = useCovered();
 
   function pageStyle(i: number): React.CSSProperties {
     const moving = phase !== 'idle';
@@ -211,7 +216,7 @@ export default function HomePage() {
           <div key={i} className="absolute inset-0 bg-ground" style={pageStyle(i)}>
             {i === 0 ? (
               <HomeContent
-                live={i === page && phase === 'idle'}
+                live={i === page && phase === 'idle' && !covered}
                 onDiscover={() => navigate('/discover')}
                 username={username}
                 userId={uid}
@@ -224,7 +229,7 @@ export default function HomePage() {
             ) : (
               <CategoryPage
                 category={CATS[i - 1]}
-                live={i === page && phase === 'idle'}
+                live={i === page && phase === 'idle' && !covered}
                 items={items}
                 ready={shelvesReady}
                 loadError={loadError}
@@ -256,7 +261,7 @@ function HomeContent({
 }: HomeProps & { live: boolean }) {
   // a warm start already holds the shelves; a cold one must not flash the welcome
   const known = ready || items.length > 0;
-  const unlocked = items.length >= DISCOVER_AT;
+  const unlocked = lovedOf(items).length >= DISCOVER_AT;
   // the home scrolls in here, not in the app shell, so this is the box to put back
   const scroller = useScrollMemory<HTMLDivElement>('home');
 
@@ -272,11 +277,11 @@ function HomeContent({
         ref={scroller}
         className="relative h-full overflow-y-auto [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin"
       >
-        <div className="mx-auto flex max-w-[1320px] flex-col gap-7.5 px-8 pb-24 pt-9 min-[1180px]:px-10">
+        <div className="mx-auto flex max-w-[1320px] flex-col gap-7.5 px-8 pb-24 pt-9 min-[1180px]:px-10 [@media(max-height:700px)]:gap-4 [@media(max-height:700px)]:pt-4">
 
           <Banner />
-          <header className="py-3 text-center">
-            <h1 className="break-words text-[min(64px,7.4cqw)] font-bold leading-[1.05] tracking-[-0.035em]">
+          <header className="py-3 text-center [@media(max-height:700px)]:py-0">
+            <h1 className="break-words text-[min(78px,6.6cqw)] font-bold leading-[1.05] tracking-[-0.035em]">
               {greeting()}{username && `, ${username}`}
             </h1>
             <p className="mt-2.5 text-lead text-white/65">
@@ -286,6 +291,11 @@ function HomeContent({
                   ? `${items.length} ${items.length === 1 ? 'title' : 'titles'} logged so far. What’s next?`
                   : 'Nothing logged yet. What did you finish last?'}
             </p>
+            {known && !loadError && !items.length && (
+              <button type="button" onClick={() => openAdd()} className="mt-4 h-10 cursor-pointer rounded-control bg-coral px-5 text-[14px] font-bold text-ink-inverse transition-colors hover:bg-coral-hover">
+                Log your first title
+              </button>
+            )}
           </header>
 
           {loadError && (
@@ -295,7 +305,7 @@ function HomeContent({
           )}
 
           {/* Discover leads the page now, above the widgets. */}
-          {known && <DiscoverRow locked={!unlocked} onOpen={onDiscover} />}
+          {known && <DiscoverRow locked={!unlocked} quiet={!items.length} onOpen={onDiscover} />}
 
           {userId && (
             <WidgetGrid items={items} userId={userId} editing={editing} onEditing={onEditing} />
@@ -319,23 +329,24 @@ const Threads = () => (
   </svg>
 );
 
-function DiscoverRow({ locked, onOpen }: { locked: boolean; onOpen: () => void }) {
+/** In a low window it is one line, so the first widgets are in view under it. */
+function DiscoverRow({ locked, quiet, onOpen }: { locked: boolean; /** Something else on the page is the main action. */ quiet: boolean; onOpen: () => void }) {
   return (
     <button
       type="button"
       onClick={onOpen}
-      className="group flex w-full cursor-pointer items-center justify-between gap-8 rounded-panel border border-white/8 bg-panel px-8 py-4 text-left transition-colors hover:border-white/25"
+      className="group flex w-full cursor-pointer items-center justify-between gap-8 rounded-panel border border-white/8 bg-panel px-8 py-4 text-left [@media(max-height:700px)]:px-5 [@media(max-height:700px)]:py-0 transition-colors hover:border-white/25"
     >
-      <span className="min-w-0 flex-1 py-2">
-        <span className="block text-[26px] font-bold tracking-[-0.015em]">Discover</span>
-        <span className="mt-1 block max-w-105 text-body leading-snug text-white/65">
+      <span className="min-w-0 flex-1 py-2 [@media(max-height:700px)]:flex [@media(max-height:700px)]:items-baseline [@media(max-height:700px)]:gap-4">
+        <span className="block text-[26px] font-bold tracking-[-0.015em] [@media(max-height:700px)]:text-[20px]">Discover</span>
+        <span className="mt-1 block max-w-105 text-body leading-snug text-white/65 [@media(max-height:700px)]:min-w-0 [@media(max-height:700px)]:max-w-none [@media(max-height:700px)]:truncate">
           {locked
             ? 'Pick three things you love and this turns into a map of what to play, watch and read next.'
             : 'Suggestions grown from what you’ve rated. Follow the threads to your next game, movie or book.'}
         </span>
       </span>
-      <Threads />
-      <span className="flex h-10 shrink-0 items-center rounded-control bg-coral px-5 text-meta font-bold text-ink-inverse transition-colors group-hover:bg-coral-hover">
+      <span className="contents [@media(max-height:700px)]:hidden"><Threads /></span>
+      <span className={`flex h-10 shrink-0 items-center rounded-control px-5 text-meta font-bold transition-colors [@media(max-height:700px)]:h-8 [@media(max-height:700px)]:px-4 ${quiet ? 'border border-ink/20 group-hover:border-ink/50' : 'bg-coral text-ink-inverse group-hover:bg-coral-hover'}`}>
         {locked ? 'Unlock' : 'Explore'}
       </span>
     </button>

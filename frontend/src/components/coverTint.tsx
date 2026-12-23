@@ -31,7 +31,8 @@ export function mainColour(px: ArrayLike<number>): [number, number, number] {
   return best;
 }
 
-/** The same hue, dark enough for light text whatever the cover was: L stays 19–30%. */
+/** The same hue, dark enough for light text whatever the cover was: L stays 19–26%, where
+ *  even a yellow keeps small text above 4.5:1. */
 export function readable([r, g, b]: [number, number, number]): string {
   const [hi, lo] = [Math.max(r, g, b) / 255, Math.min(r, g, b) / 255];
   const d = hi - lo;
@@ -39,7 +40,7 @@ export function readable([r, g, b]: [number, number, number]): string {
   const [x, y, z] = [r / 255, g / 255, b / 255];
   const h = !d ? 0 : hi === x ? ((y - z) / d + 6) % 6 : hi === y ? (z - x) / d + 2 : (x - y) / d + 4;
   const s = d < 0.06 ? 0.04 : Math.min(0.5, (1.35 * d) / (1 - Math.abs(2 * l - 1)));
-  return `hsl(${Math.round(h * 60)} ${Math.round(s * 100)}% ${Math.round((0.19 + 0.11 * Math.min(1, l / 0.75)) * 100)}%)`;
+  return `hsl(${Math.round(h * 60)} ${Math.round(s * 100)}% ${Math.round((0.19 + 0.07 * Math.min(1, l / 0.75)) * 100)}%)`;
 }
 
 function useTint(src: string | null): string | null {

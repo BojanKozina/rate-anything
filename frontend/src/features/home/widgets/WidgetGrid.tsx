@@ -46,6 +46,8 @@ import { today } from './widgets';
 import { Body, IGNORE } from './body';
 import { BIN_H, scroller, useDragIn } from './dragIn';
 import { Presets } from './presets';
+import { stage } from '@/features/tour/steps';
+import type { Demo } from '@/features/tour/steps';
 import { AddButton, AddSheet } from './sheet';
 import type { Logged } from './stats';
 
@@ -106,7 +108,7 @@ const Underlay = memo(function Underlay({ width, rows }: { width: number; rows: 
         <span
           key={`${c.x},${c.y}`}
           data-cell
-          className="absolute rounded-xl bg-ink/3"
+          className="absolute rounded-panel bg-ink/3"
           style={{ left: c.left, top: c.top, width: c.width, height: c.height }}
         />
       ))}
@@ -178,7 +180,13 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
 
   // One clock for the whole page. Twelve widgets each calling new Date() would be
   // twelve chances to disagree about what "today" is across a midnight.
-  const [now] = useState(() => new Date());
+  const [now, setNow] = useState(() => new Date());
+  // left open overnight, "today" has to move on
+  useEffect(() => {
+    const look = () => setNow(was => (new Date().toDateString() === was.toDateString() ? was : new Date()));
+    const t = setInterval(look, 60_000);
+    return () => clearInterval(t);
+  }, []);
 
   // ------------------------------------------------------------------ loading
 
@@ -207,7 +215,11 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
     let alive = true;
     const refresh = () => {
       fetchFriendFeed(userId)
-        .then(f => alive && setFriends(f))
+        .then(f => {
+          if (!alive) return;
+          setFriends(f);
+          setFriendsError('');
+        })
         .catch(e => alive && setFriendsError(errText(e, 'Could not load your friends’ activity.')));
     };
     refresh();
@@ -609,7 +621,15 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
   // that is only a stand-in would save the stand-in.
   const narrow = mounted && width < NARROW && !editing;
   const cols = narrow ? NARROW_COLS : COLS;
-  const list = useMemo(() => (narrow ? narrowed(layout ?? []) : (layout ?? [])), [narrow, layout]);
+  const [demo, setDemo] = useState<Demo | null>(null);
+  const list = useMemo(() => demo?.layout ?? (narrow ? narrowed(layout ?? []) : (layout ?? [])), [demo, narrow, layout]);
+  useEffect(() => {
+    const mine = { narrow: width < NARROW, editing, layout, edit: onEditing, show: setDemo };
+    stage.current = mine;
+    return () => {
+      if (stage.current === mine) stage.current = null;
+    };
+  }, [width, editing, layout, onEditing]);
 
   // What the grid shows: the saved layout, plus the tile being dragged in, so the
   // neighbours move out of its way while the pointer is still down.
@@ -628,7 +648,8 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
   }));
 
   const onLayoutChange = (next: Layout) => {
-    if (!layout || narrow) return;
+    // the tour's arrangement is only a drawing
+    if (!layout || narrow || demo) return;
     // mid-drag the grid holds a tile that is not committed yet; saving it would
     // write a widget the user has not dropped
     if (drag) return;
@@ -680,13 +701,12 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
           </button>
         </div>
       ) : (
-        <div className="mb-4 flex min-h-10 items-center justify-end">
-          {narrow ? (
-            <span className="text-body text-white/66">Make the window wider to move widgets</span>
-          ) : (
+        <div className={narrow ? 'hidden' : 'mb-4 flex min-h-10 items-center justify-end'}>
+          {!narrow && (
             // the long press is a shortcut, so it is said where shortcuts are said
             <button
               type="button"
+              data-tour="edit-home"
               onClick={() => onEditing(true)}
               title="Or press and hold any tile"
               className={`${GHOST} h-10 bg-ground hover:!border-white/50`}
@@ -702,6 +722,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
 
       <div
         ref={containerRef}
+        data-tour="widgets"
         // Only an empty home needs this: the tiles give the container its height, and
         // without them it is a nought-pixel box that no drop can be over.
         // only the rows the tiles do not already account for
@@ -819,7 +840,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
                   {/* Where it will land, drawn the same way the grid draws a tile being
                       moved: the ghost under the pointer is already the widget itself,
                       and a second live copy of it sitting in the grid reads as two. */}
-                  {drag?.kind === w.kind ? (
+                  {drag?.kind === w.kind || demo?.held === w.kind ? (
                     <div
                       aria-hidden
                       className="h-full w-full rounded-panel border-2 border-dashed border-coral bg-[color-mix(in_oklab,var(--color-coral)_8%,transparent)]"
@@ -887,7 +908,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
                   {sizing?.kind === w.kind ? (
                     <div
                       aria-hidden
-                      className="pointer-events-none absolute -inset-1 flex items-end justify-end rounded-[18px] border-2 border-coral p-3"
+                      className="pointer-events-none absolute -inset-1 flex items-end justify-end rounded-panel border-2 border-coral p-3"
                     >
                       <span className="flex h-7 items-center whitespace-nowrap rounded-control bg-coral px-3 text-meta font-extrabold text-ink-inverse">
                         {sizing.w} × {sizing.h} · {sizeName(sizing.w, sizing.h)}
@@ -900,6 +921,8 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
           )
         )}
       </div>
+
+      {narrow && items.length > 0 && <p className="mt-6 text-center text-meta text-ink/62">In a wider window you can move and resize these.</p>}
 
       <p aria-live="polite" className="sr-only">{live}</p>
 
@@ -961,7 +984,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
           // its own layer: the ghost is a real widget at real size under a big soft
           // shadow, and repainting that on every pointer move is the whole stutter
           style={{ ...ghostSize(width, drag.w, drag.h), willChange: 'transform' }}
-          className="pointer-events-none fixed left-0 top-0 z-70 rounded-panel shadow-[0_30px_70px_rgba(0,0,0,.65)]"
+          className="pointer-events-none fixed left-0 top-0 z-70 rounded-panel shadow-lifted"
         >
           <div
             className={`h-full w-full overflow-hidden rounded-panel ${reduced ? '' : 'ra-wiggle'}`}

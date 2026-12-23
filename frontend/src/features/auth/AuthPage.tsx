@@ -77,9 +77,9 @@ export default function AuthPage() {
       </div>
 
       {/* Auth panel */}
-      <div className="relative min-w-0 overflow-hidden border-l border-white/8 bg-ground/72 text-white backdrop-blur-[14px]">
+      <div className="relative flex min-w-0 flex-col overflow-hidden border-l border-white/8 bg-ground/72 text-white backdrop-blur-[14px]">
         <div
-          className="flex h-full transition-transform duration-550 ease-[cubic-bezier(.65,0,.25,1)] motion-reduce:transition-none"
+          className="flex min-h-0 flex-1 transition-transform duration-550 ease-[cubic-bezier(.65,0,.25,1)] motion-reduce:transition-none"
           style={{
             width: `${MODES.length * 100}%`,
             transform: `translateX(-${idx * (100 / MODES.length)}%)`
@@ -125,7 +125,7 @@ export default function AuthPage() {
             }}
           />
         </div>
-        <div className="absolute inset-x-0 bottom-4"><LegalFooter /></div>
+        <div className="shrink-0 pb-3 pt-1.5"><LegalFooter /></div>
       </div>
 
     </div>

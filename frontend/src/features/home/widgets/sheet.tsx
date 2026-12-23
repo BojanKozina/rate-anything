@@ -43,7 +43,7 @@ export function AddButton({
         tabIndex={peek ? 0 : -1}
         inert={!peek}
         onClick={onOpen}
-        className="pointer-events-auto absolute inset-x-0 bottom-0 flex h-37.5 cursor-pointer flex-col gap-3 rounded-t-[22px] border border-b-0 border-white/14 bg-raised px-5 pb-5 pt-4.5 text-left shadow-[0_-20px_50px_rgba(0,0,0,.55)] transition-transform duration-[320ms] ease-[cubic-bezier(.2,.8,.2,1)]"
+        className="pointer-events-auto absolute inset-x-0 bottom-0 flex h-37.5 cursor-pointer flex-col gap-3 rounded-t-panel border border-b-0 border-white/14 bg-raised px-5 pb-5 pt-4.5 text-left shadow-[0_-20px_50px_rgba(0,0,0,.55)] transition-transform duration-[320ms] ease-[cubic-bezier(.2,.8,.2,1)]"
         style={{ transform: `translateY(${peek ? '0' : '101%'})` }}
       >
         <span className="flex items-baseline gap-2.5">
@@ -129,7 +129,7 @@ export function AddSheet({
       // focusable ✕ inside an aria-hidden subtree is both an ARIA violation and a
       // place the keyboard can land with nothing on screen. inert covers both.
       inert={down}
-      className="fixed inset-x-0 bottom-0 z-50 min-h-100 max-h-[85vh] rounded-t-[24px] border-t border-white/12 bg-[#161214] shadow-[0_-30px_60px_rgba(0,0,0,.55)] transition-transform duration-[340ms] ease-[cubic-bezier(.2,.8,.2,1)]"
+      className="fixed inset-x-0 bottom-0 z-50 min-h-100 max-h-[85vh] rounded-t-panel border-t border-white/12 bg-[#161214] shadow-[0_-30px_60px_rgba(0,0,0,.55)] transition-transform duration-[340ms] ease-[cubic-bezier(.2,.8,.2,1)]"
       style={{ transform: `translateY(${!open ? '100%' : dragging ? '105%' : '0'})` }}
     >
       <div className="mx-auto flex h-full max-w-[1320px] flex-col gap-3.5 px-[clamp(20px,4vw,48px)] pb-6 pt-2.5">
@@ -174,7 +174,8 @@ export function AddSheet({
                     if (box) onLift(kind, [pw, ph], e, box);
                   }}
                   onKeyDown={e => {
-                    if (e.key !== 'Enter' && e.key !== ' ') return;
+                    // a size button inside answers its own Enter
+                    if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return;
                     e.preventDefault();
                     onAdd(kind);
                   }}
@@ -184,7 +185,7 @@ export function AddSheet({
                   {/* a drawing of the widget, not your data: the same picture for everyone */}
                   <div
                     data-preview
-                    className="relative h-44 shrink-0 overflow-hidden rounded-panel shadow-[0_14px_30px_rgba(0,0,0,.35)] ring-1 ring-white/8"
+                    className="relative h-44 shrink-0 overflow-hidden rounded-panel shadow-card ring-1 ring-white/8"
                   >
                     <div aria-hidden className="pointer-events-none absolute inset-0">
                       <Preview kind={kind} />

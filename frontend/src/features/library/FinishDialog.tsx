@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { Cover } from '@/components/controls';
 import { ChevronLeft, ChevronRight } from '@/components/icons';
 import { useDialog } from '@/components/overlay';
+import { StarPicker } from '@/components/stars';
 import { STATUS, canFinishOn, finishBounds, noon, statusLabel, ymd } from './api';
 import type { Finish, MediaType } from './api';
 
@@ -16,7 +17,7 @@ const TABS = [['day', 'Exact date'], ['month', 'Month and year'], ['none', 'Canâ
 type Tab = (typeof TABS)[number][0];
 
 const BTN = 'inline-flex cursor-pointer items-center justify-center border font-bold whitespace-nowrap transition-colors disabled:cursor-default disabled:opacity-25';
-const SMALL = `${BTN} h-8 rounded-[7px] px-[13px] text-[13px]`;
+const SMALL = `${BTN} h-8 rounded-control px-[13px] text-[13px]`;
 const BIG = `${BTN} h-10 rounded-control px-[18px] text-[14px]`;
 const EDGE = 'border-ink/20 not-disabled:hover:border-ink/50';
 const CELL = 'cursor-pointer rounded-control text-center text-[15px] font-bold tabular-nums disabled:cursor-default disabled:opacity-25';
@@ -32,14 +33,18 @@ const two = (n: number) => String(n).padStart(2, '0');
 export function FinishDialog({
   item,
   saved = null,
+  rating,
   onClose,
   onPick
 }: {
   item: { title: string; type: MediaType; releaseDate: string | null; cover?: string | null };
   /** The finish already on the shelf row; null when it is not finished yet. */
   saved?: Finish | null;
+  /** The stars it has now, 0 for none. Left out, the dialog doesn't ask for any. */
+  rating?: number;
   onClose: () => void;
-  onPick: (f: Finish) => void;
+  /** `stars` only when they were changed here; null when they were taken off. */
+  onPick: (f: Finish, stars?: number | null) => void;
 }) {
   // read once: "today" must not move under the person mid-pick
   const [now] = useState(() => new Date());
@@ -56,6 +61,8 @@ export function FinishDialog({
   /** The month on show, as yyyy-mm. */
   const [view, setView] = useState(at.slice(0, 7));
   const [y, m] = view.split('-').map(Number);
+
+  const [stars, setStars] = useState(rating ?? 0);
 
   const panel = useDialog(true, onClose);
   const save = useRef<HTMLButtonElement>(null);
@@ -92,7 +99,8 @@ export function FinishDialog({
 
   const onKeyDown = (e: React.KeyboardEvent) => {
     const by = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 }[e.key];
-    if (tab !== 'day' || !by) return;
+    // the stars use the arrows too, and have had theirs
+    if (tab !== 'day' || !by || e.defaultPrevented) return;
     e.preventDefault();
     const to = ymd(new Date(sy, sm - 1, sd + by, 12));
     if (canFinishOn(to, bounds)) choose(to);
@@ -109,13 +117,19 @@ export function FinishDialog({
       aria-modal="true"
       aria-label={WHEN[item.type]}
       onKeyDown={onKeyDown}
-      className="flex max-h-full w-130 flex-col gap-5 overflow-y-auto rounded-2xl border border-ink/12 bg-raised px-7 pb-6 pt-6.5 text-ink motion-safe:animate-[finishIn_.32s_cubic-bezier(.2,.8,.2,1)_both]"
+      className="flex max-h-full w-130 flex-col gap-5 overflow-y-auto rounded-panel border border-ink/12 bg-raised px-7 pb-6 pt-6.5 text-ink [@media(max-height:700px)]:gap-3 [@media(max-height:700px)]:py-4 motion-safe:animate-[finishIn_.32s_cubic-bezier(.2,.8,.2,1)_both]"
     >
       <div className="flex items-center gap-[18px]">
         <Cover src={item.cover ?? null} alt={item.title} className="h-20 w-15 shrink-0 rounded-[5px]" />
         <div className="min-w-0">
           <span className="block truncate text-[15px] font-bold text-ink/62">{item.title}</span>
-          <h2 className="mt-1 text-[27px] font-bold leading-[1.1] tracking-[-0.015em]">{WHEN[item.type]}</h2>
+          <h2 className="mt-1 text-[26px] font-bold leading-[1.1] tracking-[-0.015em]">{WHEN[item.type]}</h2>
+          {rating !== undefined && (
+            <div className="mt-2 flex items-center gap-2.5 text-[14px] text-ink/62">
+              <StarPicker label="Your rating, optional" value={stars} onPick={n => setStars(n === stars ? 0 : n)} size={22} gap={4} />
+              {stars ? <b className="tabular-nums text-gold">{stars}</b> : 'Optional'}
+            </div>
+          )}
         </div>
       </div>
 
@@ -242,7 +256,7 @@ export function FinishDialog({
         <button
           ref={save}
           type="button"
-          onClick={() => onPick(answer())}
+          onClick={() => (stars === (rating ?? 0) ? onPick(answer()) : onPick(answer(), stars || null))}
           className={`${BIG} border-coral bg-coral text-ink-inverse hover:border-coral-hover hover:bg-coral-hover`}
         >
           {saved ? 'Save date' : `Mark ${done.toLowerCase()}`}

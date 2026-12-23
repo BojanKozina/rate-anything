@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useNavigate } from 'react-router';
 import Grainient from '@/components/Grainient';
 import Scanner from '@/components/Scanner';
 import { Skeleton } from '@/components/Skeleton';
@@ -12,6 +13,8 @@ import { DASHED, PILL, Picker } from '@/components/controls';
 import type { Option } from '@/components/controls';
 import { STATUS, matches, statusLabel } from '@/features/library/api';
 import type { LibraryItem, MediaType, Status } from '@/features/library/api';
+import { NextCard, useNext } from '@/features/library/NextPart';
+import { useLooseEnds } from '@/features/library/useLooseEnds';
 
 const PER = 6; // posters on one line, at every window size
 /** Backlog filters, kept at module scope: the page wipe and a trip to a game both
@@ -161,6 +164,28 @@ function NowRow({ items }: { items: LibraryItem[] }) {
           {all ? 'Show less' : `Show all ${items.length}`}
         </button>
       )}
+    </section>
+  );
+}
+
+/** The next part of up to three series of this type you started and left. */
+function LooseRow({ type }: { type: MediaType }) {
+  const navigate = useNavigate();
+  const { ends } = useLooseEnds();
+  const next = useNext();
+  const mine = (ends ?? []).filter(z => z.type === type);
+  if (!mine.length) return next.toast;
+  return (
+    <section>
+      <Heading title="Loose ends">
+        <button type="button" onClick={() => navigate('/loose', { state: { kind: type } })} className={BOX}>
+          {mine.length > 3 ? `See all ${mine.length}` : 'See all'}
+        </button>
+      </Heading>
+      <div className="grid grid-cols-2 gap-x-5.5 gap-y-3.5 min-[1180px]:grid-cols-3 max-[1179px]:[&>:nth-child(3)]:hidden">
+        {mine.slice(0, 3).map(z => <NextCard key={z.id} z={z} next={next} big />)}
+      </div>
+      {next.toast}
     </section>
   );
 }
@@ -438,7 +463,7 @@ export default function CategoryPage({ category, live, items, ready = true, load
 
           <h1 className="text-[68px] font-bold leading-[0.98] tracking-[-0.035em]">
             {cat.name}
-            {(mine.length > 0 || (ready && !loadError)) && <span style={{ color: cat.accent }}> {mine.length}</span>}
+            {(mine.length > 0 || (ready && !loadError)) && <span className="text-ink/50"> {mine.length}</span>}
           </h1>
 
           {loadError ? (
@@ -481,6 +506,7 @@ export default function CategoryPage({ category, live, items, ready = true, load
               {favourites.length > 0 && (
                 <PagedRow title="Your favourites" items={favourites} empty="" />
               )}
+              <LooseRow type={type} />
               <PagedRow
                 title={`Recently ${statusLabel(STATUS.finished, type).toLowerCase()}`}
                 items={finished}

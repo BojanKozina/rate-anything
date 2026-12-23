@@ -1,17 +1,24 @@
-import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Notification01Icon, Search01Icon } from '@hugeicons/core-free-icons';
 import logo from '@/assets/loader/logo-mark-coral.svg';
 import { MainTopNav, useDiscoverNewCount } from '@/components/MainTopNav';
 import { cachedLibrary, libraryOwner, onLibraryChange } from '@/features/library/api';
+import { lovedOf } from '@/features/library/love';
+import { OPEN_LEAVE } from '@/features/left/data';
+import type { LeaveAsk } from '@/features/left/data';
+import { OPEN_TOUR } from '@/features/tour/steps';
+import { useTourOffer } from '@/features/tour/useTourOffer';
 import { useBadge } from '@/features/notifications/api';
 import { Avatar } from '@/features/profile/parts';
 import { supabase } from '@/lib/supabaseClient';
-import { OPEN_SEARCH } from './openAdd';
+import { OPEN_SEARCH, setCovered } from './openAdd';
 import type { OpenSearch } from './openAdd';
 
 const SearchScreen = lazy(() => import('./SearchScreen'));
+const Tour = lazy(() => import('@/features/tour/Tour'));
+const LeaveSomething = lazy(() => import('@/features/left/LeaveDialog'));
 const NotificationsPanel = lazy(() => import('@/features/notifications/NotificationsPage'));
 
 type Me = { username: string; profile_image_url: string | null; avatar_color: string | null };
@@ -47,11 +54,18 @@ export default function TopBar() {
   const navigate = useNavigate();
   const { pathname, state } = useLocation();
   const [search, setSearch] = useState<OpenSearch | null>(null);
+  const [leave, setLeave] = useState<{ n: number; ask: LeaveAsk } | null>(null);
+  const left = useCallback(() => setLeave(null), []);
+  /** Asked for from Settings, or offered with the welcome. The number starts it over. */
+  const [tour, setTour] = useState<{ n: number; welcome: boolean } | null>(null);
+  const tourOver = useCallback(() => setTour(null), []);
+  const startTour = useCallback((welcome: boolean) => setTour(t => ({ n: (t?.n ?? 0) + 1, welcome })), []);
+  useTourOffer(pathname === '/home', useCallback(() => startTour(true), [startTour]));
   const searchButton = useRef<HTMLButtonElement>(null);
   const badge = useBadge();
   const me = useMe();
-  const [shelf, setShelf] = useState(() => ({ uid: libraryOwner(), count: cachedLibrary().length }));
-  useEffect(() => onLibraryChange(() => setShelf({ uid: libraryOwner(), count: cachedLibrary().length })), []);
+  const [shelf, setShelf] = useState(() => ({ uid: libraryOwner(), count: lovedOf(cachedLibrary()).length }));
+  useEffect(() => onLibraryChange(() => setShelf({ uid: libraryOwner(), count: lovedOf(cachedLibrary()).length })), []);
   const unseen = useDiscoverNewCount(shelf.uid, shelf.count, pathname === '/discover');
 
   // the bell opens a panel over this screen; /notifications lands on home with it open
@@ -70,11 +84,22 @@ export default function TopBar() {
   useEffect(() => {
     const on = (e: Event) => {
       setNotes(false);
-      setSearch((e as CustomEvent<OpenSearch>).detail);
+      setSearch((e as CustomEvent<OpenSearch | null>).detail);
+    };
+    const onLeave = (e: Event) => {
+      setNotes(false);
+      setLeave(l => ({ n: (l?.n ?? 0) + 1, ask: (e as CustomEvent<LeaveAsk>).detail }));
     };
     window.addEventListener(OPEN_SEARCH, on);
-    return () => window.removeEventListener(OPEN_SEARCH, on);
-  }, []);
+    const onTour = () => startTour(false);
+    window.addEventListener(OPEN_LEAVE, onLeave);
+    window.addEventListener(OPEN_TOUR, onTour);
+    return () => {
+      window.removeEventListener(OPEN_SEARCH, on);
+      window.removeEventListener(OPEN_LEAVE, onLeave);
+      window.removeEventListener(OPEN_TOUR, onTour);
+    };
+  }, [startTour]);
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
@@ -89,13 +114,20 @@ export default function TopBar() {
     return () => document.removeEventListener('keydown', on);
   }, []);
 
+  useEffect(() => {
+    setCovered(!!search);
+    return () => setCovered(false);
+  }, [search]);
+
   const mine = me && pathname.toLowerCase() === `/@${me.username.toLowerCase()}`;
 
   return (
     <>
       <header
-        className="relative z-40 flex h-(--bar-h) shrink-0 items-center gap-4 border-b border-white/9 bg-ground pl-5.5 pr-6"
+        // a container: zoomed in, the bar gets narrower while the window does not
+        className="@container relative z-40 h-(--bar-h) shrink-0 border-b border-white/9 bg-ground"
       >
+        <div className="flex h-full items-center gap-4 pl-5.5 pr-6 @max-[800px]:gap-2 @max-[800px]:px-3">
         <button
           type="button"
           aria-label="RateAnything, home"
@@ -112,13 +144,14 @@ export default function TopBar() {
             ref={searchButton}
             type="button"
             aria-label="Search"
+            data-tour="search"
             aria-expanded={!!search}
             aria-keyshortcuts="/"
             onClick={() => setSearch({ type: null, query: '' })}
             className="flex h-10.5 cursor-pointer items-center gap-3 rounded-control bg-raised px-3.5 text-body font-semibold text-white/75 transition-colors hover:bg-overlay hover:text-white min-[1180px]:w-65"
           >
             <HugeiconsIcon icon={Search01Icon} size={18} strokeWidth={2.2} />
-            Search
+            <span className="@max-[800px]:hidden">Search</span>
             <kbd className="ml-auto hidden rounded-[4px] border border-white/25 px-1.5 font-sans text-micro min-[1180px]:block">/</kbd>
           </button>
 
@@ -149,13 +182,14 @@ export default function TopBar() {
             {me && <Avatar name={me.username} photo={me.profile_image_url} colour={me.avatar_color} size={38} />}
           </button>
         </div>
+        </div>
       </header>
 
       {search && (
         <Suspense fallback={null}>
           <SearchScreen
             // asked for again while open, say with other words: start over
-            key={`${search.type}:${search.query}`}
+            key={`${search.type}:${search.query}:${search.love}`}
             start={search}
             onClose={() => {
               setSearch(null);
@@ -163,6 +197,16 @@ export default function TopBar() {
               requestAnimationFrame(() => document.activeElement === document.body && searchButton.current?.focus());
             }}
           />
+        </Suspense>
+      )}
+      {tour && (
+        <Suspense fallback={null}>
+          <Tour key={tour.n} welcome={tour.welcome} onDone={tourOver} />
+        </Suspense>
+      )}
+      {leave && (
+        <Suspense fallback={null}>
+          <LeaveSomething key={leave.n} ask={leave.ask} onDone={left} />
         </Suspense>
       )}
       {notes && (

@@ -55,10 +55,10 @@ export function ShelfGrid({ shelves, mine, username, hidden, onOpen, onNew }: {
               {s.items.slice(0, 4).map((it, n) => (
                 <span key={it.mediaId} className={`absolute top-0 h-full transition-transform duration-300 motion-reduce:transition-none ${FAN[n]}`}
                       style={{ left: `${n * 17.2}%`, zIndex: 4 - n }}>
-                  <Cover src={it.cover} alt={it.title} className="aspect-3/4 h-full rounded-[7px] outline-3 outline-ground" />
+                  <Cover src={it.cover} alt={it.title} className="aspect-3/4 h-full rounded-control outline-3 outline-ground" />
                 </span>
               ))}
-              {!s.items.length && <i className="absolute inset-0 rounded-[9px] border-2 border-dashed border-ink/20" />}
+              {!s.items.length && <i className="absolute inset-0 rounded-card border-2 border-dashed border-ink/20" />}
             </span>
             <span className="mt-3 flex min-w-0 items-center gap-1.5 text-[18px] font-bold">
               <span className="truncate">{s.name}</span>
@@ -70,7 +70,7 @@ export function ShelfGrid({ shelves, mine, username, hidden, onOpen, onNew }: {
         ))}
         {mine && (
           <button type="button" onClick={onNew} className={CARD}>
-            <span aria-hidden className="flex aspect-31/20 w-full items-center justify-center rounded-[9px] border-2 border-dashed border-ink/20 text-[46px] font-light transition-colors group-hover:border-ink/45">+</span>
+            <span aria-hidden className="flex aspect-31/20 w-full items-center justify-center rounded-card border-2 border-dashed border-ink/20 text-[46px] font-light transition-colors group-hover:border-ink/45">+</span>
             <b className="mt-3 text-[18px]">New shelf</b>
             <span className={`text-[15px] ${DIM}`}>Mix games, movies and books any way you like.</span>
           </button>

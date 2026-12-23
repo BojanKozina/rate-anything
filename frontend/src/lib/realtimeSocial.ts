@@ -88,9 +88,10 @@ export function useRealtimeSocial(signedIn: boolean) {
           if (!actor) return;
           if (actor !== userId && friendIdsLoaded && !friendIds.has(actor)) return;
           if (actor === userId) {
+            // your own shelf: the pages showing it already follow the library itself
             clearProfileCache();
             forgetCommunity();
-            notifyFriends();
+            return;
           }
           refreshShelves();
         })

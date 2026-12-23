@@ -11,7 +11,7 @@ import { reachable } from '@/lib/supabaseClient';
 import { checkAndInstallUpdate } from '@/lib/version';
 import { Digits, Mug, Rope, Shelf, Snow } from './shelf';
 
-const BIG = 'inline-flex h-15 cursor-pointer items-center justify-center gap-2.5 whitespace-nowrap rounded-[13px] px-7.5 text-[18px] font-bold no-underline transition-colors max-[1180px]:h-12.5 max-[1180px]:text-[16px]';
+const BIG = 'inline-flex h-15 cursor-pointer items-center justify-center gap-2.5 whitespace-nowrap rounded-panel px-7.5 text-[18px] font-bold no-underline transition-colors max-[1180px]:h-12.5 max-[1180px]:text-[16px]';
 const MAIN = `${BIG} min-w-55 bg-coral text-ink-inverse hover:bg-coral-hover disabled:cursor-default disabled:bg-[#3a2325] disabled:text-[#ffb3b3]`;
 const SIDE = `${BIG} border border-ink/20 text-ink hover:border-ink/50`;
 
@@ -273,7 +273,7 @@ export function Suspended({ info, contact, onLogout }: {
   return (
     <ErrorPage
       title="Your account is suspended"
-      line="You’ve been signed out everywhere. If you think we got it wrong, email us and we’ll look again."
+      line="You’ve been logged out everywhere. If you think we got it wrong, email us and we’ll look again."
       shelf={<Shelf scene="suspended"><div className="es-bnc"><Mug face="brow" /></div><Rope /></Shelf>}
       facts={
         <dl className="mt-5 grid max-w-150 grid-cols-[auto_auto] gap-x-5 gap-y-1.5 text-left text-[16px] [&_dd]:font-bold [&_dt]:text-ink/60">

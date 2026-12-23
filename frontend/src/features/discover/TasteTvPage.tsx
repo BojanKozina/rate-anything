@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { HiddenRail } from '@/components/HiddenRail';
+import { useMenu } from '@/components/overlay';
 import {
   STATUS,
   fetchLibrary,
@@ -11,7 +12,7 @@ import {
 } from '@/features/library/api';
 import { setUserViewPreview, useAppStatus, useUserViewPreview } from '@/lib/appStatus';
 import { supabase } from '@/lib/supabaseClient';
-import { errText } from '@/features/library/labels';
+import { errText, statusLabel } from '@/features/library/labels';
 import {
   MEDIUM_HEX,
   fetchTasteTvPool,
@@ -21,7 +22,6 @@ import {
 } from './api';
 import {
   BAND_DEG,
-  LIST_LABEL,
   SEED_KIND_LABEL,
   TV_BANDS,
   Y_MAX,
@@ -296,6 +296,8 @@ export function TasteTvContent({
       off();
     };
   }, [userId]);
+
+  const dialMenu = useMenu(openMenuSlot !== null, () => setOpenMenuSlot(null));
 
   // Close knob swap menu or search dropdown on Escape / outside pointerdown.
   useEffect(() => {
@@ -665,11 +667,11 @@ export function TasteTvContent({
           next.delete(top.id);
           return next;
         });
-        say(`Removed from your ${LIST_LABEL[top.kind]}`);
+        say(`${top.title} is off your list`);
       } else {
         await shelveMedia(userId, top.id, STATUS.notStarted);
         setShelvedIds(prev => new Set([...prev, top.id]));
-        say(`Added ${top.title} to your ${LIST_LABEL[top.kind]}`);
+        say(`${top.title} is on your list`);
       }
     } catch (e) {
       say(errText(e, 'Could not update your list'));
@@ -783,7 +785,7 @@ export function TasteTvContent({
 
         {/* Tuned from row */}
         <div className="flex flex-wrap items-center gap-2">
-          <span className="mr-1.5 text-[13px] text-white/50">Tuned from</span>
+          <span className="mr-1.5 text-[13px] text-white/50 [@media(max-height:700px)]:sr-only">Tuned from</span>
           {seeds.map(sd => {
             const on = sd.id === activeSeedId;
             return (
@@ -906,7 +908,7 @@ export function TasteTvContent({
                       WARMING TUBE…
                     </span>
                     <span className="text-[13px] text-white/45">
-                      Loading theme vectors across games, films, and books.
+                      Loading theme vectors across games, movies, and books.
                     </span>
                   </div>
                 </div>
@@ -948,6 +950,12 @@ export function TasteTvContent({
                     </span>
 
                     <div className="mt-0.5 flex flex-col gap-2">
+                      <span className="flex items-center gap-1.5 text-[13px] text-white/60">
+                        <i aria-hidden className="h-[11px] w-0.5 rounded-sm bg-white" /> your dial
+                        <span className="ml-2.5 flex"><DimStatusIcon diff={0} /></span> close
+                        <span className="ml-2.5 flex"><DimStatusIcon diff={1} /></span> has more
+                        <span className="ml-2.5 flex"><DimStatusIcon diff={-1} /></span> has less
+                      </span>
                       {slots.map(dimIdx => {
                         const dim = dims[dimIdx];
                         if (!dim) return null;
@@ -958,7 +966,7 @@ export function TasteTvContent({
                         return (
                           <div
                             key={dim.id}
-                            className="grid grid-cols-[minmax(0,170px)_1fr_18px] items-center gap-3.5 text-[12.5px] text-white/65"
+                            className="grid grid-cols-[minmax(0,170px)_1fr_18px] items-center gap-3.5 text-[13px] text-white/65"
                           >
                             <span className="truncate" title={dim.name}>
                               {dim.name}
@@ -979,6 +987,7 @@ export function TasteTvContent({
                               style={{ color: ok ? '#7BDCA0' : 'rgba(255,255,255,0.45)' }}
                             >
                               <DimStatusIcon diff={diff} />
+                              <span className="sr-only">{ok ? 'Close to your dial' : diff > 0 ? 'Has more than your dial' : 'Has less than your dial'}</span>
                             </span>
                           </div>
                         );
@@ -986,7 +995,7 @@ export function TasteTvContent({
                     </div>
 
                     {drawerOpen && restSummary && (
-                      <span className="-mt-1 text-[12px] text-white/50">{restSummary}</span>
+                      <span className="-mt-1 text-[13px] text-white/50">{restSummary}</span>
                     )}
 
                     <div className="mt-1 flex items-center gap-2.5">
@@ -996,7 +1005,7 @@ export function TasteTvContent({
                         onClick={handleToggleShelf}
                         className={`tv-btn tv-sm ${shelvedIds.has(top.id) ? 'tv-on' : 'tv-main'}`}
                       >
-                        {shelvedIds.has(top.id) ? 'On your list ✓' : 'Add to list'}
+                        {shelvedIds.has(top.id) ? '✓ On your list' : statusLabel(STATUS.notStarted, top.kind)}
                       </button>
                       <button
                         type="button"
@@ -1096,7 +1105,7 @@ export function TasteTvContent({
               <span className="min-w-0 truncate text-white/55">{seedTitleHeader}</span>
             </div>
 
-            <div className="tv-knobs">
+            <div data-tour="dials" className="tv-knobs">
               {slots.map((dimIdx, slotIdx) => {
                 const dim = dims[dimIdx];
                 if (!dim) return null;
@@ -1108,6 +1117,8 @@ export function TasteTvContent({
                   <div key={`${dim.id}:${slotIdx}`} className="tv-knob">
                     <span className="tv-kl">
                       <button
+                        // kept after it closes, which is when the focus comes back here
+                        ref={el => { if (el && menuOpen) dialMenu.trigger.current = el; }}
                         type="button"
                         className="tv-klb"
                         aria-haspopup="menu"
@@ -1134,6 +1145,8 @@ export function TasteTvContent({
 
                     {menuOpen && (
                       <div
+                        ref={dialMenu.menu}
+                        onKeyDown={dialMenu.onKeyDown}
                         className="tv-kmenu"
                         role="menu"
                         aria-label="Theme for this dial"
@@ -1151,6 +1164,7 @@ export function TasteTvContent({
                               type="button"
                               role="menuitemradio"
                               aria-checked={mine}
+                              data-current={mine}
                               aria-disabled={onKnob}
                               className="tv-kopt"
                               onClick={() => {
@@ -1640,7 +1654,7 @@ export function TasteTvContent({
             <div>
               <div className="flex flex-col gap-4 px-6 pt-9 pb-6 lg:px-10 lg:pt-11">
                 <div className="flex flex-wrap items-baseline justify-between gap-2 lg:gap-4">
-                  <span className="font-mono text-[12px] font-extrabold tracking-[0.1em] text-white/65">
+                  <span className="font-mono text-[13px] font-extrabold tracking-[0.1em] text-white/65">
                     MORE TUNING
                   </span>
                   <span className="text-[13px] text-white/60">

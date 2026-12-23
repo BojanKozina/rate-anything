@@ -13,7 +13,8 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { Check, ChevronLeft, ChevronRight } from '@/components/icons';
 import { openAdd } from '@/app/layout/openAdd';
-import { errText } from '@/features/library/api';
+import { STATUS, errText, statusLabel } from '@/features/library/api';
+import { useFriends } from '@/features/left/data';
 import { SWATCHES, swatchOf } from '@/features/profile/data';
 import { cachedRemote, fetchHotTakes, fetchPicks, fetchTwins, hydratePicksCovers, picksKey, takesKey, twinsKey } from './data';
 import type { HotTake, Pick, Twin } from './data';
@@ -292,11 +293,11 @@ export function Because({ ctx, media, onMedia, w, h }: WidgetProps) {
       <button
         type="button"
         aria-pressed={on}
-        aria-label={on ? `In backlog: remove ${p.title}` : `Backlog: add ${p.title}`}
+        aria-label={`${on ? 'On your list' : statusLabel(STATUS.notStarted, p.type)}: ${p.title}`}
         onClick={() => void toggle(p)}
         className="no-drag because-plus"
       >
-        <span className="sr-only">{on ? 'In backlog' : 'Backlog'}</span>
+        <span className="sr-only">{on ? 'On your list' : statusLabel(STATUS.notStarted, p.type)}</span>
         {on ? <Check size={14} aria-hidden /> : <span className="text-[16px] leading-none font-bold" aria-hidden>+</span>}
       </button>
     );
@@ -409,6 +410,7 @@ export function TasteTwin({ ctx, media, onMedia, h }: WidgetProps) {
 
   const index = data.length ? at % data.length : 0;
   const twin = data[index];
+  const friends = useFriends(!busy && !twin);
   useEffect(() => {
     setAt(0);
     setAdded(false);
@@ -426,9 +428,9 @@ export function TasteTwin({ ctx, media, onMedia, h }: WidgetProps) {
         ) : (
           <EmptyState
             title="No taste twin yet"
-            action={{ label: 'Find friends', onClick: () => navigate('/profile', { state: { friends: true, from: 'home' } }) }}
+            action={friends?.length ? undefined : { label: 'Find friends', onClick: () => navigate('/profile', { state: { friends: true, from: 'home' } }) }}
           >
-            Follow friends and rate 5 of the same things to see whose taste matches yours.
+            {friends?.length ? 'You and a friend need to rate 5 of the same things first.' : 'Follow friends and rate 5 of the same things to see whose taste matches yours.'}
           </EmptyState>
         )}
       </Pad>
@@ -449,7 +451,7 @@ export function TasteTwin({ ctx, media, onMedia, h }: WidgetProps) {
         <div role="img" aria-label={`${twin.match}% match`} className={`relative isolate h-21 w-37 shrink-0 ${h === 1 ? '' : 'scale-175'}`}>
           <span className="absolute top-0 h-21 w-21 rounded-full bg-coral mix-blend-screen transition-[left] duration-700" style={{ left: (64 - apart) / 2 }} />
           <span className="absolute top-0 h-21 w-21 rounded-full mix-blend-screen transition-[left,background-color] duration-700" style={{ left: (64 + apart) / 2, backgroundColor: swatch }} />
-          <span className="absolute inset-0 flex items-center justify-center text-[19px] font-bold tracking-[-0.02em] text-ground">{twin.match}%</span>
+          <span className="absolute inset-0 flex items-center justify-center text-[18px] font-bold tracking-[-0.02em] text-ground">{twin.match}%</span>
         </div>
       </div>
       <div className={`flex min-w-0 flex-col gap-0.75 ${h === 1 ? 'flex-1' : 'shrink-0'}`}>
@@ -457,7 +459,7 @@ export function TasteTwin({ ctx, media, onMedia, h }: WidgetProps) {
         <button
           type="button"
           onClick={() => navigate(`/@${twin.username}`, { state: { from: 'home' } })}
-          className="no-drag cursor-pointer truncate text-left text-[21px] font-bold leading-[1.25] tracking-[-0.02em] hover:underline"
+          className="no-drag cursor-pointer truncate text-left text-[20px] font-bold leading-[1.25] tracking-[-0.02em] hover:underline"
         >
           You and {twin.username}
         </button>
@@ -493,7 +495,7 @@ export function TasteTwin({ ctx, media, onMedia, h }: WidgetProps) {
               <button
                 type="button"
                 aria-pressed={added}
-                title={added ? 'In your backlog' : 'Add to your backlog'}
+                title={added ? 'On your list' : statusLabel(STATUS.notStarted, twin.pick.type)}
                 onClick={() => {
                   const on = !added;
                   setAdded(on);
@@ -502,7 +504,7 @@ export function TasteTwin({ ctx, media, onMedia, h }: WidgetProps) {
                 className={`w-8 !px-0 ${SMALL} ${added ? '!border-mint/60 text-mint' : ON_HOVER}`}
               >
                 <span aria-hidden>{added ? '✓' : '+'}</span>
-                <span className="sr-only">{added ? 'In backlog' : 'Backlog'}</span>
+                <span className="sr-only">{added ? 'On your list' : statusLabel(STATUS.notStarted, twin.pick.type)}</span>
               </button>
             )}
           </Acts>

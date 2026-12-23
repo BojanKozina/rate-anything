@@ -26,9 +26,9 @@ import { STAT, SideEditor, SideView, newDraft } from './sidebar';
 import type { Draft } from './sidebar';
 import { Diary, Favourites, Nothing, ROW6, ReviewList, Tile } from './main';
 import { ShelfEditor, ShelfGrid, ShelfView } from './shelves';
+import { openLeave } from '@/features/left/data';
 import { FriendsDrawer, FriendsRow, useRequests } from './friends';
 import type { ShelfDraft } from './shelves';
-import { copyProfile } from './share';
 import { useAppStatus } from '@/lib/appStatus';
 import { signOut } from '@/features/auth/signOut';
 import { Forbidden, NotFound, ServerError } from '@/components/errors/pages';
@@ -170,6 +170,10 @@ export default function ProfilePage() {
     // page serves /@a, /@b and /profile, and their buttons would act on the wrong person.
     const other = profile && (own ? !profile.mine : profile.header.username.toLowerCase() !== username!.toLowerCase());
     if (other) {
+      // an Undo about the last person has no place on this one's page
+      flush();
+      clearTimeout(timer.current);
+      setToast(null);
       const held = cachedProfile(own ? null : username!);
       setProfile(held);
       setTab('diary');
@@ -330,6 +334,7 @@ export default function ProfilePage() {
       );
     return (
       <>
+        {tie === 'friends' && <button type="button" onClick={() => openLeave({ friend: { id: header.id, username: header.username } })} className={EDGE}>Leave something</button>}
         {main}
         <div className="flex gap-5">
           <button type="button" onClick={() => setSafety('report')} className={LINK}>Report</button>
@@ -516,15 +521,14 @@ export default function ProfilePage() {
             )}
           />
         )}
-        {!draft && (
-          <div className="mt-auto flex gap-6 pt-4">
-            <button type="button" onClick={() => void copyProfile(header.username, say)} className={LINK}>Share</button>
-            {mine && <button type="button" onClick={() => void signOut().then(() => navigate('/'))} className={LINK}>Log out</button>}
+        {!draft && mine && (
+          <div className="mt-auto pt-4">
+            <button type="button" onClick={() => void signOut().then(() => navigate('/'))} className={`${LINK} py-1`}>Log out</button>
           </div>
         )}
       </aside>
 
-      <main className={MAIN}>
+      <div className={MAIN}>
         {header.muted && !header.blocked && (
           <div className="mb-8 flex items-center gap-3 rounded-card bg-panel px-5 py-3.5 text-[15px] text-ink/78">
             <span className="flex-1">Muted. Their activity won’t show in your feed or notifications.</span>
@@ -549,7 +553,7 @@ export default function ProfilePage() {
               {tabs.map(([id, label, n]) => (
                 <button key={id} type="button" role="tab" aria-selected={tab === id}
                         onClick={() => { setTab(id); setShelfId(null); setShelfEdit(null); }}
-                        className={`-mb-px h-12.5 cursor-pointer border-b-3 text-[19px] font-bold transition-colors ${tab === id ? 'border-coral text-ink' : 'border-transparent text-ink/62 hover:text-ink'}`}>
+                        className={`-mb-px h-12.5 cursor-pointer border-b-3 text-[18px] font-bold transition-colors ${tab === id ? 'border-coral text-ink' : 'border-transparent text-ink/62 hover:text-ink'}`}>
                   {label} <span className="ml-[3px] text-[15px] text-ink/50 tabular-nums">{n}</span>
                 </button>
               ))}
@@ -565,7 +569,7 @@ export default function ProfilePage() {
             {tab === 'shelves' && shelfPanel()}
           </>
         )}
-      </main>
+      </div>
 
       {pick !== null && (
         <PickPanel
@@ -589,7 +593,6 @@ export default function ProfilePage() {
           owner={{ id: header.id, username: header.username }}
           mine={mine}
           me={profile.me}
-          myName={mine ? header.username : ''}
           first={profile.friends}
           total={profile.friendTotal}
           requests={requests}
@@ -628,14 +631,14 @@ function ProfileSkeleton() {
           ))}
         </div>
       </aside>
-      <main className={MAIN}>
+      <div className={MAIN}>
         <Skeleton h={22} w={120} delay={d()} />
         <div className="mb-10 mt-4 grid grid-cols-[repeat(4,minmax(0,186px))] gap-5">
           {[0, 1, 2, 3].map(i => <Skeleton key={i} variant="cover" r={6} delay={d()} />)}
         </div>
         <div className="flex gap-8 border-b border-ink/12 pb-4">{[70, 90, 80].map(w => <Skeleton key={w} h={18} w={w} delay={d()} />)}</div>
         <div className="mt-20 rounded-panel bg-panel p-4.5"><Skeleton w={96} variant="cover" r={6} delay={d()} /></div>
-      </main>
+      </div>
     </Frame>
   );
 }

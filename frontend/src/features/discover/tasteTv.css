@@ -464,6 +464,8 @@
   border-radius: 4px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.05);
+  min-width: 24px;
+  min-height: 24px;
   color: #ff9a9a;
   font: 800 13px/1.15 ui-monospace, Consolas, monospace;
   cursor: pointer;
@@ -601,8 +603,8 @@
 }
 
 .tv-kstep {
-  width: 22px;
-  height: 22px;
+  width: 24px;
+  height: 24px;
   border-radius: 4px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(255, 255, 255, 0.05);
@@ -726,6 +728,14 @@
   transition: color 0.15s;
 }
 
+/* the words are small by design; what you can click is not */
+.tv-blab::after,
+.tv-yrr::after {
+  content: '';
+  position: absolute;
+  inset: -4px -2px;
+}
+
 .tv-blab:hover {
   color: #fff !important;
 }
@@ -816,6 +826,7 @@
 }
 
 .tv-yrr {
+  position: relative;
   border: 0;
   background: none;
   padding: 2px 0;
@@ -1161,6 +1172,7 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  min-height: 24px;
   padding: 2px 6px;
   border: 0;
   border-radius: 6px;
@@ -1296,6 +1308,11 @@
     padding: 20px;
     grid-template-columns: minmax(0, 1fr) 244px;
   }
+  /* shorter, or the rods cross the buttons above the set */
+  .tv-ant {
+    transform: scale(0.64);
+    transform-origin: 50% 100%;
+  }
   .tv-bezel {
     padding: 0;
   }
@@ -1331,6 +1348,15 @@
     justify-content: flex-start;
     gap: 24px;
   }
+}
+
+/* A short window gives the height to the set: seeds on one line, no rods. */
+@media (max-height: 700px) {
+  .tv-page { padding-top: 12px; gap: 12px; }
+  .tv-set { margin-top: 0; }
+  .tv-ant { display: none; }
+  .tv-seed { padding: 4px 10px 4px 4px; gap: 8px; }
+  .tv-seed .max-w-\[170px\] { max-width: 84px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

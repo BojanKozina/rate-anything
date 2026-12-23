@@ -10,12 +10,14 @@ import { HiddenRail } from '@/components/HiddenRail';
 import { useDialog } from '@/components/overlay';
 import { errText } from '@/features/library/api';
 import { signOut } from '@/features/auth/signOut';
+import { emailError } from '@/features/auth/authUi';
 import { savePrefs } from '@/features/notifications/api';
 import { ALL_ON } from '@/features/notifications/data';
 import type { Prefs } from '@/features/notifications/data';
 import { Toast } from '@/features/notifications/parts';
 import { clearProfileCache, saveProfile } from '@/features/profile/api';
 import type { Visibility } from '@/features/profile/api';
+import { openTour } from '@/features/tour/steps';
 import { GROUP, GROUP_ROW, HiddenList, PANEL, ROW_NOTE } from '@/features/profile/safetyUi';
 import { CORAL, EDGE } from '@/features/media/parts';
 import { Seg } from '@/components/Seg';
@@ -56,6 +58,7 @@ const REQ_OPTS = REQ.map(([k, l]) => [k, l] as const);
 const NOTIFS: [keyof Omit<Prefs, 'paused'>, string, string][] = [
   ['requests', 'Friend requests', 'When someone wants to be friends, or accepts.'],
   ['ratings', 'Friends rating things', 'When a friend rates something highly, or picks a new top 4.'],
+  ['left', 'Friends leaving you things', 'When a friend leaves a title on your shelf.'],
   ['streak', 'Streak reminders', 'A nudge before your streak ends.']
 ];
 const ABOUT: [DocKey, string][] = [['credits', 'TMDB, IGDB, Hardcover'], ['terms', ''], ['privacy', ''], ['guide', '']];
@@ -65,7 +68,7 @@ const DEV_ICON = { desktop: SCREEN, phone: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8
 
 const RD = 'text-[14px] text-ink/62';
 const OFF = 'cursor-default opacity-45';
-const IN = 'mt-2 block h-11 w-full rounded-[9px] border border-ink/20 bg-[#1a1617] px-[13px] text-[16px] font-semibold text-ink outline-none! focus:border-coral';
+const IN = 'mt-2 block h-11 w-full rounded-control border border-ink/20 bg-sunk px-[13px] text-[16px] font-semibold text-ink outline-none! focus:border-coral';
 const LBL = 'block w-full max-w-100 text-[14px] font-bold text-ink/72';
 const FORM = 'flex flex-col items-start gap-3 border-b border-ink/8 px-5 pb-5.5 pt-4.5';
 const H = 'mb-5 text-[26px] font-bold tracking-[-0.015em]';
@@ -156,6 +159,7 @@ export default function SettingsPage() {
   const [emailOpen, setEmailOpen] = useState(false);
   const [newEmail, setNewEmail] = useState('');
   const [emailPw, setEmailPw] = useState('');
+  const [emailTried, setEmailTried] = useState(false);
   /** The new address a code went to, until it is confirmed. */
   const [pending, setPending] = useState('');
   /** Which address's code is asked for now: the new one first, then (secure change) the current one. */
@@ -192,7 +196,8 @@ export default function SettingsPage() {
   const [exp, setExp] = useState<'idle' | 'busy' | 'ready'>('idle');
   const exported = useRef<Export | null>(null);
 
-  const emailOk = /^\S+@\S+\.\S+$/.test(newEmail) && newEmail !== me?.email && emailPw.length > 0;
+  const emailWhy = emailError(newEmail) || (newEmail === me?.email ? 'That’s already your email.' : !emailPw ? 'Enter your current password.' : '');
+  const emailOk = !emailWhy;
   const str = strength(pwNew);
   const pwMismatch = pwAgain.length > 0 && pwAgain !== pwNew;
   const pwOk = pwCur.length > 0 && pwNew.length >= 8 && str >= 2 && pwAgain === pwNew;
@@ -218,7 +223,7 @@ export default function SettingsPage() {
           break;
         case 'password':
           await changePassword(pwCur, pwNew);
-          say('Password changed. Other devices were signed out.');
+          say('Password changed. Other devices were logged out.');
           setPwOpen(false); setPwCur(''); setPwNew(''); setPwAgain('');
           setDevices(d => d?.filter(x => x.current) ?? d);
           break;
@@ -266,12 +271,13 @@ export default function SettingsPage() {
         <div className={GROUP}>
           <div className={GROUP_ROW}>
             <Text t="Email" d={me?.email || '…'} />
-            <button type="button" className={EDGE} onClick={() => { setEmailOpen(o => !o); setNewEmail(''); setEmailPw(''); }}>{emailOpen ? 'Close' : 'Change'}</button>
+            <button type="button" className={EDGE} onClick={() => { setEmailOpen(o => !o); setEmailTried(false); setNewEmail(''); setEmailPw(''); }}>{emailOpen ? 'Close' : 'Change'}</button>
           </div>
           {emailOpen && (
-            <form className={`${FORM} ${IN_ANIM}`} onSubmit={e => { e.preventDefault(); if (emailOk) ask({ kind: 'email' }); }}>
+            <form className={`${FORM} ${IN_ANIM}`} onSubmit={e => { e.preventDefault(); setEmailTried(!emailOk); if (emailOk) ask({ kind: 'email' }); }}>
               <label className={LBL}>New email<input className={IN} type="email" autoComplete="email" value={newEmail} onChange={e => setNewEmail(e.target.value.trim())} placeholder="you@example.com" /></label>
               <label className={LBL}>Current password<input className={IN} type="password" autoComplete="current-password" value={emailPw} onChange={e => setEmailPw(e.target.value)} placeholder="••••••••" /></label>
+              {emailTried && emailWhy && <p role="alert" className="text-[14px] font-bold text-coral-soft">{emailWhy}</p>}
               <span className={RD}>We’ll send a code to the new address, and a heads-up to the old one.</span>
               <div className="flex gap-2.5">
                 <button type="button" className={EDGE} onClick={() => setEmailOpen(false)}>Cancel</button>
@@ -286,7 +292,7 @@ export default function SettingsPage() {
                   {step === 'new' ? <>Enter the 6-digit code we sent to <b className="text-ink">{pending}</b></>
                     : <>One more: enter the code we sent to your current address, <b className="text-ink">{me?.email}</b></>}
                 </span>
-                <CodeBoxes code={code} setCode={setCode} focusWhen={!!pending && step !== null} className="mt-2 h-13 rounded-[9px] bg-[#1a1617] text-title" />
+                <CodeBoxes code={code} setCode={setCode} focusWhen={!!pending && step !== null} className="mt-2 h-13 rounded-card bg-sunk text-title" />
               </div>
               {codeErr && <p role="alert" className="text-[14px] font-bold text-coral-soft">{codeErr}</p>}
               <span className={RD}>Your email doesn’t change until you enter it. The code expires in an hour.</span>
@@ -325,7 +331,7 @@ export default function SettingsPage() {
             </form>
           )}
           <div className={GROUP_ROW}>
-            <Text t="Log out" d="Sign out of RateAnything on this device." />
+            <Text t="Log out" d="Leave RateAnything on this device." />
             <button type="button" className={EDGE} onClick={() => ask({ kind: 'logout' })}>Log out</button>
           </div>
         </div>
@@ -432,6 +438,11 @@ export default function SettingsPage() {
     <>
       <h2 className={H}>About</h2>
         <div className={GROUP}>
+          <button type="button" onClick={openTour} className={`${GROUP_ROW} group min-h-16.5! cursor-pointer`}>
+            <b className="flex-1 text-[16px] underline-offset-4 group-hover:underline">Guided tour</b>
+            <span className={RD}>About a minute</span>
+            <span aria-hidden className="text-[22px] text-ink/60">›</span>
+          </button>
           {ABOUT.map(([k, meta]) => (
             <button key={k} type="button" onClick={() => go('about', k)} className={`${GROUP_ROW} group min-h-16.5! cursor-pointer`}>
               <b className="flex-1 text-[16px] underline-offset-4 group-hover:underline">{DOCS[k].title}</b>
@@ -479,9 +490,9 @@ export default function SettingsPage() {
   return (
     <>
       <HiddenRail label="Back to profile" onBack={() => (opener === 'profile' ? navigate(-1) : navigate('/profile'))} />
-      <div className="grid h-full grid-cols-[270px_minmax(0,1fr)] overflow-y-auto bg-ground text-ink scrollbar-thin max-[1180px]:grid-cols-[216px_minmax(0,1fr)]">
-        <aside className="sticky top-0 h-full border-r border-ink/9 pb-6 pl-11.5 pr-5.5 pt-9 max-[1180px]:pl-9 max-[1180px]:pr-2 max-[1180px]:pt-7 [&_svg]:shrink-0">
-          <h1 className="mb-6 text-[27px] font-bold leading-tight tracking-[-0.02em]">Settings</h1>
+      <div className="grid h-full grid-cols-[270px_minmax(0,1fr)] overflow-y-auto bg-ground text-ink scrollbar-thin max-[1180px]:grid-cols-[226px_minmax(0,1fr)]">
+        <aside className="sticky top-0 h-full border-r border-ink/9 pb-6 pl-11.5 pr-5.5 pt-9 max-[1180px]:pl-11.5 max-[1180px]:pr-2 max-[1180px]:pt-7 [&_svg]:shrink-0">
+          <h1 className="mb-6 text-[26px] font-bold leading-tight tracking-[-0.02em]">Settings</h1>
           <nav aria-label="Settings" className="-ml-3.5 flex flex-col gap-0.75">
             {SECS.map(([k, l, icon]) => (
               <button key={k} type="button" aria-current={sec === k ? 'page' : undefined} onClick={() => go(k)}
@@ -492,9 +503,9 @@ export default function SettingsPage() {
             ))}
           </nav>
         </aside>
-        <main className="min-w-0 px-14 pb-20 pt-10 max-[1180px]:px-7">
+        <div className="min-w-0 px-14 pb-20 pt-10 max-[1180px]:px-7">
           <div key={`${sec}/${sub ?? ''}`} className={`max-w-190 ${IN_ANIM}`}>{body}</div>
-        </main>
+        </div>
       </div>
 
       {modal && me && (
@@ -524,10 +535,10 @@ function Confirm({ modal, email, newEmail, others, username, delName, setDelName
   const panel = useDialog(true, onClose);
   const c = {
     email: { t: `Change your email to ${newEmail}?`, a: 'Send code', l: [`We’ll send a 6-digit code to ${newEmail}.`, 'Nothing changes until you enter it.', `${email} gets a heads-up, in case this wasn’t you.`] },
-    password: { t: 'Change your password?', a: 'Change password', l: ['You’ll stay signed in here.', `Every other device gets signed out${others ? ` (${others} right now).` : '.'}`] },
-    device: { t: `Log out of ${modal.kind === 'device' ? modal.dev.name : ''}?`, a: 'Log out', l: ['Whoever is using it will have to sign in again within the hour.', 'Nothing on your account is lost.'] },
-    others: { t: 'Log out everywhere else?', a: `Log out ${others} ${others === 1 ? 'device' : 'devices'}`, l: ['Every device except this one gets signed out.', 'If you don’t recognise one of them, change your password too.'] },
-    logout: { t: 'Log out of RateAnything?', a: 'Log out', no: 'Cancel', l: ['You can sign back in at any time. Nothing on your account is lost.'] },
+    password: { t: 'Change your password?', a: 'Change password', l: ['You’ll stay logged in here.', `Every other device gets logged out${others ? ` (${others} right now).` : '.'}`] },
+    device: { t: `Log out of ${modal.kind === 'device' ? modal.dev.name : ''}?`, a: 'Log out', l: ['Whoever is using it will have to log in again within the hour.', 'Nothing on your account is lost.'] },
+    others: { t: 'Log out everywhere else?', a: `Log out ${others} ${others === 1 ? 'device' : 'devices'}`, l: ['Every device except this one gets logged out.', 'If you don’t recognise one of them, change your password too.'] },
+    logout: { t: 'Log out of RateAnything?', a: 'Log out', no: 'Cancel', l: ['You can log back in at any time. Nothing on your account is lost.'] },
     delete: { t: 'Delete your account?', a: 'Delete forever', l: ['Your account is deleted the moment you press the button.', 'Your ratings, reviews, shelves, diary and friends are gone for good.', 'There’s no way to get any of it back. Download your data first if you want a copy.'] }
   }[modal.kind] as { t: string; a: string; no?: string; l: string[] };
   const blocked = busy || (modal.kind === 'delete' && (delName.trim().toLowerCase() !== username || !delPw));

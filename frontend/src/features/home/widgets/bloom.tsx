@@ -85,6 +85,16 @@ export function DayBloom({
   };
   useEffect(() => () => clearTimeout(timer.current), []);
 
+  // the keyboard comes along, and goes back to the day it came from
+  const shut = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const from = document.activeElement as HTMLElement | null;
+    shut.current?.focus({ preventScroll: true });
+    return () => {
+      if (document.activeElement === document.body) from?.focus({ preventScroll: true });
+    };
+  }, []);
+
   // a press anywhere outside the panel closes it, as Escape does
   const panel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -192,7 +202,7 @@ export function DayBloom({
             ))}
           </span>
         )}
-        <button type="button" onClick={close} aria-label="Close" className={SMALL}>Close</button>
+        <button ref={shut} type="button" onClick={close} aria-label="Close" className={SMALL}>Close</button>
       </div>
 
       <div className="relative flex min-h-0 flex-1">
@@ -230,7 +240,7 @@ export function DayBloom({
             />
             <span className={`flex flex-col ${h === 1 ? 'w-32.5' : 'mt-1.5'}`} style={h === 1 ? undefined : { width: `calc((${coverH}) * .75)` }}>
               <span className="truncate text-meta font-bold">{e.item.title}</span>
-              <span className="truncate text-[12px] text-ink/80">
+              <span className="truncate text-[13px] text-ink/80">
                 {e.verb}
                 {e.rating !== null && ` ★ ${e.rating}`}
               </span>

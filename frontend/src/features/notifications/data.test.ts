@@ -78,7 +78,7 @@ describe('what your own shelf adds', () => {
   });
 
   it('names the shelf when there is no rating', () => {
-    expect(yourSide(item({ status: STATUS.notStarted }))).toBe(" It's on your backlog.");
+    expect(yourSide(item({ status: STATUS.notStarted }))).toBe(" It's on your list.");
     expect(yourSide(item({ status: STATUS.gaveUp }))).toBe(' You gave up on it.');
   });
 

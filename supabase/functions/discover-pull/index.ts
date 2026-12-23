@@ -4,8 +4,8 @@
 //   2. `refill`: pulls up to 12 fresh items from IGDB / TMDB / Hardcover for a sparse
 //      canonical theme at most once every 24h globally per (source, theme).
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-import { buildSemanticPrompt, canonicalThemeOf, embedText, explainMediaText, hasEmbedSignal, scoreMediaML } from '../_shared/ml.ts';
+import { buildSemanticPrompt, canonicalThemeOf, embedText, explainMediaText, hasEmbedSignal, scoreMediaML, tagsOf } from '../_shared/ml.ts';
+import { adminClient } from '../_shared/save.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
@@ -56,16 +56,6 @@ async function getIgdbToken(id: string, secret: string) {
   return igdbTok.value;
 }
 
-// Client-supplied tag lists are untrusted: strings only, trimmed, bounded.
-function cleanStrings(v: unknown, max = 12): string[] {
-  if (!Array.isArray(v)) return [];
-  return v
-    .filter((x): x is string => typeof x === 'string')
-    .map(x => x.trim().slice(0, 80))
-    .filter(Boolean)
-    .slice(0, max);
-}
-
 let tmdbGenreNames: Map<number, string> | null = null;
 async function getTmdbGenres(token: string) {
   if (tmdbGenreNames) return tmdbGenreNames;
@@ -78,11 +68,7 @@ async function getTmdbGenres(token: string) {
   return tmdbGenreNames;
 }
 
-function themeSearchTerm(theme: string): string {
-  return theme.split('&')[0].replace(/[^\w\s-]/g, '').trim() || theme;
-}
-
-type AdminClient = ReturnType<typeof createClient>;
+type AdminClient = ReturnType<typeof adminClient>;
 
 async function persistCatalogItem(
   admin: AdminClient,
@@ -103,7 +89,7 @@ async function persistCatalogItem(
   // bulk seeding skips the 384D vector: 20 per call exhausts the worker (546), and
   // ml/weekly.cmd computes missing vectors locally anyway
   embed = true
-) {
+): Promise<boolean> {
   const ml = scoreMediaML({
     title: item.name,
     summary: item.summary,
@@ -112,6 +98,8 @@ async function persistCatalogItem(
     keywords: item.keywords
   });
 
+  // A title we already have keeps everything it has: it may be an imported one, whose
+  // summary and ranking score are better than what a list request returns.
   const { data: row, error } = await admin
     .from('media')
     .upsert(
@@ -127,11 +115,11 @@ async function persistCatalogItem(
         source_rating: item.externalRating,
         source_rating_count: item.ratingCount
       },
-      { onConflict: 'external_source,external_id' }
+      { onConflict: 'external_source,external_id', ignoreDuplicates: true }
     )
     .select('id')
-    .single();
-  if (error || !row) return;
+    .maybeSingle();
+  if (error || !row) return false;
 
   if (item.cover) {
     await admin
@@ -166,6 +154,18 @@ async function persistCatalogItem(
     p_embedding: embedding,
     p_semantic_hint: ml.semanticHint
   });
+  return true;
+}
+
+/** Drops the titles we already have, so a refill spends its twelve on new ones. */
+async function newOnes<T extends { id: number }>(admin: AdminClient, source: string, rows: T[]): Promise<T[]> {
+  const { data } = await admin
+    .from('media')
+    .select('external_id')
+    .eq('external_source', source)
+    .in('external_id', rows.map(r => String(r.id)));
+  const have = new Set((data ?? []).map(r => r.external_id));
+  return rows.filter(r => !have.has(String(r.id)));
 }
 
 serve(async req => {
@@ -178,10 +178,7 @@ serve(async req => {
   if (sub === 'anon') return json({ error: 'Sign in required' }, 401);
 
   try {
-    const url = Deno.env.get('SUPABASE_URL');
-    const key = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
-    if (!url || !key) throw new Error('Supabase service credentials missing');
-    const admin = createClient(url, key, { auth: { persistSession: false } });
+    const admin = adminClient();
 
     const body = await req.json();
     // the two bulk dev actions pace themselves; the budget is for app traffic
@@ -339,6 +336,8 @@ serve(async req => {
       return json({ hydrated });
     }
 
+    // Only app versions up to 0.3.0 call this; delete it once the minimum version is above that.
+    // Their tag lists are ignored: any signed-in user could have made them up.
     if (body.action === 'score_and_save_ml') {
       const mediaId = Number(body.mediaId);
       if (!Number.isInteger(mediaId) || mediaId <= 0) return json({ error: 'Invalid mediaId' }, 400);
@@ -351,18 +350,13 @@ serve(async req => {
       // Never overwrite catalog ML data another write already settled.
       if (row.svd && row.embedding) return json({ ok: true, skipped: true });
 
-      const dbGenres = ((row as { media_categories?: { categories?: { name?: string } | null }[] }).media_categories ?? [])
+      const genres = ((row as { media_categories?: { categories?: { name?: string } | null }[] }).media_categories ?? [])
         .map(c => c.categories?.name)
         .filter((n): n is string => !!n);
-      const genres = dbGenres.length ? dbGenres : cleanStrings(body.genres);
       const ml = scoreMediaML({
         title: row.name,
         summary: row.summary,
-        genres,
-        rawThemes: cleanStrings(body.rawThemes, 24),
-        keywords: cleanStrings(body.keywords, 24),
-        gameModes: cleanStrings(body.gameModes),
-        perspectives: cleanStrings(body.perspectives)
+        genres
       });
       const embedding =
         !row.embedding &&
@@ -528,112 +522,148 @@ serve(async req => {
           { onConflict: 'source,theme_name' }
         );
 
-      const term = themeSearchTerm(theme);
+      // The source's own tags for this theme ("vampires", "gritty"), not the theme's name: searching
+      // titles for "Dark" only finds things called Dark.
+      const tags = tagsOf(theme).slice(0, 8);
       let pulled = 0;
 
-      if (kind === 'game') {
-        const cid = Deno.env.get('IGDB_CLIENT_ID');
-        const csec = Deno.env.get('IGDB_CLIENT_SECRET');
-        if (cid && csec) {
-          const tok = await getIgdbToken(cid, csec);
-          const safe = term.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
+      try {
+        if (kind === 'game') {
+          const cid = Deno.env.get('IGDB_CLIENT_ID');
+          const csec = Deno.env.get('IGDB_CLIENT_SECRET');
+          if (!cid || !csec) throw new Error('IGDB credentials missing');
+          const quoted = tags.map(t => t.replaceAll('\\', '\\\\').replaceAll('"', '\\"'));
+          const match = quoted.flatMap(t => [`themes.name ~ "${t}"`, `genres.name ~ "${t}"`, `keywords.name ~ "${t}"`]).join(' | ');
           const res = await fetch('https://api.igdb.com/v4/games', {
             method: 'POST',
-            headers: { 'Client-ID': cid, Authorization: `Bearer ${tok}` },
-            body: `search "${safe}"; fields name, summary, first_release_date, total_rating, total_rating_count, cover.image_id, genres.name, themes.name, keywords.name; where game_type = (0,2,4,8,9,10) & version_parent = null & themes != (42) & total_rating_count >= 25; limit 12;`
+            headers: { 'Client-ID': cid, Authorization: `Bearer ${await getIgdbToken(cid, csec)}` },
+            body: `fields name, summary, first_release_date, total_rating, total_rating_count, cover.image_id, genres.name, themes.name, keywords.name; where (${match}) & game_type = (0,2,4,8,9,10) & version_parent = null & themes != (42) & total_rating_count >= 25; sort total_rating_count desc; limit 200;`
           });
-          if (res.ok) {
-            const games = await res.json();
-            for (const g of games) {
-              if (!g.cover?.image_id || !g.summary) continue;
-              const date = g.first_release_date ? new Date(g.first_release_date * 1000).toISOString().slice(0, 10) : null;
-              await persistCatalogItem(admin, {
-                mediaType: 'game',
-                name: g.name,
-                summary: g.summary,
-                releaseDate: date,
-                externalSource: 'igdb',
-                externalId: String(g.id),
-                externalRating: g.total_rating ? Number(g.total_rating) : null,
-                ratingCount: g.total_rating_count ?? null,
-                cover: IGDB_IMG(g.cover.image_id),
-                genres: (g.genres ?? []).map((x: { name: string }) => x.name),
-                rawThemes: (g.themes ?? []).map((x: { name: string }) => x.name),
-                keywords: (g.keywords ?? []).map((x: { name: string }) => x.name)
-              });
-              pulled++;
-            }
+          if (!res.ok) throw new Error(`IGDB ${res.status}`);
+          type Named = { name: string }[];
+          const found = (await res.json()) as {
+            id: number; name: string; summary?: string; first_release_date?: number; total_rating?: number; total_rating_count?: number;
+            cover?: { image_id: string }; genres?: Named; themes?: Named; keywords?: Named;
+          }[];
+          for (const g of (await newOnes(admin, 'igdb', found.filter(x => x.cover?.image_id && x.summary))).slice(0, 12)) {
+            const saved = await persistCatalogItem(admin, {
+              mediaType: 'game',
+              name: g.name,
+              summary: g.summary!,
+              releaseDate: g.first_release_date ? new Date(g.first_release_date * 1000).toISOString().slice(0, 10) : null,
+              externalSource: 'igdb',
+              externalId: String(g.id),
+              externalRating: g.total_rating ? Number(g.total_rating) : null,
+              ratingCount: g.total_rating_count ?? null,
+              cover: IGDB_IMG(g.cover!.image_id),
+              genres: (g.genres ?? []).map(x => x.name),
+              rawThemes: (g.themes ?? []).map(x => x.name),
+              keywords: (g.keywords ?? []).map(x => x.name)
+            });
+            if (saved) pulled++;
           }
-        }
-      } else if (kind === 'movie') {
-        const tmdbToken = Deno.env.get('TMDB_API_READ_ACCESS_TOKEN');
-        if (tmdbToken) {
-          const res = await fetch(
-            `https://api.themoviedb.org/3/search/movie?query=${encodeURIComponent(term)}&include_adult=false&language=en-US&page=1`,
-            { headers: { Authorization: `Bearer ${tmdbToken}`, accept: 'application/json' } }
-          );
-          if (res.ok) {
-            const data = await res.json();
-            const genreNames = await getTmdbGenres(tmdbToken);
-            for (const m of (data.results ?? []).filter((x: { poster_path?: string; vote_count?: number }) => x.poster_path && (x.vote_count ?? 0) >= 80).slice(0, 12)) {
-              await persistCatalogItem(admin, {
+        } else if (kind === 'movie') {
+          const tmdbToken = Deno.env.get('TMDB_API_READ_ACCESS_TOKEN');
+          if (!tmdbToken) throw new Error('TMDB token missing');
+          const tmdb = async (path: string) => {
+            const res = await fetch(`https://api.themoviedb.org/3${path}`, {
+              headers: { Authorization: `Bearer ${tmdbToken}`, accept: 'application/json' }
+            });
+            if (!res.ok) throw new Error(`TMDB ${res.status}`);
+            return await res.json();
+          };
+          const genreNames = await getTmdbGenres(tmdbToken);
+          const genreId = [...genreNames].find(([, name]) => tags.includes(name.toLowerCase()))?.[0];
+          const keywordIds = genreId
+            ? []
+            : (await Promise.all(tags.slice(0, 4).map(t => tmdb(`/search/keyword?query=${encodeURIComponent(t)}&page=1`))))
+                .flatMap((r, i) => ((r.results ?? []) as { id: number; name: string }[]).filter(k => k.name.toLowerCase() === tags[i]))
+                .map(k => k.id);
+          if (genreId || keywordIds.length) {
+            const by = genreId ? `with_genres=${genreId}` : `with_keywords=${keywordIds.join('%7C')}`;
+            type Movie = {
+              id: number; title?: string; overview?: string; poster_path?: string | null; release_date?: string;
+              vote_average?: number; vote_count?: number; genre_ids?: number[];
+            };
+            const pages = await Promise.all(
+              [1, 2, 3, 4, 5].map(page =>
+                tmdb(`/discover/movie?${by}&sort_by=vote_count.desc&vote_count.gte=80&include_adult=false&language=en-US&page=${page}`)
+              )
+            );
+            const found = pages.flatMap(p => (p.results ?? []) as Movie[]).filter(m => m.poster_path && m.overview);
+            for (const m of (await newOnes(admin, 'tmdb', found)).slice(0, 12)) {
+              const saved = await persistCatalogItem(admin, {
                 mediaType: 'movie',
                 name: m.title ?? 'Untitled',
-                summary: m.overview || null,
+                summary: m.overview!,
                 releaseDate: m.release_date || null,
                 externalSource: 'tmdb',
                 externalId: String(m.id),
                 externalRating: m.vote_average ? Math.round(m.vote_average * 10) : null,
                 ratingCount: m.vote_count ?? null,
-                cover: TMDB_IMG(m.poster_path),
-                genres: ((m.genre_ids ?? []) as number[]).map(id => genreNames.get(id)).filter((n): n is string => !!n),
-                keywords: []
+                cover: TMDB_IMG(m.poster_path!),
+                genres: (m.genre_ids ?? []).map(id => genreNames.get(id)).filter((n): n is string => !!n)
               });
-              pulled++;
+              if (saved) pulled++;
             }
           }
-        }
-      } else if (kind === 'book') {
-        const hcToken = Deno.env.get('HARDCOVER_TOKEN');
-        if (hcToken) {
+        } else {
+          const hcToken = Deno.env.get('HARDCOVER_TOKEN');
+          if (!hcToken) throw new Error('Hardcover token missing');
           const gql = async (query: string, variables: Record<string, unknown>) => {
             const r = await fetch('https://api.hardcover.app/v1/graphql', {
               method: 'POST',
               headers: { Authorization: `Bearer ${hcToken.replace(/^Bearer /i, '')}`, 'Content-Type': 'application/json' },
               body: JSON.stringify({ query, variables })
             });
-            return r.ok ? (await r.json()).data : null;
+            const b = r.ok ? await r.json() : null;
+            if (!b || b.errors) throw new Error(`Hardcover ${r.status}`);
+            return b.data;
           };
-          const found = await gql('query S($q: String!) { search(query: $q, query_type: "Book", per_page: 12) { ids } }', { q: term });
-          const ids = (found?.search?.ids ?? []).filter((n: unknown) => Number.isInteger(n)).slice(0, 12);
-          if (ids.length) {
-            const got = await gql(
-              'query B($ids: [Int!]!) { books(where: {id: {_in: $ids}}) { id title description release_date rating ratings_count cached_tags image { url } } }',
-              { ids }
-            );
-            for (const b of got?.books ?? []) {
-              if (!b.image?.url) continue;
-              const tagsObj = (b.cached_tags && typeof b.cached_tags === 'object' ? b.cached_tags : {}) as Record<string, unknown>;
-              const genres = Array.isArray(tagsObj.Genre)
-                ? tagsObj.Genre.map(t => (typeof t === 'string' ? t : (t as { tag?: string })?.tag)).filter((t): t is string => !!t)
+          const found = await gql('query S($q: String!) { search(query: $q, query_type: "Book", per_page: 40) { ids } }', { q: tags[0] ?? theme });
+          const ids = (found?.search?.ids ?? []).filter((n: unknown) => Number.isInteger(n)) as number[];
+          const got = ids.length
+            ? await gql(
+                'query B($ids: [Int!]!) { books(where: {id: {_in: $ids}}) { id title description release_date rating ratings_count cached_tags image { url } } }',
+                { ids }
+              )
+            : null;
+          const books = (got?.books ?? []) as {
+            id: number; title?: string; description?: string | null; release_date?: string | null; rating?: number | null;
+            ratings_count?: number | null; cached_tags?: Record<string, unknown> | null; image?: { url?: string | null } | null;
+          }[];
+          for (const b of await newOnes(admin, 'hardcover', books.filter(x => x.image?.url && x.description))) {
+            if (pulled >= 12) break;
+            const named = (key: string) => {
+              const v = b.cached_tags?.[key];
+              return Array.isArray(v)
+                ? v.map(t => (typeof t === 'string' ? t : (t as { tag?: string })?.tag)).filter((t): t is string => !!t)
                 : [];
-              await persistCatalogItem(admin, {
-                mediaType: 'book',
-                name: b.title ?? 'Untitled',
-                summary: b.description || null,
-                releaseDate: b.release_date || null,
-                externalSource: 'hardcover',
-                externalId: String(b.id),
-                externalRating: b.rating ? Math.round(Number(b.rating) * 20) : null,
-                ratingCount: b.ratings_count ?? null,
-                cover: b.image.url,
-                genres,
-                keywords: [term]
-              });
-              pulled++;
-            }
+            };
+            const genres = named('Genre');
+            const keywords = [...named('Mood'), ...named('Tag')].slice(0, 24);
+            // Hardcover can only search by words, so check the book's own tags say it fits
+            if (![...genres, ...keywords].some(t => tags.includes(t.toLowerCase()))) continue;
+            const saved = await persistCatalogItem(admin, {
+              mediaType: 'book',
+              name: b.title ?? 'Untitled',
+              summary: b.description!,
+              releaseDate: b.release_date || null,
+              externalSource: 'hardcover',
+              externalId: String(b.id),
+              externalRating: b.rating ? Math.round(Number(b.rating) * 20) : null,
+              ratingCount: b.ratings_count ?? null,
+              cover: b.image!.url!,
+              genres,
+              keywords
+            });
+            if (saved) pulled++;
           }
         }
+      } catch (e) {
+        // the source failed, not the theme: don't make people wait a day for the next try
+        await admin.from('discover_cache').delete().eq('source', kind).eq('theme_name', theme);
+        throw e;
       }
 
       await admin

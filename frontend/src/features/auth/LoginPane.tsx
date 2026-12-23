@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { useNavigate } from 'react-router';
 import { getRemember, setRemember, supabase } from '@/lib/supabaseClient';
-import { BTN, FIELD, LABEL, LINK, TOGGLE, Header, Note, Pane, border, emailError } from './authUi';
+import { BTN, FIELD, LABEL, LINK, TOGGLE, Header, Note, Pane, border, emailError, focusBad } from './authUi';
 import type { Mode } from './authUi';
 
 type Props = {
@@ -33,7 +33,7 @@ export default function LoginPane({ active, email, setEmail, go }: Props) {
     e.preventDefault();
     setTried(true);
     setErr('');
-    if (errs.email || errs.pw) return;
+    if (errs.email || errs.pw) return void focusBad(e.currentTarget as HTMLElement);
     setLoading(true);
     setRemember(remember); // must precede sign-in: it picks the session's storage
     const { error } = await supabase.auth.signInWithPassword({ email, password });
@@ -66,7 +66,7 @@ export default function LoginPane({ active, email, setEmail, go }: Props) {
         <div className="flex flex-col gap-2">
           <span className="flex items-baseline justify-between">
             <label htmlFor="login-password" className={LABEL}>Password</label>
-            <button type="button" onClick={() => go('forgot')} className={`text-meta ${LINK}`}>
+            <button type="button" onClick={() => go('forgot')} className={`min-h-6 text-meta ${LINK}`}>
               Forgot password?
             </button>
           </span>
@@ -76,16 +76,17 @@ export default function LoginPane({ active, email, setEmail, go }: Props) {
               type={show ? 'text' : 'password'} autoComplete="current-password" placeholder="••••••••"
               value={password} onChange={e => setPassword(e.target.value)}
               aria-invalid={!!bad('pw')}
+              aria-describedby="login-password-error"
               className={`ra-field pl-3.5 pr-16 ${FIELD} ${border(!!bad('pw'))}`}
             />
             <button type="button" onClick={() => setShow(v => !v)} className={TOGGLE}>
               {show ? 'Hide' : 'Show'}
             </button>
           </span>
-          <Note msg={bad('pw')} bad />
+          <Note id="login-password-error" msg={bad('pw')} bad />
         </div>
 
-        <label className="flex cursor-pointer select-none items-center gap-2.5 text-meta text-ink-muted">
+        <label className="flex min-h-6 cursor-pointer select-none items-center gap-2.5 text-meta text-ink-muted">
           <input
             type="checkbox"
             checked={remember}
@@ -95,7 +96,7 @@ export default function LoginPane({ active, email, setEmail, go }: Props) {
           Remember me
         </label>
 
-        <Note msg={err} bad />
+        <Note msg={err} bad alert />
 
         <button type="submit" disabled={loading} className={BTN}>
           {loading ? 'Logging in…' : 'Log in'}

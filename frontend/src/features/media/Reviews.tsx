@@ -11,13 +11,13 @@ import { Toast } from '@/features/notifications/parts';
 import { mute, mutedIds, undoBlock, unmute } from '@/features/profile/safety';
 import { ActionMenu, BIN_ICON, BlockDialog, MoreMenu as PersonMenu, PEN_ICON, ReportDialog } from '@/features/profile/safetyUi';
 import type { Who } from '@/features/profile/safetyUi';
+import { initialOf, swatchOf } from '@/features/profile/data';
 import { DROP, EDGE, Expandable, HEAD } from './parts';
 
 export type Review = GameDetail['reviews'][number];
 
 /** Only states that say something about having played it belong on a review. */
 export const ON_REVIEW: Status[] = [STATUS.inProgress, STATUS.finished, STATUS.gaveUp];
-const AVATAR_BG = ['var(--color-gold)', 'var(--color-games)', 'var(--color-coral)', 'var(--color-status-finished)', 'var(--color-books)'];
 const SORTS = ['Most recent', 'Highest rated', 'Lowest rated'] as const;
 const HALVES = [0.5, 1, 1.5, 2, 2.5, 3, 3.5, 4, 4.5, 5];
 const FIRST = 4;
@@ -243,9 +243,9 @@ function ReviewRow({ r, type, from, mine, hidden, reveal, onReport, menu }: {
         ) : (
           <span
             className="flex h-full items-center justify-center rounded-full text-[15px] font-bold text-[#151213]"
-            style={{ background: AVATAR_BG[r.username.charCodeAt(0) % AVATAR_BG.length] }}
+            style={{ background: swatchOf(r.username, null)[2] }}
           >
-            {r.username[0]?.toUpperCase()}
+            {initialOf(r.username)}
           </span>
         )}
       </button>
@@ -269,7 +269,7 @@ function ReviewRow({ r, type, from, mine, hidden, reveal, onReport, menu }: {
       </span>
       <div className="col-start-2 col-end-4 mt-1.5 max-w-160 text-[16px] leading-[1.6] text-ink/82">
         {hidden ? (
-          <button type="button" onClick={reveal} className={`${EDGE} h-8 rounded-[7px] !px-[13px] text-[13px]`}>
+          <button type="button" onClick={reveal} className={`${EDGE} h-8 rounded-control !px-[13px] text-[13px]`}>
             Has spoilers. Show it
           </button>
         ) : (

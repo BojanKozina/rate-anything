@@ -23,6 +23,14 @@ export function canonicalThemeOf(name: string): string | null {
   return CANONICAL_BY_LOWER.get(name.trim().toLowerCase()) ?? null;
 }
 
+/** The source tags that mean this theme, strongest first. */
+export function tagsOf(theme: string): string[] {
+  return Object.entries(M.tag_map)
+    .filter(([, [canonical]]) => canonical === theme)
+    .sort((a, b) => b[1][1] - a[1][1])
+    .map(([tag]) => tag);
+}
+
 export function isCanonicalTheme(name: string): boolean {
   return canonicalThemeOf(name) !== null;
 }

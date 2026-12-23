@@ -14,6 +14,7 @@ import {
   rankTasteTvPool,
   selectBalancedSeeds
 } from '@/features/discover/tasteTv';
+import { SMALL } from './shell';
 import type { WidgetProps } from './widgets';
 
 /** The eleven marks round a dial, every fifth one longer. */
@@ -24,7 +25,7 @@ const TICKS = Array.from({ length: 11 }, (_, j) => {
 });
 
 const KIND_LABEL = { game: 'Game', movie: 'Movie', book: 'Book' } as const;
-const KEY = 'no-drag h-8 shrink-0 cursor-pointer rounded-[7px] bg-coral px-[13px] text-[12px] font-bold text-ink-inverse transition-colors hover:bg-coral-hover disabled:cursor-default disabled:opacity-45';
+const KEY = 'no-drag h-8 shrink-0 cursor-pointer rounded-control bg-coral px-[13px] text-[13px] font-bold text-ink-inverse transition-colors hover:bg-coral-hover disabled:cursor-default disabled:opacity-45';
 
 export type TvPortProps = WidgetProps & {
   savedSeed?: number;
@@ -50,6 +51,8 @@ export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPor
   const activeSeed = seeds[resolvedSeedIdx] ?? null;
   const [pool, setPool] = useState<TasteTvPool | null>(null);
   const [loading, setLoading] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const [round, setRound] = useState(0);
   const [channel, setChannel] = useState(0);
   const [flipCount, setFlipCount] = useState(0);
   const [draggingSlot, setDraggingSlot] = useState<number | null>(null);
@@ -72,13 +75,16 @@ export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPor
     }
     let alive = true;
     setLoading(true);
+    setFailed(false);
     void fetchTasteTvPool(activeSeed.id, 18)
       .then(data => {
         if (!alive) return;
         setPool(data);
       })
       .catch(() => {
-        if (alive) setPool(null);
+        if (!alive) return;
+        setPool(null);
+        setFailed(true);
       })
       .finally(() => {
         if (alive) setLoading(false);
@@ -86,7 +92,7 @@ export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPor
     return () => {
       alive = false;
     };
-  }, [activeSeed?.id]);
+  }, [activeSeed?.id, round]);
 
   const dims = pool?.seed.dims ?? [];
   const slots = useMemo(() => defaultSlots(dims), [dims]);
@@ -182,15 +188,15 @@ export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPor
           <div className="flex shrink-0 flex-col items-start gap-1.5">
             <b className="text-2xl leading-[1.1] tracking-[-0.025em]">Nothing to tune from yet</b>
             <span className="text-[15px] leading-[1.45] text-ink/68">Give one title 5 stars and the dials set themselves.</span>
-            <button type="button" onClick={() => openAdd()} className="no-drag mt-2 h-8 cursor-pointer rounded-[7px] bg-coral px-[13px] text-[13px] font-bold text-ink-inverse transition-colors hover:bg-coral-hover">Rate something</button>
+            <button type="button" onClick={() => openAdd()} className={`mt-2 ${SMALL}`}>Rate something</button>
           </div>
         </>
       ) : (
         <>
           <button
             type="button"
-            onClick={open}
-            aria-label={`Open Taste TV tuned from ${activeSeed?.title ?? 'this title'}`}
+            onClick={failed ? () => setRound(r => r + 1) : open}
+            aria-label={failed ? 'Taste TV couldn’t load. Try again' : `Open Taste TV tuned from ${activeSeed?.title ?? 'this title'}`}
             className="tvp-screen no-drag m-[5px] min-h-0 flex-1 cursor-pointer text-left"
           >
             <div ref={picture} className="absolute inset-0 flex items-center gap-[18px] px-4 py-3.5">
@@ -208,7 +214,7 @@ export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPor
                 </>
               ) : (
                 <span className="m-auto text-center text-meta font-bold text-ink/62">
-                  {loading ? 'Warming up…' : 'Nothing on this channel. Turn a dial.'}
+                  {loading ? 'Warming up…' : failed ? <>Couldn’t load this. <u>Try again</u></> : 'Nothing on this channel. Turn a dial.'}
                 </span>
               )}
             </div>
@@ -225,7 +231,7 @@ export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPor
               const label = dim?.name ?? `Dial ${slotIdx + 1}`;
               return (
                 <div key={slotIdx} className="flex min-w-0 flex-col items-center gap-1">
-                  <span title={label} className="max-w-full truncate text-[10.5px] font-bold uppercase tracking-[0.05em] text-white/75">
+                  <span title={label} className="max-w-full truncate text-[11px] font-bold uppercase tracking-[0.05em] text-white/75">
                     {label}
                   </span>
               <div
@@ -341,13 +347,13 @@ export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPor
             })}
           </div>
 
-          <div className="flex shrink-0 gap-2 font-mono text-[12px] font-bold tracking-[0.06em]">
+          <div className="flex shrink-0 gap-2 font-mono text-[13px] font-bold tracking-[0.06em]">
             <button
               type="button"
               disabled={seeds.length <= 1}
               onClick={cycleSeed}
               aria-label={`Tuned from ${activeSeed?.title ?? 'nothing'}. Click to tune from the next title`}
-              className="no-drag flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 rounded-[7px] bg-[#140f0e] px-[13px] text-white/50 disabled:cursor-default"
+              className="no-drag flex h-8 min-w-0 flex-1 cursor-pointer items-center justify-between gap-3 rounded-control bg-[#140f0e] px-[13px] text-white/50 disabled:cursor-default"
             >
               <span className="shrink-0 text-coral">
                 {`CH ${String(ranked.length ? (channel % ranked.length) + 1 : 0).padStart(2, '0')}`}

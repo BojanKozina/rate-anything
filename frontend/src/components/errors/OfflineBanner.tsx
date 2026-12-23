@@ -9,7 +9,7 @@ import { reachable } from '@/lib/supabaseClient';
 
 // hidden, but still retrying, while the whole page already says there is no connection;
 // high enough to clear the toasts and a library's search bar, which sit at the bottom too
-const BANNER = 'group-has-[[data-k=offline]]/main:hidden absolute bottom-23 left-1/2 z-50 flex h-13 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded-xl pl-5 pr-3 text-[15px] motion-safe:animate-[skIn_.25s_ease-out]';
+const BANNER = 'group-has-[[data-k=offline]]/main:hidden absolute bottom-23 left-1/2 z-50 flex h-13 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded-panel pl-5 pr-3 text-[15px] motion-safe:animate-[skIn_.25s_ease-out]';
 
 export default function OfflineBanner() {
   const { offline } = useNet();
@@ -70,7 +70,7 @@ export default function OfflineBanner() {
       <i aria-hidden className="h-2.25 w-2.25 shrink-0 rounded-full bg-gold" />
       <b>You’re offline. Changes won’t save.</b>
       <span className="ml-auto tabular-nums">{trying ? 'Trying again…' : `Trying again in ${left}s`}</span>
-      {!trying && <button type="button" onClick={() => void retry()} className={`${SMALL} border-[#f5d9a0]/40`}>Retry now</button>}
+      {!trying && <button type="button" onClick={() => void retry()} className={`${SMALL} border-[#f5d9a0]/40`}>Try again</button>}
     </div>
   );
 }

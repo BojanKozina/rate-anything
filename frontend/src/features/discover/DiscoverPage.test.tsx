@@ -17,10 +17,11 @@ const {
   setUserViewPreviewMock,
   fetchLibraryMock,
   refillMock,
-  searchMock,
   setShelfMock,
   removeMock,
-  allowMock
+  allowMock,
+  aroundMock,
+  endsMock
 } = vi.hoisted(() => ({
   navigateMock: vi.fn(),
   fetchConstellationMock: vi.fn(),
@@ -34,10 +35,11 @@ const {
   setUserViewPreviewMock: vi.fn(),
   fetchLibraryMock: vi.fn(),
   refillMock: vi.fn(),
-  searchMock: vi.fn(),
   setShelfMock: vi.fn(),
   removeMock: vi.fn(),
-  allowMock: vi.fn()
+  allowMock: vi.fn(),
+  aroundMock: vi.fn(),
+  endsMock: vi.fn()
 }));
 
 vi.mock('react-router', async importOriginal => {
@@ -45,17 +47,18 @@ vi.mock('react-router', async importOriginal => {
   return { ...actual, useNavigate: () => navigateMock };
 });
 
-vi.mock('@/features/library/api', () => ({
+vi.mock('@/features/library/api', async original => ({
+  ...(await original<typeof import('@/features/library/api')>()),
   libraryOwner: () => 'user-1',
   fetchLibrary: fetchLibraryMock,
   onLibraryChange: () => () => {},
   shelveMedia: shelveMock,
   removeFromLibrary: removeMock,
-  setShelfState: setShelfMock,
-  STATUS: { finished: 'finished', notStarted: 'not_started' }
+  setShelfState: setShelfMock
 }));
 
-vi.mock('@/features/library/catalogSearch', () => ({ NO_FILTERS: {}, searchCatalog: searchMock }));
+vi.mock('@/features/library/useLooseEnds', () => ({ useLooseEnds: endsMock, partSaved: vi.fn() }));
+vi.mock('./hub', async original => ({ ...(await original<typeof import('./hub')>()), fetchAround: aroundMock }));
 
 vi.mock('@/features/home/widgets/data', () => ({
   forgetCommunity: vi.fn()
@@ -158,7 +161,9 @@ describe('DiscoverPage', () => {
     useAppStatusMock.mockReset().mockReturnValue({ dev: true, maintenance: false, message: '', min_version: '0.0.0', banner: null, suspended: null });
     useUserViewPreviewMock.mockReset().mockReturnValue(false);
     setUserViewPreviewMock.mockReset();
-    fetchLibraryMock.mockReset().mockResolvedValue([1, 2, 3].map(n => ({ mediaId: n, title: `T${n}`, type: 'game', rating: 5, cover: null })));
+    fetchLibraryMock.mockReset().mockResolvedValue([1, 2, 3].map(n => ({ mediaId: n, title: `T${n}`, type: 'game', rating: 5, cover: null, addedAt: '2026-01-01' })));
+    aroundMock.mockReset().mockResolvedValue([]);
+    endsMock.mockReset().mockReturnValue({ ends: [], away: [] });
     refillMock.mockReset().mockResolvedValue(0);
     allowMock.mockReset().mockResolvedValue(undefined);
     removeMock.mockReset().mockResolvedValue(undefined);
@@ -183,22 +188,55 @@ describe('DiscoverPage', () => {
     return () => act(async () => done(SAMPLE));
   };
 
-  it('asks for three titles first and saves them together', async () => {
-    fetchLibraryMock.mockResolvedValue([]);
-    searchMock.mockImplementation(async (_q: string, f: { type: string }) => ({
-      items: [1, 2].map(n => ({ id: n + f.type.length * 10, type: f.type, title: `${f.type} ${n}`, cover: null, releaseDate: null }))
-    }));
+  it('asks for three things you love first, and opens the search for them', async () => {
+    // three on the shelves, but only one of them loved
+    fetchLibraryMock.mockResolvedValue([5, 3, 0].map((rating, n) => ({ mediaId: n + 1, title: `T${n}`, type: 'game', rating, cover: null, addedAt: `2026-01-0${n + 1}` })));
+    const asked = vi.fn();
+    window.addEventListener('ra-open-search', asked);
     const { host, click, close } = await open();
-    expect(host.textContent).toContain('Pick three things you love');
-    expect(refillMock).not.toHaveBeenCalled();
-    const pick = (i: number) => act(async () => host.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')[i].click());
-    await pick(0);
-    await pick(1);
-    expect(setShelfMock).not.toHaveBeenCalled();
-    await pick(2);
-    expect(setShelfMock).toHaveBeenCalledTimes(3);
-    expect(setShelfMock).toHaveBeenLastCalledWith('user-1', 41, { status: 'finished', finished: { at: null, precision: null }, rating: 5 });
-    await click('Search for something else');
+    expect(host.textContent).toContain('Discover starts with three things you love');
+    expect(host.textContent).toContain('2 to go');
+    await click('Open search');
+    expect(asked.mock.calls[0][0].detail).toEqual({ type: null, query: '', love: true });
+    window.removeEventListener('ra-open-search', asked);
+    await close();
+  });
+
+  const near = (pickId: number, pickType: 'game' | 'movie' | 'book', match: number) => ({ ...SAMPLE[0], pickId, pickType, pickTitle: `Near ${pickId}`, match });
+  const nodes = (host: HTMLElement) => [...host.querySelectorAll('[data-node]')].map(n => Number((n as HTMLElement).dataset.node));
+
+  it('puts a title in the middle with nine picks, and goes back to the whole map', async () => {
+    asUser();
+    aroundMock.mockResolvedValue([...Array.from({ length: 10 }, (_, i) => near(200 + i, 'game', 95 - i)), near(300, 'movie', 60)]);
+    const { host, click, close } = await open();
+    await click('Mass Effect, game you like, show its picks');
+    expect(nodes(host)).toEqual([10, 200, 201, 202, 203, 204, 205, 206, 207, 300]);
+    expect(host.querySelector('aside')!.textContent).toContain('Near 200');
+    await click('Not interested');
+    expect(dismissMock).toHaveBeenCalledWith(200, 10);
+    expect(nodes(host)).toEqual([10, 208, 201, 202, 203, 204, 205, 206, 207, 300]);
+    await click('Undo');
+    expect(nodes(host)[1]).toBe(200);
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(nodes(host)).toEqual([10, 101, 102]);
+    await close();
+  });
+
+  it('puts the next part of its series first, unless another type is shown', async () => {
+    asUser();
+    aroundMock.mockResolvedValue([near(200, 'game', 95), near(300, 'movie', 60)]);
+    const part = (n: number, over = {}) => ({ externalId: `e${n}`, title: `Part ${n}`, cover: null, position: n, mediaId: n, out: true, releaseDate: null, status: null, rating: 0, ...over });
+    const parts = [part(1, { mediaId: 10, status: 'finished', rating: 5 }), part(2, { mediaId: null })];
+    endsMock.mockReturnValue({ ends: [{ id: 1, type: 'game', name: 'Mass Effect Trilogy', parts, last: parts[0], next: parts[1], progress: '' }], away: [] });
+    const { host, button, click, close } = await open();
+    await click('Mass Effect, game you like, show its picks');
+    const panel = host.querySelector('aside')!;
+    expect(panel.textContent).toContain('You finished Part 1, so this comes next. Game 2 in the Mass Effect Trilogy.');
+    expect(button('Already played it')).toBeTruthy();
+    expect(button('Not interested')).toBeUndefined();
+    await click('Movies');
+    expect(panel.textContent).toContain('Near 300');
+    expect(nodes(host)).toEqual([10, 300]);
     await close();
   });
 
@@ -212,7 +250,7 @@ describe('DiscoverPage', () => {
     expect(fetchSvdMapMock).not.toHaveBeenCalled();
     await click('Want to read');
     expect(shelveMock).toHaveBeenCalledWith('user-1', 101, 'not_started');
-    await click('✓ On your reading list');
+    await click('✓ On your list');
     expect(removeMock).toHaveBeenCalledWith('user-1', 101);
     await click('Details');
     expect(navigateMock).toHaveBeenCalledWith('/books/101', {
@@ -256,7 +294,7 @@ describe('DiscoverPage', () => {
       const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
       const stars = () => host.querySelector('[aria-label="Drawing your map"]');
       const outline = () => host.querySelector('[aria-label="Updating your map"]');
-      const busy = () => host.querySelector('main')!.getAttribute('aria-busy');
+      const busy = () => host.querySelector('[aria-busy="true"]');
       let arrive = slow();
       const { host, click, close } = await open();
       await wait(300);
@@ -286,7 +324,7 @@ describe('DiscoverPage', () => {
   it('switches to Taste TV, where the media filter has no place', async () => {
     asUser();
     const { button, click, close } = await open();
-    expect(button('Tune TV')).toBeTruthy();
+    expect(button('Tune Taste TV')).toBeTruthy();
     await click('Taste TV');
     expect(button('Games')).toBeUndefined();
     await close();

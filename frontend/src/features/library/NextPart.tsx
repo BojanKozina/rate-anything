@@ -1,0 +1,137 @@
+import { useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router';
+import { Cover } from '@/components/controls';
+import { Toast } from '@/features/notifications/parts';
+import {
+  STATUS, errText, libraryOwner, removeFromLibrary, saveCatalogItem, setShelfState, shelveMedia, statusLabel
+} from './api';
+import type { Finish } from './api';
+import type { LooseEnd } from './loose';
+import { partSaved } from './useLooseEnds';
+
+const B = 'no-drag inline-flex shrink-0 cursor-pointer items-center justify-center whitespace-nowrap border font-bold transition-[background-color,border-color,color,scale] active:scale-97 disabled:cursor-wait disabled:opacity-60';
+const SIZE = { s: 'h-8 rounded-control px-[13px] text-meta', m: 'h-10 rounded-control px-4.5 text-[14px]' };
+export const QUIET_LINK = 'no-drag cursor-pointer text-[14px] font-bold text-ink/62 transition-colors hover:text-ink';
+
+/** Opening and shelving the next part, for every place that offers one. `toast` has to be drawn. */
+export function useNext(state?: object) {
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState<number | null>(null);
+  const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null);
+
+  const run = async (z: LooseEnd, fallback: string, work: () => Promise<void>) => {
+    if (busy !== null) return;
+    setBusy(z.id);
+    setNote(null);
+    try {
+      await work();
+    } catch (e) {
+      setNote({ text: errText(e, fallback) });
+    } finally {
+      setBusy(null);
+    }
+  };
+  /** The part's own page id; a part nobody saved yet is saved first. */
+  const idOf = async (z: LooseEnd, p = z.next) => {
+    if (p.mediaId) return p.mediaId;
+    const id = await saveCatalogItem(z.type, p.externalId);
+    partSaved(z.id, p.externalId, id);
+    return id;
+  };
+
+  const open = (z: LooseEnd, p = z.next) =>
+    run(z, `Could not open ${p.title}.`, async () => void navigate(`/${z.type}s/${await idOf(z, p)}`, { state }));
+
+  const want = (z: LooseEnd) => {
+    const { status, title } = z.next;
+    if (status === STATUS.inProgress) return open(z);
+    return run(z, 'Could not save that. Try again.', async () => {
+      const uid = libraryOwner();
+      const id = await idOf(z);
+      const undo = (work: () => Promise<void>) => () => {
+        setNote(null);
+        void work().catch(e => setNote({ text: errText(e, 'Could not undo that.') }));
+      };
+      if (status === STATUS.notStarted) {
+        await removeFromLibrary(uid, id);
+        setNote({ text: `${title} is off your list`, undo: undo(() => shelveMedia(uid, id)) });
+      } else {
+        // a shelved one keeps its row, so Undo can put it back on the shelf
+        await (status ? setShelfState(uid, id, { status: STATUS.notStarted }) : shelveMedia(uid, id));
+        setNote({
+          text: `${title} is on your list`,
+          undo: undo(() => (status ? setShelfState(uid, id, { status }) : removeFromLibrary(uid, id)))
+        });
+      }
+    });
+  };
+
+  /** "Already read it": the finish date is known, the next part follows by itself. */
+  const finish = (z: LooseEnd, finished: Finish, stars?: number | null) => {
+    const { status, title } = z.next;
+    return run(z, 'Could not save that. Try again.', async () => {
+      const uid = libraryOwner();
+      const id = await idOf(z);
+      await setShelfState(uid, id, { status: STATUS.finished, finished, ...(stars && { rating: stars }) });
+      setNote({
+        text: `${title} marked as ${statusLabel(STATUS.finished, z.type).toLowerCase()}`,
+        undo: () => {
+          setNote(null);
+          void (status ? setShelfState(uid, id, { status }) : removeFromLibrary(uid, id)).catch(e =>
+            setNote({ text: errText(e, 'Could not undo that.') })
+          );
+        }
+      });
+    });
+  };
+
+  return {
+    open, want, finish, idOf, run, busy, say: setNote,
+    toast: note && createPortal(<Toast text={note.text} onUndo={note.undo} onClose={() => setNote(null)} />, document.body)
+  };
+}
+type Next = ReturnType<typeof useNext>;
+
+/** What the "Want to…" button says for the next part, and whether it is already on. */
+export function wantState({ next: { status }, type }: LooseEnd) {
+  const on = status === STATUS.inProgress || status === STATUS.notStarted;
+  return {
+    on,
+    label: status === STATUS.inProgress ? `${statusLabel(status, type)} now` : on ? 'On your list' : statusLabel(STATUS.notStarted, type)
+  };
+}
+
+export function WantButton({ z, next, size = 's', className = '' }: { z: LooseEnd; next: Next; size?: 's' | 'm'; className?: string }) {
+  const { title } = z.next;
+  const { on, label } = wantState(z);
+  return (
+    <button
+      type="button"
+      aria-label={`${label}: ${title}`}
+      disabled={next.busy === z.id}
+      onClick={() => void next.want(z)}
+      className={`${B} ${SIZE[size]} ${on ? 'border-mint/60 text-mint' : 'border-ink/20 hover:border-ink/50'} ${className}`}
+    >
+      {label}
+    </button>
+  );
+}
+
+/** One series as its next part: the widget's and the library pages' version. */
+export function NextCard({ z, next, big }: { z: LooseEnd; next: Next; big?: boolean }) {
+  return (
+    <div className={`flex min-h-0 min-w-0 items-center ${big ? 'gap-4.5' : 'gap-3.5'}`}>
+      <button type="button" aria-label={`Open ${z.next.title}`} onClick={() => void next.open(z)}
+        className="no-drag shrink-0 cursor-pointer rounded-md transition-opacity hover:opacity-85">
+        <Cover src={z.next.cover} alt={z.next.title}
+          className={`rounded-md ring-1 ring-ink/13 ${big ? 'h-35 w-26.25' : 'h-27 w-20.25'}`} />
+      </button>
+      <span className="flex min-w-0 flex-1 flex-col items-start gap-[3px]">
+        <small className="max-w-full truncate text-meta font-semibold text-ink/64" title={z.name}>{z.name}</small>
+        <b className={`line-clamp-2 leading-[1.15] tracking-[-0.01em] ${big ? 'text-[20px]' : 'text-[17px]'}`} title={z.next.title}>{z.next.title}</b>
+        <WantButton z={z} next={next} className="mt-[7px]" />
+      </span>
+    </div>
+  );
+}

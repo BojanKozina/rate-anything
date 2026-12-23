@@ -36,7 +36,7 @@ function BannerRow({
     <div
       role="status"
       onAnimationEnd={() => leaving && onDone()}
-      className={`flex items-center gap-3 rounded-xl py-3 pl-4.5 pr-3 text-[15px] font-semibold motion-reduce:animate-none ${
+      className={`flex items-center gap-3 rounded-panel py-3 pl-4.5 pr-3 text-[15px] font-semibold motion-reduce:animate-none ${
         leaving ? 'animate-[bnUp_.25s_ease-in_both]' : 'animate-[bnDown_.35s_cubic-bezier(.2,.8,.2,1)_both]'
       }`}
       style={{ background: t.bg, color: t.fg }}
@@ -46,7 +46,7 @@ function BannerRow({
       </svg>
       <span className="min-w-0 flex-1 text-white">{text}</span>
       <button type="button" onClick={onClose} aria-label={label}
-              className="h-8 w-8 shrink-0 cursor-pointer rounded-lg text-[14px] opacity-70 hover:bg-white/8 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-white">
+              className="h-8 w-8 shrink-0 cursor-pointer rounded-control text-[14px] opacity-70 hover:bg-white/8 hover:opacity-100 focus-visible:outline-2 focus-visible:outline-white">
         ✕
       </button>
     </div>

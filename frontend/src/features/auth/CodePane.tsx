@@ -80,8 +80,8 @@ export default function CodePane({ active, email, kind, go, onVerified }: Props)
         <div className="flex flex-col gap-2">
           <span className={LABEL}>Verification code</span>
           <CodeBoxes code={code} setCode={setCode} missing={!!missing} focusWhen={active} focusDelay={560} />
-          <Note msg={missing} bad />
-          <Note msg={err} bad />
+          <Note msg={missing} bad alert />
+          <Note msg={err} bad alert />
         </div>
 
         <button type="submit" disabled={loading} className={BTN}>

@@ -29,15 +29,12 @@ export const CORAL = `${BTN} bg-coral text-ink-inverse hover:bg-coral-hover`;
 export const GHOST = `${BTN} border border-white/20 hover:border-coral`;
 /** A way out that should not look like a choice: no border until you reach for it. */
 export const QUIET = `${BTN} text-white/70 hover:bg-white/8 hover:text-white`;
-/** A round button that holds only an icon: settings, carousel arrows, close. */
-export const ICON =
-  'flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/20 text-white/75 transition-colors hover:border-coral hover:text-white';
 /** The Undo inside a toast: the same size everywhere, coral so it reads as the way back. */
 export const UNDO =
   'shrink-0 cursor-pointer font-bold underline underline-offset-4 decoration-ground/40 hover:decoration-ground';
 /** Every toast in the app: a light slab, centred at the bottom where nothing else lives. */
 export const TOAST =
-  'fixed inset-x-0 bottom-7 z-[150] mx-auto flex w-fit max-w-[min(560px,calc(100vw-48px))] items-center gap-[18px] rounded-[9px] bg-ink px-5 py-3 text-[15px] font-bold text-[#151213] shadow-lifted motion-safe:animate-[toast_.4s_cubic-bezier(.22,.9,.24,1)_both]';
+  'fixed inset-x-0 bottom-7 z-[150] mx-auto flex w-fit max-w-[min(560px,calc(100vw-48px))] items-center gap-[18px] rounded-card bg-ink px-5 py-3 text-[15px] font-bold text-[#151213] shadow-lifted motion-safe:animate-[toast_.4s_cubic-bezier(.22,.9,.24,1)_both]';
 /** Offered but not yet possible, and saying so rather than failing quietly. */
 export const DEAD = `${BTN} cursor-not-allowed bg-white/10 text-white/45`;
 
@@ -95,7 +92,7 @@ export function Cover({
     />
   ) : (
     <span style={style} className={`flex items-end bg-white/8 p-1.5 ${className}`}>
-      <span className="line-clamp-3 text-[9px] font-bold leading-tight text-white/60">{alt}</span>
+      <span className="line-clamp-3 text-[11px] font-bold leading-tight text-white/60">{alt}</span>
     </span>
   );
 }
@@ -205,4 +202,4 @@ export function Picker({
 /** The small outlined buttons on rows and covers. */
 export const SMALL = 'h-8.5 cursor-pointer rounded-control border border-ink/20 px-3.5 text-[13px] font-bold whitespace-nowrap transition-colors hover:border-ink/50';
 
-export const LINK = 'cursor-pointer text-[14px] font-bold text-ink/72 transition-colors hover:text-ink';
+export const LINK = 'min-h-6 cursor-pointer text-[14px] font-bold text-ink/72 transition-colors hover:text-ink';

@@ -18,7 +18,7 @@ export function Seg<T extends string>({ label, value, options, onPick }: {
   }, [value, options]);
 
   return (
-    <div ref={row} role="group" aria-label={label} className="relative flex shrink-0 rounded-[9px] bg-[#1a1617] p-1">
+    <div ref={row} role="group" aria-label={label} className="relative flex shrink-0 rounded-card bg-sunk p-1">
       <span
         ref={thumb}
         aria-hidden

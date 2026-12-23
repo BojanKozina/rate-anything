@@ -4,6 +4,9 @@
 //   supabase functions deploy hardcover-search
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { scoreMediaML } from '../_shared/ml.ts';
+import { cleanTitle, needsStrip, pickBook, primaryBooks } from '../_shared/catalog.ts';
+import type { SeriesRow } from '../_shared/catalog.ts';
+import { adminClient, saveHit } from '../_shared/save.ts';
 
 // Same wildcard and the same reasoning as the other two: CORS only restrains browser
 // pages, and the budget below is what actually protects the key.
@@ -114,8 +117,7 @@ const SEARCH = `query Search($q: String!, $per: Int!) {
  * `compilation` drops the omnibuses — "Red Rising Trilogy" is not book four. What it
  * cannot drop is translations: Hardcover gives each one its own book record, so a
  * series of eight comes back as thirty-seven rows with seven different #1s. Picking
- * one per position is api.ts's job, which is where it can be tested; `users_count` is
- * fetched for it to choose by.
+ * one per position is `primaryBooks`' job; `users_count` is fetched for it to choose by.
  */
 const SERIES = `query SeriesBooks($id: Int!) {
   book_series(where: {series_id: {_eq: $id}, compilation: {_eq: false}}, order_by: {position: asc}, limit: 100) {
@@ -246,6 +248,53 @@ function hit(b: Book) {
   };
 }
 
+async function booksById(token: string, ids: number[]) {
+  const got = await ask(token, BOOKS, { ids });
+  return ((got?.books ?? []) as Book[]).map(hit);
+}
+
+/** Search results in the order Hardcover ranked them; `where _in` answers in any order. */
+async function searchBooks(token: string, q: string, per: number) {
+  const found = await ask(token, SEARCH, { q, per });
+  const ids = (found?.search?.ids ?? []).filter((n: unknown) => Number.isInteger(n)) as number[];
+  if (!ids.length) return [];
+  const byId = new Map((await booksById(token, ids)).map(b => [b.externalId, b]));
+  return ids.flatMap(id => byId.get(String(id)) ?? []);
+}
+
+async function seriesRows(token: string, id: number): Promise<SeriesRow[]> {
+  const got = await ask(token, SERIES, { id });
+  return ((got?.book_series ?? []) as {
+    position?: number | null;
+    book?: { id?: number | null; title?: string | null; users_count?: number | null; image?: Img } | null;
+  }[])
+    .filter(r => r.book?.id)
+    .map(r => ({
+      externalId: String(r.book!.id),
+      title: r.book!.title ?? 'Untitled',
+      cover: r.book!.image?.url ?? null,
+      position: r.position ?? null,
+      users: r.book!.users_count ?? 0
+    }));
+}
+
+/** Saves one book with its series strip, into `mediaId` when given (an imported row being
+ *  filled in). The strip is asked for once per series and stored, never on a page view. */
+async function saveBook(admin: ReturnType<typeof adminClient>, token: string, book: ReturnType<typeof hit>, mediaId?: number) {
+  let strip: SeriesRow[] = [];
+  if (book.seriesId) {
+    const { count } = await admin
+      .from('series_books')
+      .select('series_id', { count: 'exact', head: true })
+      .eq('series_id', book.seriesId);
+    if (needsStrip(count ?? 0, book.seriesCount)) {
+      // no strip beats no book
+      strip = primaryBooks(await seriesRows(token, book.seriesId).catch(() => []));
+    }
+  }
+  return await saveHit(admin, 'book', book, { mediaId, strip });
+}
+
 serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
 
@@ -260,14 +309,58 @@ serve(async req => {
     const token = Deno.env.get('HARDCOVER_TOKEN');
     if (!token) throw new Error('HARDCOVER_TOKEN not set');
 
-    const { query, deep, seriesId, ids: wanted } = await req.json();
+    const { query, deep, seriesId, ids: wanted, id, fill, save } = await req.json();
+
+    // Add one book to the catalogue.
+    if (save && Number.isInteger(Number(id)) && Number(id) > 0) {
+      const [book] = await booksById(token, [Number(id)]);
+      if (!book) return json({ mediaId: null });
+      return json({ mediaId: await saveBook(adminClient(), token, book), seriesId: book.seriesId });
+    }
+
+    // Fill in an imported book, which has no Hardcover id: find it by title and author.
+    if (save && Number.isInteger(Number(fill)) && Number(fill) > 0) {
+      const admin = adminClient();
+      const { data: row, error } = await admin
+        .from('media')
+        .select('id, name, release_date, media_credits(role, people(name))')
+        .eq('id', Number(fill))
+        .eq('external_source', 'bookgenome')
+        .maybeSingle();
+      if (error) throw new Error('Could not read that book');
+      if (!row) return json({ mediaId: null });
+      const credits = (row.media_credits ?? []) as unknown as { role: string; people: { name: string } | null }[];
+      const book = pickBook(
+        {
+          name: row.name,
+          year: row.release_date ? Number(String(row.release_date).slice(0, 4)) : null,
+          authors: credits.filter(c => c.role === 'author').flatMap(c => c.people?.name ?? [])
+        },
+        await searchBooks(token, cleanTitle(row.name), 20)
+      );
+      return json({ mediaId: book ? await saveBook(admin, token, book, row.id) : null });
+    }
+
+    // Give the other books of a stored series their own catalogue rows, so each opens at once.
+    // Only the ones still missing, so a run that died halfway is finished by the next one.
+    if (save && Number.isInteger(Number(seriesId)) && Number(seriesId) > 0) {
+      const admin = adminClient();
+      const { data: strip } = await admin.from('series_books').select('external_id').eq('series_id', Number(seriesId));
+      const all = (strip ?? []).map(r => String(r.external_id));
+      const { data: had } = await admin.from('media').select('external_id').eq('external_source', 'hardcover').in('external_id', all);
+      const have = new Set((had ?? []).map(r => r.external_id));
+      const missing = all.filter(x => !have.has(x)).map(Number).filter(Number.isInteger).slice(0, 50);
+      if (!missing.length) return json({ saved: 0 });
+      const books = await booksById(token, missing);
+      for (const b of books) await saveHit(admin, 'book', b);
+      return json({ saved: books.length });
+    }
 
     // Named books, everything about them. One request covers a whole series, because
     // the books query takes the ids as a list — which is why cataloguing the other
     // seven Dungeon Crawler Carls costs the same as cataloguing one.
     if (Array.isArray(wanted) && wanted.length) {
-      const got = await ask(token, BOOKS, { ids: wanted.map(Number).filter(Number.isInteger).slice(0, 50) });
-      return json({ results: ((got?.books ?? []) as Book[]).map(hit) });
+      return json({ results: await booksById(token, wanted.map(Number).filter(Number.isInteger).slice(0, 50)) });
     }
 
     // One series, every book in it. Asked for once when the first book of a series is
@@ -275,43 +368,15 @@ serve(async req => {
     if (seriesId) {
       // NaN serialises to null, which $id: Int! rejects, which would come back to the
       // caller as a 500 carrying the raw GraphQL message. Nothing to say: no series.
-      const id = Number(seriesId);
-      if (!Number.isInteger(id)) return json({ series: [] });
-
-      const got = await ask(token, SERIES, { id });
-      const series = ((got?.book_series ?? []) as {
-        position?: number | null;
-        book?: { id?: number | null; title?: string | null; users_count?: number | null; image?: Img } | null;
-      }[])
-        .filter(r => r.book?.id)
-        .map(r => ({
-          externalId: String(r.book!.id),
-          title: r.book!.title ?? 'Untitled',
-          cover: r.book!.image?.url ?? null,
-          position: r.position ?? null,
-          users: r.book!.users_count ?? 0
-        }));
-      return json({ series });
+      const series = Number(seriesId);
+      if (!Number.isInteger(series)) return json({ series: [] });
+      return json({ series: await seriesRows(token, series) });
     }
 
     if (!query || typeof query !== 'string' || query.trim().length < 2) return json({ results: [] });
 
-    const found = await ask(token, SEARCH, { q: query.trim(), per: deep ? 40 : 20 });
-    const ids = (found?.search?.ids ?? []).filter((n: unknown) => Number.isInteger(n)) as number[];
-    if (!ids.length) return json({ results: [] });
-
-    const got = await ask(token, BOOKS, { ids });
-    const byId = new Map((got?.books ?? []).map((b: Book) => [b.id, b]));
-
-    // `where _in` answers in whatever order it likes, and the order that matters is the
-    // one the search put them in — best match first. Rebuild it from the id list.
-    const results = ids
-      .map(id => byId.get(id))
-      .filter((b): b is Book => !!b)
-      // a book with no cover is nearly always a stub record, same as a film with no poster
-      .filter(b => b.image?.url)
-      .map(hit);
-
+    // a book with no cover is nearly always a stub record, same as a film with no poster
+    const results = (await searchBooks(token, query.trim(), deep ? 40 : 20)).filter(b => b.cover);
     return json({ results });
   } catch (err) {
     return json({ error: String(err instanceof Error ? err.message : err) }, 500);

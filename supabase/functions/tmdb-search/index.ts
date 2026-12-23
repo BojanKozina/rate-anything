@@ -4,6 +4,9 @@
 //   supabase functions deploy tmdb-search
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { scoreMediaML } from '../_shared/ml.ts';
+import { adminClient, saveHit, saveSeries, seriesDue } from '../_shared/save.ts';
+import { movieSeries } from '../_shared/series.ts';
+import type { Collection, Series } from '../_shared/series.ts';
 
 // Wildcard on purpose, same reasoning as igdb-search: the budget below is the guard.
 const CORS = {
@@ -48,6 +51,7 @@ const img = (size: string, path?: string | null) => (path ? IMG(size, path) : nu
 
 type Movie = {
   id: number;
+  adult?: boolean;
   title?: string;
   name?: string;
   overview?: string;
@@ -179,7 +183,31 @@ serve(async req => {
     const token = Deno.env.get('TMDB_API_READ_ACCESS_TOKEN');
     if (!token) throw new Error('TMDB_API_READ_ACCESS_TOKEN not set');
 
-    const { query, deep, id } = await req.json();
+    const { query, deep, id, save, series } = await req.json();
+
+    // Which series these saved films belong to, looked up together and stored. A film that fails
+    // is left out rather than saved as "no series", so the next visit asks again.
+    if (series) {
+      const admin = adminClient();
+      const due = await seriesDue(admin, 'movie', series);
+      const collections = new Map<number, Promise<Collection>>();
+      const lookUp = async (d: (typeof due)[number]): Promise<{ mediaId: number; series: Series | null } | null> => {
+        try {
+          const of = (await ask(`/movie/${d.externalId}?language=en-US`, token)).belongs_to_collection as { id: number } | null;
+          if (!of) return { mediaId: d.mediaId, series: null };
+          if (!collections.has(of.id)) collections.set(of.id, ask(`/collection/${of.id}?language=en-US`, token));
+          return { mediaId: d.mediaId, series: movieSeries(d.externalId, await collections.get(of.id)!) };
+        } catch {
+          return null;
+        }
+      };
+      const found = [];
+      for (let i = 0; i < due.length; i += 10) found.push(...(await Promise.all(due.slice(i, i + 10).map(lookUp))));
+      await saveSeries(admin, found.filter(f => f !== null));
+      return new Response(JSON.stringify({ checked: due.length }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' }
+      });
+    }
 
     // One film, everything about it. Only ever asked for the title being added, so
     // the per-result detail fetch never runs across a whole page of search results.
@@ -189,7 +217,10 @@ serve(async req => {
           '&append_to_response=videos,credits,images,keywords&include_image_language=en,null',
         token
       );
-      return new Response(JSON.stringify({ result: hit(m, await genres(token)) }), {
+      const result = hit(m, await genres(token));
+      // searches leave adult films out, so a made-up request can't add one either
+      const mediaId = save && !m.adult ? await saveHit(adminClient(), 'movie', result) : null;
+      return new Response(JSON.stringify(save ? { mediaId } : { result }), {
         headers: { ...CORS, 'Content-Type': 'application/json' }
       });
     }

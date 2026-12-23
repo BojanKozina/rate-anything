@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { CATEGORIES, typeOf } from './homeData';
 import type { CategoryKey } from './homeData';
@@ -62,6 +62,8 @@ function CardRating({ item, fail }: { item: LibraryItem; fail: (msg: string) => 
 /** One title on a shelf: the cover, then its name, status and stars on the page. */
 export function ShelfCard({ item }: { item: LibraryItem }) {
   const navigate = useNavigate();
+  // not the media id: one title can sit in two rows of a page
+  const titleId = useId();
   const [open, setOpen] = useState(false);
   const [err, setErr] = useState('');
   const { trigger, menu, onKeyDown } = useMenu(open, () => setOpen(false));
@@ -106,7 +108,7 @@ export function ShelfCard({ item }: { item: LibraryItem }) {
         </button>
       </div>
 
-      <h3 id={`card-${item.mediaId}`} className="mt-2.5 truncate text-body font-bold" title={item.year ? `${item.title} (${item.year})` : item.title}>
+      <h3 id={titleId} className="mt-2.5 truncate text-body font-bold" title={item.year ? `${item.title} (${item.year})` : item.title}>
         {item.title}
       </h3>
 
@@ -154,7 +156,7 @@ export function ShelfCard({ item }: { item: LibraryItem }) {
           than their parent — nesting one button inside another is invalid. */}
       <button
         type="button"
-        aria-labelledby={`card-${item.mediaId}`}
+        aria-labelledby={titleId}
         onClick={() => navigate(`/${item.type}s/${item.mediaId}`)}
         className="absolute inset-0 z-10 cursor-pointer rounded-control"
       />
@@ -164,9 +166,10 @@ export function ShelfCard({ item }: { item: LibraryItem }) {
           item={item}
           saved={status === STATUS.finished ? { at: item.finishedAt, precision: item.finishedPrecision } : null}
           onClose={() => setAsking(false)}
-          onPick={finished => {
+          rating={item.rating}
+          onPick={(finished, stars) => {
             setAsking(false);
-            void save({ status: STATUS.finished, finished });
+            void save({ status: STATUS.finished, finished, ...(stars !== undefined && { rating: stars }) });
           }}
         />
       )}
@@ -181,10 +184,10 @@ export function NowPanel({ item }: { item: LibraryItem }) {
   const [err, setErr] = useState('');
   const go = () => navigate(`/${item.type}s/${item.mediaId}`);
 
-  async function finish(finished: Finish) {
+  async function finish(finished: Finish, stars?: number | null) {
     setAsking(false);
     try {
-      await setShelfState(libraryOwner(), item.mediaId, { status: STATUS.finished, finished });
+      await setShelfState(libraryOwner(), item.mediaId, { status: STATUS.finished, finished, ...(stars !== undefined && { rating: stars }) });
     } catch {
       setErr('Could not save that. Try again.');
     }
@@ -216,7 +219,7 @@ export function NowPanel({ item }: { item: LibraryItem }) {
       </div>
       <span aria-hidden className="pointer-events-none absolute inset-0 rounded-panel ring-1 ring-inset ring-white/8" />
 
-      {asking && <FinishPopup item={item} onClose={() => setAsking(false)} onPick={f => void finish(f)} />}
+      {asking && <FinishPopup item={item} rating={item.rating} onClose={() => setAsking(false)} onPick={(f, stars) => void finish(f, stars)} />}
     </article>
   );
 }

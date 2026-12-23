@@ -50,7 +50,7 @@ export function SideView({ header, mine, stats, action, after }: { header: Heade
   return (
     <>
       <Face name={header.username} photo={header.photo} colour={header.colour} />
-      <h1 className="text-[27px] font-bold leading-tight tracking-[-0.02em] [overflow-wrap:anywhere]">{header.username}</h1>
+      <h1 className="text-[26px] font-bold leading-tight tracking-[-0.02em] [overflow-wrap:anywhere]">{header.username}</h1>
       {bio && <p className={`-mt-1.5 mb-1 text-[16px] leading-normal [overflow-wrap:anywhere] ${header.bio ? '' : 'text-ink/55'}`}>{bio}</p>}
       {action}
       <dl className="mt-1 flex flex-col">
@@ -75,7 +75,7 @@ const VIS: [Visibility, string, string][] = [
 
 const LABEL = 'block text-[14px] font-bold text-ink/72';
 const NOTE = 'text-[13px] font-semibold leading-[1.35]';
-const FIELD = 'mt-2 w-full rounded-[9px] border border-ink/20 bg-[#1a1617] text-ink outline-none! transition-colors focus-within:border-coral focus:border-coral';
+const FIELD = 'mt-2 w-full rounded-control border border-ink/20 bg-sunk text-ink outline-none! transition-colors focus-within:border-coral focus:border-coral';
 
 export function SideEditor({ who, draft, set, check, busy, error, onCancel, onSave }: {
   who: Header;

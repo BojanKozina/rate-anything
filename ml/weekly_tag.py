@@ -53,6 +53,8 @@ def ask(model: str, row: dict, themes: list[str], want_themes: bool) -> dict:
             '"Sandbox & Management" only when building, managing or running something is the core. '
             '"Tactical & Turn-Based" only when play is turn-based or pausable, never real-time shooters or RTS. '
             '"Psychological", "Philosophical & Existential" and "Politics & Power" only when the story is really about them. '
+            # it wrote War & Military and stopped there on two thirds of the WWII titles
+            'Add "World War II" as well as "War & Military" when it is set in that war, not when the war is only mentioned. '
             'Strength 0.5 or more means central; anything weaker will be dropped, so leave it out.'
             if want_themes
             else '}'

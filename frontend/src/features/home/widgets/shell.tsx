@@ -10,6 +10,8 @@ import { useNavigate } from 'react-router';
 import { ChevronDown } from '@/components/icons';
 import { Cover } from '@/components/controls';
 import { closeOnFocusOut, useMenu } from '@/components/overlay';
+import { STATUS, statusLabel } from '@/features/library/api';
+import type { MediaType } from '@/features/library/api';
 import { MEDIA } from './layout';
 import type { Media } from './layout';
 
@@ -64,11 +66,6 @@ export function Title({ children }: { children: React.ReactNode }) {
   );
 }
 
-/** A count beside the title — "1 of 6", "12 updates". Never shrinks. */
-export function Count({ children }: { children: React.ReactNode }) {
-  return <span className="shrink-0 whitespace-nowrap text-meta text-ink/60 tabular-nums">{children}</span>;
-}
-
 /**
  * A menu that opens inside the tile.
  *
@@ -117,7 +114,7 @@ export function Picker<T extends string | number>({
         className={
           tone === 'title'
             ? 'no-drag flex h-7 max-w-full cursor-pointer items-center gap-1.5 truncate text-body font-bold text-ink/72 transition-colors hover:text-white'
-            : 'no-drag flex h-7 cursor-pointer items-center gap-[7px] whitespace-nowrap rounded-[7px] px-[9px] text-meta font-bold text-ink/72 transition-colors hover:bg-ink/9 hover:text-white aria-expanded:bg-ink/9'
+            : 'no-drag flex h-7 cursor-pointer items-center gap-[7px] whitespace-nowrap rounded-control px-[9px] text-meta font-bold text-ink/72 transition-colors hover:bg-ink/9 hover:text-white aria-expanded:bg-ink/9'
         }
       >
         {current?.dot && <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: current.dot }} />}
@@ -137,7 +134,7 @@ export function Picker<T extends string | number>({
             role="menu"
             aria-label={label}
             onKeyDown={onKeyDown}
-            className="no-drag absolute top-2.5 z-50 flex max-h-[calc(100%-20px)] min-w-39.5 flex-col overflow-y-auto rounded-card bg-[#272122] p-[5px] shadow-panel scrollbar-thin"
+            className="no-drag absolute top-2.5 z-50 flex max-h-[calc(100%-20px)] min-w-39.5 flex-col overflow-y-auto rounded-card bg-overlay p-[5px] shadow-panel scrollbar-thin"
             style={left === undefined ? { right: 10 } : { left }}
           >
             {choices.map(c => (
@@ -151,7 +148,7 @@ export function Picker<T extends string | number>({
                   onPick(c.value);
                   setOpen(false);
                 }}
-                className="flex h-8.5 shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-[7px] px-2.5 text-left text-meta font-bold hover:bg-ink/9 aria-checked:bg-ink/12"
+                className="flex h-8.5 shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-control px-2.5 text-left text-meta font-bold hover:bg-ink/9 aria-checked:bg-ink/12"
               >
                 {c.dot && <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: c.dot }} />}
                 <span className="flex-1">{c.label}</span>
@@ -281,7 +278,7 @@ export function EmptyState({
 
 /** The one-line-high button a tile has room for. */
 export const SMALL =
-  'no-drag h-8 shrink-0 cursor-pointer whitespace-nowrap rounded-[7px] border border-ink/20 px-[13px] text-meta font-bold transition-colors hover:border-ink/50 disabled:cursor-default disabled:opacity-50';
+  'no-drag h-8 shrink-0 cursor-pointer whitespace-nowrap rounded-control border border-ink/20 px-[13px] text-meta font-bold transition-colors hover:border-ink/50 disabled:cursor-default disabled:opacity-50';
 
 /**
  * One title at a time: its cover against the tile's edge, everything else beside it.
@@ -311,9 +308,9 @@ export function Poster({
   const stacked = h > 1 && w === 3;
   const go = () => open(item.type, item.mediaId);
   const text = h === 1
-    ? `truncate leading-[1.25] ${w >= 6 ? 'text-[28px]' : 'text-[21px]'}`
+    ? `truncate leading-[1.25] ${w >= 6 ? 'text-[28px]' : 'text-[20px]'}`
     : stacked
-      ? 'line-clamp-2 pb-[0.1em] text-[21px] leading-[1.15]'
+      ? 'line-clamp-2 pb-[0.1em] text-[20px] leading-[1.15]'
       : 'line-clamp-3 pb-[0.06em] text-[28px] leading-[1.04]';
   return (
     // The head must never sit in a positioned box of its own: its menu is measured
@@ -372,7 +369,7 @@ export const Acts = ({ children, className = '' }: { children: React.ReactNode; 
  * a title the user has actually started, finished or rated is not something a widget
  * button should be able to throw away.
  */
-export function BacklogButton({ on, onToggle, large }: { on: boolean; onToggle: () => void; large?: boolean }) {
+export function BacklogButton({ type, on, onToggle, large }: { type: MediaType; on: boolean; onToggle: () => void; large?: boolean }) {
   return (
     <button
       type="button"
@@ -387,7 +384,7 @@ export function BacklogButton({ on, onToggle, large }: { on: boolean; onToggle: 
           : { borderColor: 'rgba(255,255,255,.18)', background: 'transparent', color: '#fff' }
       }
     >
-      {on ? '✓ In backlog' : '+ Backlog'}
+      {on ? '✓ On your list' : statusLabel(STATUS.notStarted, type)}
     </button>
   );
 }

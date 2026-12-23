@@ -19,16 +19,19 @@ import { useReducedMotion } from '@/components/motion';
 import { StarPicker } from '@/components/stars';
 import { FinishRate } from './rating';
 import { errText, libraryOwner, setShelfState } from '@/features/library/api';
-import { CORAL, GHOST, UNDO } from '@/components/controls';
+import { GHOST, UNDO } from '@/components/controls';
 import { STATUS, noon, ymd } from '@/features/library/shelf';
 import type { Status } from '@/features/library/shelf';
 import { statusLabel } from '@/features/library/labels';
+import { NextCard, QUIET_LINK, useNext } from '@/features/library/NextPart';
+import { useLooseEnds } from '@/features/library/useLooseEnds';
 import { DayBloom } from './bloom';
 import type { Origin } from './bloom';
 import { Because, HotTakes, SINGULAR, TasteTwin } from './community';
 import { TasteTvPortable } from './tvport';
 import type { TvPortProps } from './tvport';
 import { TasteBingo } from './bingo';
+import { LeftForYou, QuietFriends } from './left';
 import { cachedRemote, fetchBlurbs, fetchSkipped, skippedKey } from './data';
 import type { FriendEvent } from './data';
 import { Toast } from '@/features/notifications/parts';
@@ -213,8 +216,8 @@ function Continue({ ctx, media, onMedia, w, h }: WidgetProps) {
             Start something and it stays here until you finish it.
           </p>
           <span className="mt-2 flex flex-wrap gap-2">
-            {(['game', 'movie', 'book'] as const).map((t, i) => (
-              <button key={t} type="button" onClick={() => openAdd(t)} className={`no-drag h-10 px-4.5 ${i ? GHOST : CORAL}`}>
+            {(['game', 'movie', 'book'] as const).map(t => (
+              <button key={t} type="button" onClick={() => openAdd(t)} className={`no-drag h-10 px-4.5 ${GHOST}`}>
                 Find a {t}
               </button>
             ))}
@@ -240,7 +243,7 @@ function Continue({ ctx, media, onMedia, w, h }: WidgetProps) {
           title={`No ${MEDIA_META[media].label.toLowerCase()} in progress`}
           action={{ label: 'Find something', onClick: () => openAdd(media === 'all' ? null : media) }}
         >
-          Start something from your backlog and it shows up here.
+          Start something from your list and it shows up here.
         </EmptyState>
         {/* Marking the last one finished lands here, and the toast below renders only
             when there is an item, so without this the undo would vanish with it. */}
@@ -651,7 +654,7 @@ function Friends({ ctx, media, onMedia, w, h }: WidgetProps) {
           <button
             type="button"
             onClick={clearFeed}
-            className={`no-drag h-7 shrink-0 cursor-pointer rounded-[7px] px-2 text-meta font-bold text-ink/72 hover:bg-ink/9 hover:text-white ${ON_HOVER}`}
+            className={`no-drag h-7 shrink-0 cursor-pointer rounded-control px-2 text-meta font-bold text-ink/72 hover:bg-ink/9 hover:text-white ${ON_HOVER}`}
           >
             Clear
           </button>
@@ -659,21 +662,11 @@ function Friends({ ctx, media, onMedia, w, h }: WidgetProps) {
       </Head>
 
       {ctx.friendsError ? (
-        <Blank>{ctx.friendsError}</Blank>
-      ) : !feed.length && !hidden && !ctx.friends.length ? (
-        <>
-        <EmptyState
-          title="No friends yet"
-          action={{ label: 'Find friends', onClick: () => navigate('/profile', { state: { friends: true, from: 'home' } }) }}
-        >
-          Follow someone and what they log turns up here.
+        <EmptyState title="Couldn’t load this" action={{ label: 'Try again', onClick: () => window.dispatchEvent(new Event('ra-friends-activity')) }}>
+          {ctx.friendsError}
         </EmptyState>
-        {h > 1 && (
-          <span aria-hidden className="flex flex-col gap-3.5">
-            {[0, 1, 2].map(i => <span key={i} className="h-9.5 rounded-full bg-ink/5" />)}
-          </span>
-        )}
-        </>
+      ) : !feed.length && !hidden && !ctx.friends.length ? (
+        <QuietFriends h={h} />
       ) : !feed.length ? (
         <Blank>
           {hidden
@@ -687,7 +680,7 @@ function Friends({ ctx, media, onMedia, w, h }: WidgetProps) {
           {feed.map(f => {
             const who: Who = { id: f.userId, username: f.user, colour: null, photo: f.avatar };
             return (
-              <div key={f.key} className="group/row relative grid shrink-0 grid-cols-[38px_minmax(0,1fr)_42px] items-center gap-[13px] rounded-[9px] px-2.5 py-2 hover:bg-ink/5">
+              <div key={f.key} className="group/row relative grid shrink-0 grid-cols-[38px_minmax(0,1fr)_42px] items-center gap-[13px] rounded-card px-2.5 py-2 hover:bg-ink/5">
                 <button
                   type="button"
                   onClick={() => navigate(`/@${f.user}`, { state: { from: 'home' } })}
@@ -722,7 +715,7 @@ function Friends({ ctx, media, onMedia, w, h }: WidgetProps) {
                   <Cover src={f.cover} alt={f.title} className="aspect-3/4 w-10.5 rounded-[4px]" />
                 </button>
                 {/* over the end of the words, so it takes no room until the row is pointed at */}
-                <span className="absolute right-15 top-1/2 -translate-y-1/2 rounded-lg bg-[#272122] opacity-0 focus-within:z-10 focus-within:opacity-100 group-hover/row:opacity-100">
+                <span className="absolute right-15 top-1/2 -translate-y-1/2 rounded-control bg-overlay opacity-0 focus-within:z-10 focus-within:opacity-100 group-hover/row:opacity-100">
                 <MoreMenu
                   small
                   who={who}
@@ -738,7 +731,7 @@ function Friends({ ctx, media, onMedia, w, h }: WidgetProps) {
         </div>
       )}
       {hidden > 0 && (
-        <p className="m-0 text-[12px] text-ink/60">
+        <p className="m-0 text-[13px] text-ink/60">
           {hidden} {hidden === 1 ? 'item' : 'items'} hidden from people you muted or blocked
         </p>
       )}
@@ -858,6 +851,18 @@ function Ratings({ ctx, media, onMedia }: WidgetProps) {
 /** The gap between the heatmap's squares, and the line the month names take under them. */
 const CELL_GAP = 3;
 const LABEL = 20;
+
+/** The clickable day within 12px of a point, closest first: a 24px target around a small square. */
+export function nearestDay(box: Element, x: number, y: number): HTMLElement | null {
+  let best: HTMLElement | null = null;
+  let least = 12;
+  for (const el of box.querySelectorAll<HTMLElement>('[data-day][role=button]')) {
+    const r = el.getBoundingClientRect();
+    const d = Math.hypot((r.left + r.right) / 2 - x, (r.top + r.bottom) / 2 - y);
+    if (d <= least) [best, least] = [el, d];
+  }
+  return best;
+}
 
 /** What the current filter calls one day's worth of activity. */
 const NOUN: Record<Media, string> = { all: 'thing', game: 'game', movie: 'movie', book: 'book' };
@@ -982,6 +987,10 @@ function Activity({ ctx, media, onMedia, w, h }: WidgetProps) {
 
       <div
         onMouseLeave={() => setHover(null)}
+        onClick={e => {
+          // the squares are 10 to 15px, so a click just beside one still counts
+          if (!(e.target as Element).closest('[role=button]')) nearestDay(e.currentTarget, e.clientX, e.clientY)?.click();
+        }}
         className="flex min-h-0 min-w-0 flex-1 items-center justify-center overflow-hidden [container-type:size]"
       >
         <div
@@ -1140,7 +1149,7 @@ function Favourites({ ctx, media, onMedia, w, h }: WidgetProps) {
             </button>
           </span>
         )}
-        {failed && <span role="alert" className="mt-1 text-[12px] text-coral-soft">{failed}</span>}
+        {failed && <span role="alert" className="mt-1 text-[13px] text-coral-soft">{failed}</span>}
       </div>
       <div
         key={page}
@@ -1253,7 +1262,7 @@ function Nudge({ ctx, media, onMedia, age, onAge, w, h }: WidgetProps) {
     />
   );
   const head = (
-    <Head title="Backlog check" media={media} onMedia={onMedia} bare={tight(w, h)}>
+    <Head title="Still on your list" media={media} onMedia={onMedia} bare={tight(w, h)}>
       {!item && picker}
     </Head>
   );
@@ -1262,7 +1271,7 @@ function Nudge({ ctx, media, onMedia, age, onAge, w, h }: WidgetProps) {
     return (
       <Pad>
         {head}
-        <EmptyState title="Backlog is fresh" action={{ label: 'View backlog', onClick: () => navigate('/profile') }}>
+        <EmptyState title="Your list is fresh" action={{ label: 'View your list', onClick: () => navigate('/profile') }}>
           Nothing has been sitting there {AGE_LABEL[age].toLowerCase()}. Yet.
         </EmptyState>
       </Pad>
@@ -1272,7 +1281,7 @@ function Nudge({ ctx, media, onMedia, age, onAge, w, h }: WidgetProps) {
     return (
       <Pad>
         {head}
-        <EmptyState title="Backlog sorted." action={{ label: 'Start over', onClick: reset }}>
+        <EmptyState title="List sorted." action={{ label: 'Start over', onClick: reset }}>
           {done.kept} kept, {done.dropped} dropped.
         </EmptyState>
       </Pad>
@@ -1342,8 +1351,8 @@ function Spin({ ctx, media, onMedia, w, h }: WidgetProps) {
       <Pad>
         {head}
         <EmptyState
-          title="Your backlog is empty"
-          action={{ label: 'Add to backlog', onClick: () => openAdd(media === 'all' ? null : media) }}
+          title="Your list is empty"
+          action={{ label: 'Add something', onClick: () => openAdd(media === 'all' ? null : media) }}
         >
           Enviable.
         </EmptyState>
@@ -1556,6 +1565,41 @@ function QuickRate({ ctx, media, onMedia, w, h }: WidgetProps) {
   );
 }
 
+// ======================================================================== loose ends
+
+function LooseEnds({ media, onMedia, w, h }: WidgetProps) {
+  const navigate = useNavigate();
+  const { ends, failed, retry } = useLooseEnds();
+  const next = useNext({ page: 0 });
+  const list = (ends ?? []).filter(z => media === 'all' || z.type === media);
+  const cols = w >= 11 ? 4 : w >= 8 ? 3 : w >= 6 ? 2 : 1;
+  const shown = list.slice(0, cols * h);
+
+  return (
+    <Pad className="!gap-2 !pb-4 !pt-3">
+      <Head title="Loose ends" media={media} onMedia={onMedia} bare={w === 4}>
+        {list.length > 0 && (
+          <button type="button" onClick={() => navigate('/loose', { state: { kind: media } })} className={`${QUIET_LINK} order-1 mx-1.5`}>
+            {list.length > shown.length ? `See all ${list.length}` : 'See all'}
+          </button>
+        )}
+      </Head>
+      {shown.length ? (
+        <div className="grid min-h-0 flex-1 gap-x-5.5 gap-y-3.5" style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}>
+          {shown.map(z => <NextCard key={z.id} z={z} next={next} />)}
+        </div>
+      ) : failed ? (
+        <EmptyState title="Couldn’t load your series" action={{ label: 'Try again', onClick: () => void retry() }}>Something went wrong on our side.</EmptyState>
+      ) : ends ? (
+        <EmptyState title="No loose ends">Start a series and the next one waits here.</EmptyState>
+      ) : (
+        <div aria-busy="true" aria-label="Loading your series" className="flex-1" />
+      )}
+      {next.toast}
+    </Pad>
+  );
+}
+
 const BODIES: Record<Kind, (p: TvPortProps) => React.ReactElement> = {
   continue: Continue,
   year: Year,
@@ -1572,7 +1616,9 @@ const BODIES: Record<Kind, (p: TvPortProps) => React.ReactElement> = {
   twin: TasteTwin,
   qrate: QuickRate,
   tvport: TasteTvPortable,
-  bingo: TasteBingo
+  bingo: TasteBingo,
+  loose: LooseEnds,
+  left: LeftForYou
 };
 
 export function WidgetBody({ kind, ...props }: TvPortProps & { kind: Kind }) {

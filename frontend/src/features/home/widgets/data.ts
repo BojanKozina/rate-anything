@@ -6,7 +6,7 @@
  * Each returns plain data and leaves failure to the caller — a widget that cannot load
  * says so in its own tile rather than taking the page down with it.
  */
-import { FRESH_MS } from '@/features/library/api';
+import { FRESH_MS, allRows } from '@/features/library/api';
 import { supabase } from '@/lib/supabaseClient';
 import { mutedIds } from '@/features/profile/safety';
 import { validate } from './layout';
@@ -117,16 +117,16 @@ export async function fetchThemes(mediaIds: readonly number[]): Promise<Map<numb
   const keep = () => remember(themesKey(mediaIds), out);
   if (!mediaIds.length) return keep();
 
-  const { data, error } = await supabase
-    .from('media_themes')
-    .select('media_id, themes(name)')
-    .in('media_id', mediaIds);
-  if (error) throw error;
+  // in groups and pages, as the library itself is read: a big shelf has thousands of rows
+  const groups = Array.from({ length: Math.ceil(mediaIds.length / 200) }, (_, i) => mediaIds.slice(i * 200, (i + 1) * 200));
+  const data = (await Promise.all(groups.map(ids => allRows((from, to) =>
+    supabase.from('media_themes').select('media_id, themes(name)').in('media_id', ids).order('media_id').order('theme_id').range(from, to)
+  )))).flat();
 
   // Same both-shapes guard as the credits embed in fetchLibrary: PostgREST returns a
   // one-to-one join as an object, and the generated types call this one an array.
   type Named = { name?: string | null };
-  for (const row of (data ?? []) as { media_id: number; themes: Named | Named[] | null }[]) {
+  for (const row of data as { media_id: number; themes: Named | Named[] | null }[]) {
     for (const t of Array.isArray(row.themes) ? row.themes : [row.themes]) {
       if (!t?.name) continue;
       const held = out.get(row.media_id);

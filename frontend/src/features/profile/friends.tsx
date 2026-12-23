@@ -16,10 +16,10 @@ import type { Person } from './api';
 import { initialOf, swatchOf } from './data';
 import { mute, undoBlock, unmute } from './safety';
 import { BlockDialog } from './safetyUi';
-import { copyProfile, profileUrl } from './share';
 import { STAT } from './sidebar';
 import { DROP, EDGE } from '@/features/media/parts';
 import { MENU_ROW } from '@/features/library/StatusOptions';
+import { openLeave, useFriends, useLeft } from '@/features/left/data';
 import { clearFeedCache, fetchFeed } from '@/features/notifications/api';
 import type { Note } from '@/features/notifications/data';
 import { fetchFriendFeed, fetchTwins } from '@/features/home/widgets/data';
@@ -64,6 +64,8 @@ function Face({ p, size }: { p: Pick<Person, 'username' | 'colour' | 'photo'>; s
   );
 }
 
+const NONE: Note[] = [];
+
 /** Friend requests waiting on you, off the same feed the bell reads. */
 export function useRequests(on: boolean) {
   const [waiting, setWaiting] = useState<Note[]>([]);
@@ -78,7 +80,8 @@ export function useRequests(on: boolean) {
       window.removeEventListener('ra-friends-changed', read);
     };
   }, [on]);
-  return waiting;
+  // the same page goes from your profile to a friend's without unmounting
+  return on ? waiting : NONE;
 }
 
 /** "gave Hades 4 stars", "finished Annihilation" */
@@ -86,11 +89,10 @@ const did = (e: FriendEvent) => (e.verb === 'rated' ? `gave ${e.title} ${e.ratin
 
 // ------------------------------------------------------------------- the drawer
 
-export function FriendsDrawer({ owner, mine, me, myName, first, total, requests, onClose, onChanged, say }: {
+export function FriendsDrawer({ owner, mine, me, first, total, requests, onClose, onChanged, say }: {
   owner: { id: string; username: string };
   mine: boolean;
   me: string;
-  myName: string;
   /** The first page, already loaded with the profile. */
   first: Person[];
   total: number;
@@ -126,6 +128,10 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, requests,
   const [searching, setSearching] = useState(false);
   const [searchErr, setSearchErr] = useState('');
   const [suggest, setSuggest] = useState<Person[]>([]);
+
+  const { waiting: gifts } = useLeft();
+  /** Friends whose shelf is there to see and still empty. */
+  const quiet = new Set(useFriends(mine)?.filter(f => f.logged === false).map(f => f.id));
 
   const needle = q.trim().toLowerCase();
   const fetchingAll = useRef(false);
@@ -263,6 +269,7 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, requests,
           open={menuOpen === p.id}
           setOpen={o => setMenuOpen(o ? p.id : null)}
           onView={() => { onClose(); navigate(`/@${p.username}`, { state: { from: 'profile' } }); }}
+          onLeave={() => { onClose(); openLeave({ friend: p }); }}
           onRemove={() => remove(p)}
           onMute={() => void muteThem(p)}
           onBlock={() => { setMenuOpen(null); setBlocking(p); }}
@@ -278,7 +285,7 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, requests,
         onClick={() => void toggleRequest(p)}
         aria-pressed={sent}
         aria-label={sent ? `Cancel request to ${p.username}` : `Add ${p.username} as a friend`}
-        className={sent ? SMALL : `${SMALL} border-coral bg-coral text-ink-inverse hover:border-coral-hover hover:bg-coral-hover`}
+        className={SMALL}
       >
         {sent ? 'Request sent' : 'Add friend'}
       </button>
@@ -288,6 +295,7 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, requests,
   const sub = (p: Person) =>
     tieOf(p) === 'me' ? 'That’s you'
     : !mine && tieOf(p) === 'friends' ? 'Your friend too'
+    : quiet.has(p.id) ? 'Nothing logged yet'
     : more[p.id]?.did ?? (p.mutual ? `${p.mutual} friend${p.mutual === 1 ? '' : 's'} in common` : '');
 
   const goTo = (username: string) => { onClose(); navigate(`/@${username}`, { state: { from: 'profile' } }); };
@@ -326,7 +334,7 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, requests,
           <button type="button" onClick={close} aria-label="Close friends" className={EDGE}>Close</button>
         </header>
 
-        <label className="mx-5.5 flex h-12 shrink-0 items-center gap-3 rounded-[11px] border border-ink/20 bg-[#1d1819] px-4 focus-within:border-coral">
+        <label className="mx-5.5 flex h-12 shrink-0 items-center gap-3 rounded-card border border-ink/20 bg-[#1d1819] px-4 focus-within:border-coral">
           <svg aria-hidden width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="shrink-0"><circle cx="8.5" cy="8.5" r="6" /><path d="M13 13l5 5" /></svg>
           <input ref={input} value={q} maxLength={SEARCH_MAX} onChange={e => setQ(e.target.value)}
                  aria-label={hint} placeholder={hint}
@@ -350,7 +358,7 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, requests,
                 <p role="alert" className="p-2.5 text-[15px] text-coral-soft">{searchErr}</p>
               ) : strangers.length ? (
                 <><Head>People</Head>{list(strangers.map(row))}</>
-              ) : !matching.length && <Note1 title="Nobody by that name">Check the spelling, or send them your link.</Note1>}
+              ) : !matching.length && <Note1 title="Nobody by that name">Check the spelling.</Note1>}
             </>
           ) : (
             <>
@@ -362,10 +370,19 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, requests,
                   </span>
                 ))))}</>
               )}
+              {mine && listed.length > 0 && (
+                <button type="button" onClick={() => { onClose(); navigate('/left'); }} className="flex w-full cursor-pointer items-center border-b border-ink/10 py-3 pl-2 pr-1.5 text-left leading-[1.35] hover:bg-ink/5">
+                  <span className="min-w-0 flex-1">
+                    <b className="block text-[16px]">Left for you</b>
+                    <span className="mt-0.5 block truncate text-[14px] text-ink/58">{gifts[0] ? `${gifts[0].media.title}, from ${gifts[0].friend.username}` : 'Nothing waiting'}</span>
+                  </span>
+                  {gifts.length > 0 && <b className="flex h-6 min-w-6 items-center justify-center rounded-md bg-ink px-1.5 text-[14px] text-ink-inverse tabular-nums">{gifts.length}</b>}
+                </button>
+              )}
               {listed.length > 0 ? (
                 <><Head>{mine ? 'All friends' : title}</Head>{list(shown.map(row))}</>
               ) : (
-                <Note1 title={mine ? 'No friends yet' : 'No friends to show'}>{mine && 'Search for someone above, or send them your link.'}</Note1>
+                <Note1 title={mine ? 'No friends yet' : 'No friends to show'}>{mine && 'Search for someone above.'}</Note1>
               )}
               {!showAll && count > 8 && (
                 <button type="button" onClick={() => { setShowAll(true); loadAll(); }} className={`${LINK} m-2.5`}>Show all {count.toLocaleString('en-US')}</button>
@@ -384,15 +401,6 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, requests,
           )}
         </div>
 
-        {mine && (
-          <footer className="flex items-center justify-between gap-4 border-t border-ink/10 px-5.5 py-4.5">
-            <span className="min-w-0 text-[15px]">
-              <b>Invite a friend</b>
-              <span className="mt-0.5 block truncate text-[14px] text-ink/60">{profileUrl(myName).replace(/^https:\/\//, '')}</span>
-            </span>
-            <button type="button" onClick={() => void copyProfile(myName, say)} className={EDGE}>Copy link</button>
-          </footer>
-        )}
       </div>
 
       {blocking && (
@@ -414,7 +422,7 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, requests,
 }
 
 const TAG = 'shrink-0 text-[14px] font-semibold text-ink/55';
-const DOTS = 'flex h-7.5 w-7.5 shrink-0 cursor-pointer items-center justify-center rounded-lg text-ink/60 hover:bg-ink/12 hover:text-ink';
+const DOTS = 'flex h-7.5 w-7.5 shrink-0 cursor-pointer items-center justify-center rounded-control text-ink/60 hover:bg-ink/12 hover:text-ink';
 const Head = ({ children }: { children: React.ReactNode }) => <h3 className="mx-2.5 mb-1.5 mt-3.5 text-[14px] font-bold text-ink/60">{children}</h3>;
 const Note1 = ({ title, children }: { title: string; children: React.ReactNode }) => (
   <div className="mx-auto flex max-w-82.5 flex-col items-center gap-2 px-5 py-15 text-center text-[15px] leading-normal text-ink/70">
@@ -422,18 +430,19 @@ const Note1 = ({ title, children }: { title: string; children: React.ReactNode }
   </div>
 );
 
-function RowMenu({ p, open, setOpen, onView, onRemove, onMute, onBlock }: {
+function RowMenu({ p, open, setOpen, onView, onLeave, onRemove, onMute, onBlock }: {
   p: Person;
   open: boolean;
   setOpen: (o: boolean) => void;
   onView: () => void;
+  onLeave: () => void;
   onRemove: () => void;
   onMute: () => void;
   onBlock: () => void;
 }) {
   const m = useMenu(open, () => setOpen(false));
   const items: [string, () => void, string?][] = [
-    ['View profile', onView], ['Remove friend', onRemove], [`Mute ${p.username}`, onMute], [`Block ${p.username}`, onBlock, 'text-coral-soft']
+    ['Leave something', onLeave], ['View profile', onView], ['Remove friend', onRemove], [`Mute ${p.username}`, onMute], [`Block ${p.username}`, onBlock, 'text-coral-soft']
   ];
   return (
     <span className="relative">

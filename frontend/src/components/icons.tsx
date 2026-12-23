@@ -140,21 +140,6 @@ export const Lock = ({ size = 13, className }: P) => (
   </svg>
 );
 
-export const Plus = ({ size = 16, className }: P) => (
-  <svg {...stroke(size, className)} strokeWidth={2.4}>
-    <path d="M12 5v14M5 12h14" />
-  </svg>
-);
-
-export const UserPlus = ({ size = 17, className }: P) => (
-  <svg {...stroke(size, className)} strokeWidth={2.2}>
-    <g transform="translate(-.5 -.5)">
-    <circle cx="10" cy="8" r="4" />
-    <path d="M3 21c1.2-3.6 3.8-5.5 7-5.5s5.8 1.9 7 5.5M19 8v6M16 11h6" />
-    </g>
-  </svg>
-);
-
 export const Share = ({ size = 17, className }: P) => (
   <svg {...stroke(size, className)} strokeWidth={2.2}>
     <path d="M12 15V3M7 8l5-5 5 5" />
@@ -162,48 +147,9 @@ export const Share = ({ size = 17, className }: P) => (
   </svg>
 );
 
-/** The three-dot share graph, for a hand-off to the system share sheet. */
-export const ShareVia = ({ size = 15, className }: P) => (
-  <svg {...stroke(size, className)} strokeWidth={2.2}>
-    <circle cx="18" cy="5" r="2.5" />
-    <circle cx="6" cy="12" r="2.5" />
-    <circle cx="18" cy="19" r="2.5" />
-    <path d="M8.2 10.8l7.6-4.4M8.2 13.2l7.6 4.4" />
-  </svg>
-);
-
-export const Camera = ({ size = 16, className }: P) => (
-  <svg {...stroke(size, className)} strokeWidth={2.2}>
-    <path d="M4 8h3l2-3h6l2 3h3v11H4z" />
-    <circle cx="12" cy="13" r="3.5" />
-  </svg>
-);
-
 export const Upload = ({ size = 16, className }: P) => (
   <svg {...stroke(size, className)} strokeWidth={2.2}>
     <path d="M12 16V4M7 9l5-5 5 5M5 20h14" />
-  </svg>
-);
-
-export const Trash = ({ size = 16, className }: P) => (
-  <svg {...stroke(size, className)} strokeWidth={2.2}>
-    <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
-  </svg>
-);
-
-/** A request still waiting on the other person. */
-export const Clock = ({ size = 15, className }: P) => (
-  <svg {...stroke(size, className)} strokeWidth={2.2}>
-    <circle cx="12" cy="12" r="9" />
-    <path d="M12 7v5l4 2" />
-  </svg>
-);
-
-export const Pen = ({ size = 22, className }: P) => (
-  <svg {...stroke(size, className)}>
-    <g transform="translate(.5 -.5)">
-    <path d="M4 20h4L19 9l-4-4L4 16zM14 6l4 4" />
-    </g>
   </svg>
 );
 
@@ -218,24 +164,5 @@ export const Gear = ({ size = 16, className }: P) => (
   <svg {...stroke(size, className)}>
     <circle cx="12" cy="12" r="3.2" />
     <path d="M19.2 14.4a1.6 1.6 0 0 0 .32 1.76l.06.06a1.9 1.9 0 1 1-2.7 2.7l-.05-.06a1.6 1.6 0 0 0-2.72 1.13v.17a1.9 1.9 0 1 1-3.8 0v-.09a1.6 1.6 0 0 0-2.78-1.07l-.06.06a1.9 1.9 0 1 1-2.7-2.7l.06-.06a1.6 1.6 0 0 0-1.13-2.72h-.17a1.9 1.9 0 1 1 0-3.8h.09a1.6 1.6 0 0 0 1.07-2.78l-.06-.06a1.9 1.9 0 1 1 2.7-2.7l.06.06a1.6 1.6 0 0 0 2.72-1.13V3.1a1.9 1.9 0 1 1 3.8 0v.09a1.6 1.6 0 0 0 2.78 1.07l.06-.06a1.9 1.9 0 1 1 2.7 2.7l-.06.06a1.6 1.6 0 0 0 1.13 2.72h.17a1.9 1.9 0 1 1 0 3.8h-.09a1.6 1.6 0 0 0-1.47.92Z" />
-  </svg>
-);
-
-export const Tv = ({ size = 16, className, style }: P) => (
-  <svg
-    width={size}
-    height={size}
-    viewBox="0 0 16 16"
-    fill="none"
-    stroke="currentColor"
-    strokeWidth="1.8"
-    strokeLinejoin="round"
-    strokeLinecap="round"
-    aria-hidden
-    className={className}
-    style={style}
-  >
-    <rect x="1.5" y="4.5" width="13" height="9" rx="2" />
-    <path d="M5.5 1.5 8 4.5l2.5-3" />
   </svg>
 );

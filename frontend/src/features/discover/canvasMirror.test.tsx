@@ -71,12 +71,13 @@ describe('TasteMap', () => {
   const picks = [pick(10, 101, 'The Expanse'), pick(10, 102, 'Hyperion')];
   const node = (id: number) => host.querySelector<HTMLButtonElement>(`[data-node="${id}"]`)!;
 
-  it('selects on the first press and opens on the second, for picks and for your own titles', async () => {
+  it('selects a pick on the first press and opens it on the second; your own title goes to the middle', async () => {
     const onSelect = vi.fn();
     const onOpen = vi.fn();
+    const onHub = vi.fn();
     const render = (selectedId: number | null, loading: 'quick' | null = null) =>
       act(async () =>
-        root.render(<TasteMap picks={picks} selectedId={selectedId} loading={loading} ratingCount={3} onSelect={onSelect} onOpen={onOpen} />)
+        root.render(<TasteMap picks={picks} selectedId={selectedId} loading={loading} ratingCount={3} onSelect={onSelect} onHub={onHub} onOpen={onOpen} />)
       );
     await render(101);
     await act(async () => node(102).click());
@@ -86,7 +87,7 @@ describe('TasteMap', () => {
     await act(async () => node(102).click());
     expect(onOpen).toHaveBeenCalledWith('book', 102);
     await act(async () => node(10).click());
-    expect(onOpen).toHaveBeenLastCalledWith('game', 10);
+    expect(onHub).toHaveBeenCalledWith(10);
     // nothing to reach while the map is a grey outline
     await render(102, 'quick');
     expect(node(102).tabIndex).toBe(-1);

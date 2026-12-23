@@ -19,7 +19,7 @@ export type Person = {
   colour: string | null;
 };
 
-export type Kind = 'request' | 'accepted' | 'rated' | 'picked' | 'streak' | 'streakEnded' | 'removed';
+export type Kind = 'request' | 'accepted' | 'rated' | 'picked' | 'left' | 'streak' | 'streakEnded' | 'removed';
 
 export type Note = {
   /** Stable name for the event, so read and dismissed survive a reload. */
@@ -42,20 +42,15 @@ export type Note = {
   removed?: { note: string | null; next: string; canRepost: boolean };
 };
 
-/** What the three switches cover. There is no fourth: this app has no review likes. */
-export type Prefs = { requests: boolean; ratings: boolean; streak: boolean; /** Settings → Pause all notifications. */ paused: boolean };
-export const ALL_ON: Prefs = { requests: true, ratings: true, streak: true, paused: false };
-export const SWITCHES: [keyof Prefs, string][] = [
-  ['requests', 'Friend requests'],
-  ['ratings', 'Friends rating things I have'],
-  ['streak', 'Streak reminders']
-];
+export type Prefs = { requests: boolean; ratings: boolean; left: boolean; streak: boolean; /** Settings → Pause all notifications. */ paused: boolean };
+export const ALL_ON: Prefs = { requests: true, ratings: true, left: true, streak: true, paused: false };
 
 export const keyOf = {
   request: (who: string) => `req:${who}`,
   accepted: (who: string) => `acc:${who}`,
   rated: (who: string, media: number) => `rat:${who}:${media}`,
   picked: (who: string, media: number) => `pick:${who}:${media}`,
+  left: (who: string, media: number) => `left:${who}:${media}`,
   streak: (dayKey: string) => `streak:${dayKey}`,
   streakEnded: (dayKey: string) => `streakend:${dayKey}`,
   // the time is in it: removed again after a repost is a new notice
@@ -121,7 +116,7 @@ export function yourSide(item: LibraryItem | undefined, theirs?: number | null):
   if (!item) return '';
   // "too" only when you agree; anything else reads as if you did
   if (item.rating) return ` You gave it ★ ${stars(item.rating)}${item.rating === theirs ? ' too' : ''}.`;
-  if (item.status === STATUS.notStarted) return " It's on your backlog.";
+  if (item.status === STATUS.notStarted) return " It's on your list.";
   if (item.status === STATUS.inProgress) return " You're on it.";
   if (item.status === STATUS.gaveUp) return ' You gave up on it.';
   return " You've finished it.";
@@ -204,9 +199,6 @@ export function streakNotes(items: readonly Logged[], now = new Date()): Note[] 
 /** What the dock badge shows: unread notes plus requests still waiting on you. */
 export const badgeCount = (notes: readonly Note[]) =>
   notes.filter(n => n.kind === 'request' || !n.read).length;
-
-export const countFor = (tab: 'all' | 'requests' | 'activity', notes: readonly Note[]) =>
-  badgeCount(tab === 'all' ? notes : notes.filter(n => (tab === 'requests' ? n.tab === 'requests' : n.tab === 'activity')));
 
 /** "…was suspended because it had spoilers without a warning." */
 const BECAUSE: Record<string, string> = {

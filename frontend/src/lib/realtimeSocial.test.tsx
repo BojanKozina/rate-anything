@@ -107,6 +107,11 @@ describe('useRealtimeSocial', () => {
     listeners.get('user_media')!({ new: { user_id: 'stranger', media_id: 2 } });
     vi.advanceTimersByTime(250);
     expect(activityEvents).toHaveBeenCalledTimes(1);
+    // Your own write reloads nobody else's things
+    listeners.get('user_media')!({ new: { user_id: 'me', media_id: 3 } });
+    vi.advanceTimersByTime(250);
+    expect(activityEvents).toHaveBeenCalledTimes(1);
+    expect(friendsEvents).toHaveBeenCalledTimes(1);
     vi.useRealTimers();
 
     // Sign-out removes channel

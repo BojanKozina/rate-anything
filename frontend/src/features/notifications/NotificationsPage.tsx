@@ -44,25 +44,39 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
   // the relative times on every row go stale as you sit here
   useNow(state === 'ready');
 
-  /** Requests turned down whose Undo is still open. */
-  const timers = useRef<Map<string, { timer: ReturnType<typeof setTimeout>; run: () => void }>>(new Map());
+  /** The message on screen: `end` is what waits for its Undo to be out of reach. */
+  const said = useRef<{ ms: number; end?: () => void } | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  useEffect(
-    () => () => {
-      // closing inside the Undo window is not an undo: the request is still turned down
-      timers.current.forEach(p => {
-        clearTimeout(p.timer);
-        p.run();
-      });
-      clearTimeout(toastTimer.current);
-    },
-    []
-  );
-
-  const say = (text: string, ms: number, undo?: () => void) => {
-    setToast({ text, undo });
+  const drop = useCallback(() => {
     clearTimeout(toastTimer.current);
-    toastTimer.current = setTimeout(() => setToast(null), ms);
+    const was = said.current;
+    said.current = null;
+    setToast(null);
+    was?.end?.();
+  }, []);
+  // closing inside the Undo window is not an undo: the request is still turned down
+  useEffect(() => drop, [drop]);
+
+  /** Runs down only while nobody is on the message, so there is time to reach Undo. */
+  const hold = (on: boolean) => {
+    clearTimeout(toastTimer.current);
+    if (!on && said.current) toastTimer.current = setTimeout(drop, said.current.ms);
+  };
+  const say = (text: string, ms: number, undo?: () => void, end?: () => void) => {
+    const keys = !!undo && !!document.activeElement?.matches(':focus-visible');
+    drop();
+    said.current = { ms, end };
+    setToast({
+      text,
+      undo: undo && (() => {
+        said.current = null;
+        drop();
+        undo();
+      })
+    });
+    hold(false);
+    // the row that was in use has gone: the keyboard moves on to Undo
+    if (keys) requestAnimationFrame(() => document.activeElement === document.body && panel.current?.querySelector<HTMLElement>('[data-toast] button')?.focus());
   };
 
   const load = useCallback(async (quiet = false) => {
@@ -109,6 +123,7 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
   const open = (note: Note) => {
     if (!note.read && note.kind !== 'request') touch([note.key]);
     if ((note.kind === 'accepted' || note.kind === 'request') && note.who) return (navigate(`/@${note.who.username}`), onClose());
+    if (note.kind === 'left') return (navigate('/left', { state: { media: note.media?.id } }), onClose());
     if (note.media) return (navigate(`/${note.media.type}s/${note.media.id}`), onClose());
     onClose();
     openAdd();
@@ -120,7 +135,6 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
     say('Notification dismissed', DISMISS_MS, () => {
       back(note.key);
       void restore(me, note.key).then(clearFeedCache).catch(() => {});
-      setToast(null);
     });
   };
 
@@ -139,23 +153,13 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
     }
   };
 
-  /** Nothing is written for five seconds: Undo has to be able to call it all off. */
+  /** Nothing is written until the message is gone: Undo has to be able to call it all off. */
   const ignore = (note: Note) => {
     if (!note.who) return;
     const them = note.who.id;
     setGone(g => new Set(g).add(note.key));
-    const run = () => void dropFriend(me, them).then(clearFeedCache).catch(() => {});
-    const timer = setTimeout(() => {
-      timers.current.delete(note.key);
-      run();
-    }, DECLINE_MS);
-    timers.current.set(note.key, { timer, run });
-    say('Request ignored', DECLINE_MS, () => {
-      clearTimeout(timer);
-      timers.current.delete(note.key);
-      back(note.key);
-      setToast(null);
-    });
+    say('Request ignored', DECLINE_MS, () => back(note.key), () =>
+      void dropFriend(me, them).then(clearFeedCache).catch(() => {}));
   };
 
   /** Friend requests stay: they wait on an answer, not on being read. */
@@ -166,7 +170,6 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
     say(`${keys.length} ${keys.length === 1 ? 'notification' : 'notifications'} cleared`, DISMISS_MS, () => {
       setGone(g => new Set([...g].filter(k => !keys.includes(k))));
       void restoreAll(me, keys).then(clearFeedCache).catch(() => {});
-      setToast(null);
     });
   };
 
@@ -182,7 +185,7 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
         role="dialog"
         aria-modal="true"
         aria-label="Notifications"
-        className="fixed right-6 top-[calc(28px+var(--bar-h)+4px)] z-50 flex h-[min(600px,calc(100vh-28px-var(--bar-h)-24px))] w-[min(500px,calc(100vw-32px))] origin-[85%_0] flex-col rounded-2xl border border-ink/14 bg-[#161213] text-ink motion-safe:animate-[pop_.24s_cubic-bezier(.22,.9,.24,1)]"
+        className="fixed right-6 top-[calc(28px+var(--bar-h)+4px)] z-50 flex h-[min(600px,calc(100vh-28px-var(--bar-h)-24px))] w-[min(500px,calc(100vw-32px))] origin-[85%_0] flex-col rounded-panel border border-ink/14 bg-[#161213] text-ink motion-safe:animate-[pop_.24s_cubic-bezier(.22,.9,.24,1)]"
       >
         <header className="flex shrink-0 items-center justify-between border-b border-ink/10 pb-4 pl-6 pr-4.5 pt-4.5">
           <h2 className="text-[26px] font-bold tracking-[-0.02em]">Notifications</h2>
@@ -233,9 +236,9 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
             </section>
           ))}
         </div>
+        {/* inside the panel, or Tab could never get to Undo */}
+        {toast && <Toast text={toast.text} onUndo={toast.undo} onClose={drop} onHold={hold} />}
       </div>
-
-      {toast && <Toast text={toast.text} onUndo={toast.undo} onClose={() => setToast(null)} />}
     </>
   );
 }

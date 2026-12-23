@@ -75,7 +75,7 @@ export function Stage({ type, trailers, shots }: { type: MediaType; trailers: As
     <section>
       <h2 className={`${HEAD} mb-5`}>{title}</h2>
       <div className={videos.length > 1 ? 'grid gap-7 min-[1181px]:grid-cols-[minmax(0,1fr)_380px]' : ''}>
-        <div className={`relative aspect-video overflow-hidden rounded-xl bg-[#090708] ${videos.length > 1 ? '' : 'max-w-[932px]'}`}>
+        <div className={`relative aspect-video overflow-hidden rounded-panel bg-[#090708] ${videos.length > 1 ? '' : 'max-w-[932px]'}`}>
           {playing ? (
             <iframe
               title={trailerName(now, at)}
@@ -122,7 +122,7 @@ export function Stage({ type, trailers, shots }: { type: MediaType; trailers: As
                   type="button"
                   aria-pressed={i === at}
                   onClick={() => pick(i)}
-                  className={`grid shrink-0 cursor-pointer grid-cols-[148px_minmax(0,1fr)] items-center gap-4 rounded-[9px] p-[7px] text-left hover:bg-ink/8 ${i === at ? 'bg-ink/8' : ''}`}
+                  className={`grid shrink-0 cursor-pointer grid-cols-[148px_minmax(0,1fr)] items-center gap-4 rounded-card p-[7px] text-left hover:bg-ink/8 ${i === at ? 'bg-ink/8' : ''}`}
                 >
                   <Thumb url={t.path} className="aspect-video w-full rounded-md object-cover" />
                   <span className="line-clamp-3 text-[16px] font-bold leading-tight">{trailerName(t, i)}</span>

@@ -38,6 +38,11 @@ beforeAll(() => {
 
 const saved = vi.fn();
 
+vi.mock('@/features/left/data', async () => ({
+  ...(await vi.importActual<object>('@/features/left/data')),
+  useFriends: () => [],
+  useLeft: () => ({ inbox: [], sent: [], waiting: [], kept: [], mineOf: () => undefined, failed: false, retry: async () => {} })
+}));
 vi.mock('./data', () => ({
   // nothing kept between tests: each one starts from the loadLayout mock below
   cachedLayout: vi.fn(() => null),
@@ -120,6 +125,7 @@ vi.mock('@/features/library/api', () => ({
     finished: 'finished', gaveUp: 'gave_up'
   },
   errText: (_e: unknown, fallback: string) => fallback,
+  statusLabel: () => 'Want to play',
   libraryOwner: () => 'me',
   // what the shelf holds right now: the backlog buttons ask it before writing
   cachedLibrary: vi.fn(() => []),
@@ -250,7 +256,7 @@ describe('every widget body', () => {
     expect(host.textContent).toContain('Follow someone and what they log turns up here.');
     // each empty state hands over a next step rather than a dead end
     const labels = [...host.querySelectorAll('button')].map(b => b.textContent ?? '');
-    expect(labels).toEqual(expect.arrayContaining(['Find friends', 'Log something', 'Add to backlog']));
+    expect(labels).toEqual(expect.arrayContaining(['Find friends', 'Log something', 'Add something']));
   });
 });
 
@@ -387,7 +393,7 @@ const press = async (el: Element, key: string, shiftKey = false) => {
 
 /** A sheet card, by the size group it holds — the card itself is the drag handle. */
 const cardFor = (kind: 'because' | 'streak' | 'friends' | 'spin' | 'nudge' | 'year') => {
-  const label = { because: 'Because you liked…', streak: 'Activity', friends: 'Friends', spin: 'Can’t pick?', nudge: 'Backlog check', year: 'Year so far' }[kind];
+  const label = { because: 'Because you liked…', streak: 'Activity', friends: 'Friends', spin: 'Can’t pick?', nudge: 'Still on your list', year: 'Year so far' }[kind];
   return [...host.querySelectorAll('[role="dialog"] [role="button"]')].find(
     c => c.querySelector(`[aria-label="${label} size"]`)
   )!;
@@ -685,7 +691,7 @@ describe('widgets against real data', () => {
 
     await click([...host.querySelectorAll('button')].find(b => b.textContent === 'Drop')!);
     expect(setShelfState).toHaveBeenCalledWith('me', 4, { status: 'gave_up' });
-    expect(host.textContent).toContain('Backlog sorted.');
+    expect(host.textContent).toContain('List sorted.');
     expect(host.textContent).toContain('0 kept, 1 dropped.');
   });
 
@@ -754,9 +760,9 @@ describe('the media filter', () => {
     await click(host.querySelector('[aria-label^="Filter: "]'));
   };
 
-  it('appears on every widget but Taste TV and an On the go with nothing in it', async () => {
+  it('appears on every widget but Taste TV, Left for you and an On the go with nothing in it', async () => {
     await mount(grid());
-    expect(host.querySelectorAll('[aria-label^="Filter: "]')).toHaveLength(defaultLayout().length - 2);
+    expect(host.querySelectorAll('[aria-label^="Filter: "]')).toHaveLength(defaultLayout().length - 3);
   });
 
   it('narrows the widget to one medium', async () => {
@@ -830,7 +836,7 @@ describe('rearranging', () => {
     // the first button is 3x1 and taking it would place every widget undersized
     await mount(grid({ editing: true }));
     await openSheet();
-    const sizes = host.querySelector('[aria-label="Backlog check size"]')!;
+    const sizes = host.querySelector('[aria-label="Still on your list size"]')!;
     const on = [...sizes.querySelectorAll('[role="radio"]')].find(b => b.getAttribute('aria-checked') === 'true');
     expect(on!.textContent).toBe('4×1');
 
@@ -1031,12 +1037,12 @@ describe('the backlog window', () => {
       ]
     }));
     await click([...host.querySelectorAll('button')].find(b => b.textContent === 'Keep')!);
-    expect(host.textContent).toContain('Backlog sorted.');
+    expect(host.textContent).toContain('List sorted.');
 
     // widening brings back things already judged, so the counter has to reset
     await pick('A month');
     expect(host.textContent).toContain('Old');
-    expect(host.textContent).not.toContain('Backlog sorted.');
+    expect(host.textContent).not.toContain('List sorted.');
   });
 });
 
@@ -2336,17 +2342,17 @@ describe('layout presets in edit mode', () => {
   it('replaces the whole home with the preset, and saves it', async () => {
     saved.mockClear();
     await mount(grid({ editing: true }));
-    expect(kinds()).not.toEqual(['continue', 'streak']);
+    expect(kinds()).not.toEqual(['continue', 'left', 'loose', 'streak']);
 
     await click(card('Minimal'));
-    expect(kinds()).toEqual(['continue', 'streak']);
+    expect(kinds()).toEqual(['continue', 'left', 'loose', 'streak']);
     // the tick moves with it, so the row says what the home is now rather than was
     expect(card('Minimal').getAttribute('aria-pressed')).toBe('true');
     expect(card('Balanced').getAttribute('aria-pressed')).toBe('false');
 
     await act(async () => void (await new Promise(r => setTimeout(r, 900))));
     const sent = saved.mock.calls.at(-1)![1] as { kind: string; media: string }[];
-    expect(sent.map(w => w.kind).sort()).toEqual(['continue', 'streak']);
+    expect(sent.map(w => w.kind).sort()).toEqual(['continue', 'left', 'loose', 'streak']);
     // a preset says nothing about what a tile counts, so each starts on All media
     expect(sent.every(w => w.media === 'all')).toBe(true);
   });
@@ -2375,7 +2381,7 @@ describe('layout presets in edit mode', () => {
 
     expect(toast()!.textContent).toContain('Social layout applied');
     await click([...toast()!.querySelectorAll('button')].find(b => b.textContent === 'Undo')!);
-    expect(kinds()).toEqual(['continue', 'streak']); // Minimal, the one just before
+    expect(kinds()).toEqual(['continue', 'left', 'loose', 'streak']); // Minimal, the one just before
   });
 
   it('lets the undo go after a few seconds rather than sitting there for ever', async () => {
@@ -2386,7 +2392,7 @@ describe('layout presets in edit mode', () => {
     await act(async () => void (await new Promise(r => setTimeout(r, 4700))));
     expect(toast()).toBeNull();
     // and the layout stays applied: the toast expiring is not a cancel
-    expect(kinds()).toEqual(['continue', 'streak']);
+    expect(kinds()).toEqual(['continue', 'left', 'loose', 'streak']);
   });
 });
 
@@ -2517,10 +2523,10 @@ describe('the four newest widgets', () => {
       items: [shelf({ mediaId: 3, rating: 5, ratedAt: '2026-11-02T12:00:00Z' })]
     }));
 
-    const add = btn('because', 'Backlog');
+    const add = btn('because', 'Want to play');
     expect(add.getAttribute('aria-pressed')).toBe('false');
     await click(add);
-    expect(btn('because', 'In backlog').getAttribute('aria-pressed')).toBe('true');
+    expect(btn('because', 'On your list').getAttribute('aria-pressed')).toBe('true');
     expect(setShelfState).toHaveBeenCalledWith('me', 11, { status: 'not_started' });
   });
 
@@ -2533,7 +2539,7 @@ describe('the four newest widgets', () => {
     await only('because', 12, 2);
     await mount(grid({ items: [shelf({ mediaId: 3, rating: 5, ratedAt: '2026-11-02T12:00:00Z' })] }));
 
-    await click(btn('because', 'Backlog'));
+    await click(btn('because', 'Want to play'));
     expect(setShelfState).not.toHaveBeenCalled();
     expect(removeFromLibrary).not.toHaveBeenCalled();
     vi.mocked(cachedLibrary).mockReturnValue([]);
@@ -2582,7 +2588,7 @@ describe('the four newest widgets', () => {
       items: [shelf({ mediaId: 3, title: 'Disco Elysium', rating: 5, ratedAt: '2026-11-02T12:00:00Z' })]
     }));
     expect(text('because')).toContain('Outer Wilds');
-    expect(btn('because', 'Backlog').getAttribute('aria-pressed')).toBe('false');
+    expect(btn('because', 'Want to play').getAttribute('aria-pressed')).toBe('false');
   });
 
   // --------------------------------------------------------- taste twin
@@ -2610,13 +2616,13 @@ describe('the four newest widgets', () => {
     await only('twin', 8, 2);
     await mount(grid({ items: [] }));
 
-    await click(btn('twin', 'Backlog'));
-    expect(btn('twin', 'In backlog')).toBeTruthy();
+    await click(btn('twin', 'Want to play'));
+    expect(btn('twin', 'On your list')).toBeTruthy();
 
     await click(tile('twin').querySelector('[aria-label="Next twin"]'));
     expect(text('twin')).toContain('sam');
     // the pick changed, so the button must not still claim the last one was added
-    expect(btn('twin', 'Backlog').getAttribute('aria-pressed')).toBe('false');
+    expect(btn('twin', 'Want to play').getAttribute('aria-pressed')).toBe('false');
   });
 
   it('Taste twin points at the friends page when there is no twin', async () => {
@@ -2817,7 +2823,7 @@ describe('the four newest widgets', () => {
     await click(emptyCell);
     await act(async () => {});
     expect(text('bingo')).toContain('Thief II: The Metal Age');
-    expect(btn('bingo', '+ Backlog')).toBeTruthy();
+    expect(btn('bingo', 'Want to play')).toBeTruthy();
   });
 
   it('Taste bingo shows skeleton cells, not fallback themes, while the card loads', async () => {
@@ -2860,9 +2866,9 @@ describe('the four newest widgets', () => {
     const cell = tile('bingo').querySelector('[aria-label="Bingo card"] button') as HTMLElement;
     await click(cell);
     await act(async () => {});
-    await click(btn('bingo', '+ Backlog'));
+    await click(btn('bingo', 'Want to play'));
     await act(async () => {});
     expect(tile('bingo').querySelector('[role="alert"]')).not.toBeNull();
-    expect(btn('bingo', '+ Backlog')).toBeTruthy();
+    expect(btn('bingo', 'Want to play')).toBeTruthy();
   });
 });

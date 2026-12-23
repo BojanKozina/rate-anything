@@ -4,6 +4,9 @@
 //   supabase functions deploy igdb-search
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { scoreMediaML } from '../_shared/ml.ts';
+import { adminClient, saveHit, saveSeries, seriesDue } from '../_shared/save.ts';
+import { gameSeries } from '../_shared/series.ts';
+import type { SeriesGame } from '../_shared/series.ts';
 
 // Stays a wildcard on purpose. The callers are a Vite dev server and a desktop
 // webview serving itself from its own scheme, and CORS only ever restrains browser
@@ -99,14 +102,14 @@ serve(async req => {
     const clientSecret = Deno.env.get('IGDB_CLIENT_SECRET');
     if (!clientId || !clientSecret) throw new Error('IGDB_CLIENT_ID / IGDB_CLIENT_SECRET not set');
 
-    const { query, deep, id } = await req.json();
+    const { query, deep, id, save, series } = await req.json();
     const singleId = Number(id);
     const hasSingleId = Number.isInteger(singleId) && singleId > 0;
     // "Search deeper" asks for a second helping: twice the kept results, and a wider
     // fetch so there are still that many left after the filters below.
     const take = hasSingleId ? 1 : deep ? 40 : 20;
     const fetchLimit = deep ? 120 : 50;
-    if (!hasSingleId && (!query || typeof query !== 'string' || query.trim().length < 2)) {
+    if (!series && !hasSingleId && (!query || typeof query !== 'string' || query.trim().length < 2)) {
       return new Response(JSON.stringify({ results: [] }), {
         headers: { ...CORS, 'Content-Type': 'application/json' }
       });
@@ -152,7 +155,7 @@ serve(async req => {
     const WHERE = `game_type = (0,2,4,8,9,10) & version_parent = null & themes != (42)
                    & (total_rating_count > 0 | hypes > 0 | age_ratings != null)`;
 
-    const ask = async (body: string): Promise<Game[]> => {
+    const ask = async <T = Game>(body: string): Promise<T[]> => {
       const res = await fetch('https://api.igdb.com/v4/games', {
         method: 'POST',
         headers: { 'Client-ID': clientId, Authorization: `Bearer ${await appToken(clientId, clientSecret)}` },
@@ -165,6 +168,34 @@ serve(async req => {
       }
       return await res.json();
     };
+
+    // Which series these saved games belong to, looked up together and stored.
+    if (series) {
+      const admin = adminClient();
+      const due = await seriesDue(admin, 'game', series);
+      if (due.length) {
+        const own = await ask<{ id: number; collections?: { id: number; name: string }[] }>(
+          `fields collections.name; where id = (${due.map(d => d.externalId).join(',')}); limit 50;`
+        );
+        const ids = [...new Set(own.flatMap(g => (g.collections ?? []).map(c => c.id)))];
+        const games: SeriesGame[] = [];
+        // 500 is IGDB's page; a few big brands at once can need more than one
+        for (let page = 0; ids.length && page < 6; page++) {
+          const got = await ask<SeriesGame>(
+            `fields name, game_type, parent_game, first_release_date, total_rating_count, hypes, cover.image_id, collections;
+             where collections = (${ids.join(',')}) & version_parent = null & game_type = (0,4,8,9,10) & themes != (42);
+             sort id asc; limit 500; offset ${page * 500};`
+          );
+          games.push(...got);
+          if (got.length < 500) break;
+        }
+        const of = new Map(own.map(g => [g.id, g.collections ?? []]));
+        await saveSeries(admin, due.map(d => ({ mediaId: d.mediaId, series: gameSeries(d.externalId, of.get(d.externalId) ?? [], games) })));
+      }
+      return new Response(JSON.stringify({ checked: due.length }), {
+        headers: { ...CORS, 'Content-Type': 'application/json' }
+      });
+    }
 
     let raw: Game[];
     if (hasSingleId) {
@@ -261,7 +292,10 @@ serve(async req => {
       });
 
     if (hasSingleId) {
-      return new Response(JSON.stringify({ result: results[0] ?? null }), {
+      // searches leave Erotic games out, so a made-up request can't add one either
+      const ok = save && results[0] && !(ranked[0].themes ?? []).some(t => t.name === 'Erotic');
+      const mediaId = ok ? await saveHit(adminClient(), 'game', results[0]) : null;
+      return new Response(JSON.stringify(save ? { mediaId } : { result: results[0] ?? null }), {
         headers: { ...CORS, 'Content-Type': 'application/json' }
       });
     }

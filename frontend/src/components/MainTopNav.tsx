@@ -41,8 +41,8 @@ export function markDiscoverSeen(userId: string, pickIds: readonly number[]) {
   }
 }
 
-export function useDiscoverNewCount(userId: string, itemCount: number, onDiscover: boolean): number {
-  const unlocked = itemCount >= DISCOVER_AT;
+export function useDiscoverNewCount(userId: string, lovedCount: number, onDiscover: boolean): number {
+  const unlocked = lovedCount >= DISCOVER_AT;
   const [unseen, setUnseen] = useState(0);
 
   useEffect(() => {
@@ -87,6 +87,7 @@ export function MainTopNav({ unseenDiscover = 0 }: { unseenDiscover?: number }) 
           <button
             key={tab.id}
             type="button"
+            data-tour={`tab-${tab.id}`}
             aria-current={current ? 'page' : undefined}
             onClick={() =>
               tab.id === 'discover'
@@ -94,20 +95,20 @@ export function MainTopNav({ unseenDiscover = 0 }: { unseenDiscover?: number }) 
                 : // the home keeps its tab in the history entry, so moving between tabs replaces it
                   navigate('/home', { state: { page: tab.pageIdx }, replace: onHome })
             }
-            className={`flex h-10 cursor-pointer items-center gap-2.5 rounded-control px-3 text-body font-bold transition-colors lg:px-3.75 ${
+            className={`flex h-10 cursor-pointer items-center gap-2.5 rounded-control px-3 text-body font-bold transition-colors lg:px-3.75 @max-[800px]:px-2 ${
               current ? 'bg-overlay text-white' : 'text-white/60 hover:text-white'
             }`}
           >
             {tab.dot && (
               <span
                 aria-hidden="true"
-                className="h-2 w-2 shrink-0 rounded-full"
+                className="h-2 w-2 shrink-0 rounded-full @max-[800px]:hidden"
                 style={{ background: tab.dot }}
               />
             )}
             <span>{tab.label}</span>
             {tab.id === 'discover' && unseenDiscover > 0 && !current && (
-              <span className="rounded-[4px] bg-coral px-[5px] py-[1px] text-[10.5px] font-extrabold text-ink-inverse tabular-nums">
+              <span className="whitespace-nowrap rounded-[4px] bg-coral @max-[800px]:hidden px-[5px] py-[1px] text-[11px] font-extrabold text-ink-inverse tabular-nums">
                 {unseenDiscover} new
               </span>
             )}

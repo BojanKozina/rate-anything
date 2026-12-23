@@ -87,6 +87,8 @@ const tvPoolCache = new Map<string, CacheEntry<TasteTvPool>>();
 const tvPoolInflight = new Map<string, Promise<TasteTvPool>>();
 const svdCache = new Map<string, CacheEntry<SvdMapNode[]>>();
 const svdInflight = new Map<string, Promise<SvdMapNode[]>>();
+/** The titles round one title, for the map seen from it (hub.ts). */
+export const aroundCache = new Map<string, ConstellationPick[]>();
 let dnaCache: { key: string; at: number; data: TasteDnaItem[] } | null = null;
 let dnaInflight: { key: string; promise: Promise<TasteDnaItem[]> } | null = null;
 
@@ -102,6 +104,7 @@ export function forgetDiscoverCache() {
   constellationCache.clear();
   tvPoolCache.clear();
   svdCache.clear();
+  aroundCache.clear();
   dnaCache = null;
 }
 
@@ -241,6 +244,7 @@ export async function dismissRecommendation(pickId: number, seedId: number | nul
       data: entry.data.filter(r => r.pickId !== pickId)
     });
   }
+  for (const [k, pool] of aroundCache) aroundCache.set(k, pool.filter(r => r.pickId !== pickId));
   svdCache.clear();
 }
 

@@ -9,7 +9,7 @@
 
 export const KINDS = [
   'continue', 'year', 'friends', 'taste', 'ratings', 'streak', 'favs', 'otd', 'nudge', 'spin',
-  'hot', 'because', 'twin', 'qrate', 'tvport', 'bingo'
+  'hot', 'because', 'twin', 'qrate', 'tvport', 'bingo', 'loose', 'left'
 ] as const;
 export type Kind = (typeof KINDS)[number];
 
@@ -52,14 +52,16 @@ export const NAMES: Record<Kind, string> = {
   streak: 'Activity',
   favs: 'Favourites',
   otd: 'On this day',
-  nudge: 'Backlog check',
+  nudge: 'Still on your list',
   spin: 'Can’t pick?',
   hot: 'Hot takes',
   because: 'Because you liked…',
   twin: 'Taste twin',
   qrate: 'Quick rate',
   tvport: 'Taste TV — Portable',
-  bingo: 'Taste bingo'
+  bingo: 'Taste bingo',
+  loose: 'Loose ends',
+  left: 'Left for you'
 };
 
 export const DESC: Record<Kind, string> = {
@@ -72,13 +74,15 @@ export const DESC: Record<Kind, string> = {
   favs: 'Everything you’ve hearted.',
   otd: 'Something you finished a year ago today.',
   nudge: 'Old shelved things, one at a time. Keep or drop.',
-  spin: 'Picks something random from your backlog.',
+  spin: 'Picks something random from your list.',
   hot: 'Where your rating differs most from everyone else’s.',
   because: 'Games, movies and books picked from what you rated highest.',
   twin: 'The friend whose ratings match yours best, and one thing they loved.',
   qrate: 'Things you finished but never rated. Tap the stars.',
   tvport: 'A tiny Taste TV for Home: four dials, one pick.',
-  bingo: 'A new card of themes every month. Finish things to fill it.'
+  bingo: 'A new card of themes every month. Finish things to fill it.',
+  loose: 'Series you started, with the next one ready.',
+  left: 'Titles friends left for you, with their note.'
 };
 
 /** [minW, maxW, minH, maxH] in grid cells. */
@@ -98,14 +102,17 @@ export const LIM: Record<Kind, [number, number, number, number]> = {
   twin: [4, 8, 1, 2],
   qrate: [3, 6, 1, 2],
   tvport: [4, 4, 2, 2],
-  bingo: [4, 6, 2, 3]
+  bingo: [4, 6, 2, 3],
+  loose: [4, 12, 1, 2],
+  left: [4, 8, 1, 2]
 };
 
 /** The size a widget arrives at from the add sheet. */
 export const DEF_SIZE: Record<Kind, [number, number]> = {
   continue: [8, 2], year: [4, 2], friends: [4, 2], taste: [8, 1], ratings: [4, 1],
   streak: [8, 1], favs: [8, 1], otd: [4, 1], nudge: [4, 1], spin: [4, 1],
-  hot: [4, 1], because: [8, 1], twin: [4, 1], qrate: [4, 1], tvport: [4, 2], bingo: [4, 2]
+  hot: [4, 1], because: [8, 1], twin: [4, 1], qrate: [4, 1], tvport: [4, 2], bingo: [4, 2],
+  loose: [8, 1], left: [4, 1]
 };
 
 /** Named sizes, shown on the resize label and the add sheet's size buttons. */
@@ -143,7 +150,9 @@ const DEFAULT: [Kind, number, number, number, number][] = [
   ['friends', 0, 5, 4, 2],
   ['favs', 4, 5, 8, 1],
   ['spin', 4, 6, 4, 1],
-  ['ratings', 8, 6, 4, 1]
+  ['ratings', 8, 6, 4, 1],
+  ['loose', 0, 7, 8, 1],
+  ['left', 8, 7, 4, 1]
 ];
 
 export const defaultLayout = (): Widget[] =>
@@ -177,25 +186,32 @@ export const LAYOUTS: [string, Rows][] = [
     ['because', 0, 8, 8, 2],
     ['bingo', 8, 8, 4, 2],
     ['otd', 0, 10, 4, 1],
-    ['nudge', 4, 10, 8, 1]
+    ['nudge', 4, 10, 8, 1],
+    ['loose', 0, 11, 8, 1],
+    ['left', 8, 11, 4, 1]
   ]],
   ['Stats', [
     ['streak', 0, 0, 12, 2],
     ['year', 0, 2, 4, 2],
     ['taste', 4, 2, 8, 2],
     ['favs', 0, 4, 8, 1],
-    ['ratings', 8, 4, 4, 1]
+    ['ratings', 8, 4, 4, 1],
+    ['loose', 0, 5, 12, 1]
   ]],
   ['Social', [
     ['friends', 0, 0, 4, 3],
     ['continue', 4, 0, 8, 2],
-    ['twin', 4, 2, 4, 1],
-    ['hot', 8, 2, 4, 1],
-    ['because', 0, 3, 12, 2]
+    ['left', 4, 2, 4, 1],
+    ['twin', 8, 2, 4, 1],
+    ['hot', 0, 3, 4, 2],
+    ['because', 4, 3, 8, 2],
+    ['loose', 0, 5, 12, 1]
   ]],
   ['Minimal', [
     ['continue', 0, 0, 12, 2],
-    ['streak', 0, 2, 12, 1]
+    ['streak', 0, 2, 12, 1],
+    ['loose', 0, 3, 8, 1],
+    ['left', 8, 3, 4, 1]
   ]]
 ];
 

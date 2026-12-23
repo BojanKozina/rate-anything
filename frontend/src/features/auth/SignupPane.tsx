@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { supabase } from '@/lib/supabaseClient';
-import { BTN, Back, FIELD, LABEL, LINK, TOGGLE, Header, Note, Pane, border, emailError } from './authUi';
+import { BTN, Back, FIELD, LABEL, LINK, TOGGLE, Header, Note, Pane, border, emailError, focusBad } from './authUi';
 import { NAME_MAX, checkName, cleanName } from '@/features/profile/data';
 import type { Mode } from './authUi';
 
@@ -48,7 +48,7 @@ export default function SignupPane({ active, go, onNeedsConfirm }: Props) {
     e.preventDefault();
     setTried(true);
     setErr('');
-    if (errs.user || errs.email || errs.pw || errs.pw2 || errs.adult) return;
+    if (errs.user || errs.email || errs.pw || errs.pw2 || errs.adult) return void focusBad(e.currentTarget as HTMLElement);
     setLoading(true);
     const { data, error } = await supabase.auth.signUp({
       email,
@@ -129,13 +129,13 @@ export default function SignupPane({ active, go, onNeedsConfirm }: Props) {
 
         <label className="flex cursor-pointer items-start gap-2.5 text-body text-ink-muted">
           <input type="checkbox" checked={adult} onChange={e => setAdult(e.target.checked)} required
-                 aria-invalid={!!bad('adult')} className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-coral" />
+                 aria-invalid={!!bad('adult')} aria-describedby="signup-adult-error" className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-coral" />
           <span>I’m at least 16 years old.</span>
         </label>
-        <Note msg={bad('adult')} bad />
+        <Note id="signup-adult-error" msg={bad('adult')} bad />
 
-        <Note msg={err} bad />
-        <Note msg={ok} bad={false} />
+        <Note msg={err} bad alert />
+        <Note msg={ok} bad={false} alert />
 
         <button type="submit" disabled={loading} className={BTN}>
           {loading ? 'Creating account…' : 'Create account'}

@@ -11,6 +11,8 @@ const HomePage = lazy(() => import('@/features/home/HomePage'));
 const DiscoverPage = lazy(() => import('@/features/discover/DiscoverPage'));
 const MediaDetailsPage = lazy(() => import('@/features/media/MediaDetailsPage'));
 const ProfilePage = lazy(() => import('@/features/profile/ProfilePage'));
+const LoosePage = lazy(() => import('@/features/library/LoosePage'));
+const LeftPage = lazy(() => import('@/features/left/LeftPage'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
 const DevPage = lazy(() => import('@/features/dev/DevPage'));
 const LegalPage = lazy(() => import('@/features/settings/LegalDoc').then(m => ({ default: m.LegalPage })));
@@ -35,6 +37,8 @@ export const router = createHashRouter([
       { path: 'home', element: guarded(<HomePage />) },
       { path: 'discover', element: guarded(<DiscoverPage />) },
       { path: 'discover/tv', element: <Navigate to="/discover?view=tv" replace /> },
+      { path: 'loose', element: guarded(<LoosePage />) },
+      { path: 'left', element: guarded(<LeftPage />) },
       { path: 'settings/:section?/:sub?', element: guarded(<SettingsPage />) },
       { path: 'dev', element: guarded(<DevPage />) },
       // public: the auth screen links here, signed out

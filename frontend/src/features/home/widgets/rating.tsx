@@ -88,7 +88,7 @@ export function FinishRate({
           src={item.cover}
           alt=""
           aria-hidden
-          className="aspect-3/4 shrink-0 overflow-hidden rounded-card shadow-[0_18px_40px_rgba(0,0,0,.55)]"
+          className="aspect-3/4 shrink-0 overflow-hidden rounded-card shadow-panel"
           style={{ height: 'min(72cqh, 220px)' }}
         />
 

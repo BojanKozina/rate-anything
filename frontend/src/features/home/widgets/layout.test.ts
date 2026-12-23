@@ -117,8 +117,8 @@ describe('overlaps', () => {
 describe('the default layout', () => {
   const def = defaultLayout();
 
-  it('places nine widgets, none overlapping', () => {
-    expect(def).toHaveLength(9);
+  it('places eleven widgets, none overlapping', () => {
+    expect(def).toHaveLength(11);
     for (const a of def) {
       for (const b of def) {
         if (a.kind !== b.kind) expect(overlaps(a, b), `${a.kind} over ${b.kind}`).toBe(false);
