@@ -24,6 +24,7 @@ beforeAll(() => {
     unobserve() {}
     disconnect() {}
   } as unknown as typeof IntersectionObserver;
+  globalThis.ResizeObserver ??= globalThis.IntersectionObserver as unknown as typeof ResizeObserver;
 });
 
 class NoSuchUser extends Error {}
@@ -61,11 +62,16 @@ vi.mock('./api', () => ({
 }));
 
 // Both boot a Supabase client at import time, which needs a browser it has not got.
-vi.mock('@/app/layout/openAdd', () => ({ openAdd: vi.fn() }));
+const deleteReview = vi.fn(async () => {});
+const fetchLibrary = vi.fn(async (): Promise<LibraryItem[]> => []);
+vi.mock('@/features/notifications/api', () => ({ fetchFeed: async () => ({ notes: [] }), clearFeedCache: () => {} }));
+vi.mock('@/features/home/widgets/data', () => ({ fetchTwins: async () => [], fetchFriendFeed: async () => [] }));
 vi.mock('@/features/library/api', () => ({
+  STATUS: { finished: 'finished' },
+  deleteReview: (...a: unknown[]) => deleteReview(...(a as [])),
   FRESH_MS: 60_000,
   cachedLibrary: () => [],
-  fetchLibrary: vi.fn(async () => []),
+  fetchLibrary: () => fetchLibrary(),
   onLibraryChange: () => () => {},
   errText: (_e: unknown, fallback: string) => fallback
 }));
@@ -93,7 +99,7 @@ const profile = (p: Partial<Profile> = {}): Profile => ({
   tie: 'none',
   locked: false,
   items: [item({ mediaId: 1 })],
-  reviews: [{ mediaId: 1, rating: 5, body: 'Ruined me in the best way.', createdAt: '2026-12-04T10:00:00Z', title: 'Item 1', type: 'game', cover: null }],
+  reviews: [{ mediaId: 1, rating: 5, headline: null, spoiler: false, body: 'Ruined me in the best way.', createdAt: '2026-12-04T10:00:00Z', title: 'Item 1', type: 'game', cover: null }],
   favourites: [{ kind: 'game', slot: 0, mediaId: 1, title: 'Item 1', cover: null }],
   shelves: [],
   hiddenShelves: 0,
@@ -172,17 +178,19 @@ describe('someone else’s profile', () => {
     expect(askFriend).toHaveBeenCalledWith('u1', 'u2');
   });
 
-  it('shows their stats under their own label, and no editing', async () => {
-    await show(profile({ items: [], reviews: [], favourites: [] }));
-    expect(text()).toContain('On their list');
-    expect(text()).toContain('hasn’t logged anything for');
-    expect(button(/Log a/)).toBeFalsy();
+  it('shows how you line up with them, and no editing', async () => {
+    const five = [1, 2, 3, 4, 5].map(mediaId => item({ mediaId }));
+    fetchLibrary.mockResolvedValueOnce([...five.slice(0, 4), item({ mediaId: 5, rating: 1 })]);
+    await show(profile({ items: five }));
+    expect(text()).toContain('Taste match80%');
+    expect(text()).toContain('You both loved4');
     expect(button(/New shelf/)).toBeFalsy();
+    expect(host.querySelector('[aria-label^="Edit your review"]')).toBeNull();
   });
 
   it('says how many of their shelves are private, without showing them', async () => {
     await show(profile({ hiddenShelves: 1 }));
-    await click([...host.querySelectorAll('[role="tab"]')][2]);
+    await click([...host.querySelectorAll('[role="tab"]')][3]);
     expect(text()).toContain('1 private shelf isn’t shown.');
   });
 });
@@ -217,14 +225,12 @@ describe('a friend', () => {
   it('removes them with a window to take it back', async () => {
     vi.useFakeTimers();
     await show(friend);
-    await click(button(/Friends/));
-    await click(button('Remove friend'));
+    await click(button(/Remove friend/));
     expect(button('Add friend')).toBeTruthy();
     await click(button('Undo'));
     await act(async () => void vi.advanceTimersByTime(5000));
     expect(dropFriend).not.toHaveBeenCalled();
-    await click(button(/Friends/));
-    await click(button('Remove friend'));
+    await click(button(/Remove friend/));
     await act(async () => void vi.advanceTimersByTime(5000));
     expect(dropFriend).toHaveBeenCalledWith('u1', 'u2');
     vi.useRealTimers();
@@ -246,34 +252,63 @@ describe('my own profile', () => {
     expect(button('Add friend')).toBeFalsy();
     expect(text()).toContain('On your list');
     const tabs = [...host.querySelectorAll('[role="tab"]')].map(t => t.textContent?.trim());
-    expect(tabs).toEqual(['Diary', 'Reviews', 'Shelves']);
+    expect(tabs).toEqual(['Diary 1', 'Reviews 1', 'Shelves 0']);
   });
 
   it('gives an empty account something to do', async () => {
     await show(profile({ ...mine(), items: [], reviews: [], favourites: [] }), 'sam');
-    expect(text()).toContain('Everything you finish shows up here');
-    expect(button(/Log a game/)).toBeTruthy();
+    expect(text()).toContain('Your diary starts with the first thing you finish');
     expect(text()).toContain('It’s the first thing people see.');
+    expect([...host.querySelectorAll('button')].filter(b => b.textContent === '+Pick one')).toHaveLength(4);
   });
 
   it('puts the year’s best at the top of the diary', async () => {
     await show(mine(), 'sam');
-    expect(text()).toContain('BEST OF 2026');
-    expect(text()).toContain('Ruined me in the best way.');
+    expect(text()).toContain('Best of 2026');
+    expect(text()).toContain('Item 1');
   });
 
-  it('offers a Pick slot for each free favourite while editing', async () => {
+  it('takes a favourite away at once, and Undo puts it back', async () => {
     await show(mine(), 'sam');
-    await click(button('Edit profile'));
-    expect([...host.querySelectorAll('button')].filter(b => b.textContent?.trim() === 'Pick')).toHaveLength(3);
+    await click(host.querySelector('[aria-label="Remove Item 1 from favourites"]')!);
+    expect(saveFavourites).toHaveBeenLastCalledWith([]);
+    await click(button('Undo'));
+    expect(saveFavourites).toHaveBeenLastCalledWith([expect.objectContaining({ mediaId: 1, slot: 0 })]);
+  });
+
+  it('fills a free slot from your own shelves', async () => {
+    await show(profile({ ...mine(), items: [item({ mediaId: 1 }), item({ mediaId: 2 })] }), 'sam');
+    await click(button('+Pick one'));
+    await click([...document.querySelectorAll('[role="dialog"] button')].find(b => b.textContent?.includes('Item 2')));
+    expect(saveFavourites).toHaveBeenCalledWith([expect.objectContaining({ mediaId: 1 }), expect.objectContaining({ mediaId: 2, slot: 1 })]);
+  });
+
+  it('stands everything finished on the shelf as a spine', async () => {
+    await show(profile({ ...mine(), items: [item({ mediaId: 1 }), item({ mediaId: 2, finishedAt: null })] }), 'sam');
+    expect([...host.querySelectorAll('.spn')].map(b => b.getAttribute('aria-label'))).toEqual(['Item 1, game, 2 December', 'Item 2, game, no date']);
+    expect(text()).toContain('Date unknown 1');
   });
 
   it('folds a long month behind +N more, and opens it', async () => {
     const many = Array.from({ length: 15 }, (_, i) => item({ mediaId: i + 1 }));
     await show(profile({ ...mine(), items: many }), 'sam');
+    await click(button('Covers'));
     await click(host.querySelector('[aria-label="Show 4 more from December"]')!);
     expect(button('Show less')).toBeTruthy();
     expect(host.querySelector('[aria-label^="Show 4 more"]')).toBeNull();
+    await click(button('Spines'));
+  });
+
+  it('deletes a review once the Undo has gone', async () => {
+    vi.useFakeTimers();
+    await show(mine(), 'sam');
+    await click([...host.querySelectorAll('[role="tab"]')][1]);
+    await click(button('Delete'));
+    expect(text()).not.toContain('Ruined me');
+    expect(deleteReview).not.toHaveBeenCalled();
+    await act(async () => void vi.advanceTimersByTime(5000));
+    expect(deleteReview).toHaveBeenCalledWith('u1', 1);
+    vi.useRealTimers();
   });
 
   it('switches to the reviews it has', async () => {
@@ -332,8 +367,9 @@ describe('the friends drawer', () => {
     await click(button(/^Friends/));
     expect(host.querySelector('[role="dialog"][aria-label="Friends"]')).toBeTruthy();
     await type(host.querySelector('input[placeholder="Search friends or find people"]') as HTMLInputElement, 'an');
-    expect(text()).toContain('ana');
-    expect(text()).not.toContain('bo');
+    const drawer = host.querySelector('[role="dialog"]')!;
+    expect(drawer.textContent).toContain('ana');
+    expect(drawer.querySelectorAll('li')).toHaveLength(1);
     expect(findPeople).not.toHaveBeenCalled();
     await act(async () => void vi.advanceTimersByTime(500));
     expect(findPeople).toHaveBeenCalledWith('an');

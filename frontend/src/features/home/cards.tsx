@@ -1,13 +1,15 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { CATEGORIES } from './homeData';
+import { CATEGORIES, typeOf } from './homeData';
 import type { CategoryKey } from './homeData';
-import { BTN, MENU } from '@/components/controls';
+import { BTN, CORAL, MENU, SMALL } from '@/components/controls';
 import { CoverTint } from '@/components/coverTint';
 import { Heart } from '@/components/icons';
 import { StarPicker, Stars } from '@/components/stars';
 import { closeOnFocusOut, useMenu } from '@/components/overlay';
-import { STATUS, STATUS_META, libraryOwner, setShelfState, statusLabel } from '@/features/library/api';
+import { STATUS, STATUS_META, errText, libraryOwner, setShelfState, statusLabel } from '@/features/library/api';
+import { NO_FILTERS, searchCatalog } from '@/features/library/catalogSearch';
+import type { CatalogHit } from '@/features/library/catalogSearch';
 import { FinishPopup } from '@/features/library/FinishDialog';
 import { StatusOptions } from '@/features/library/StatusOptions';
 import type { Finish, LibraryItem, Status } from '@/features/library/api';
@@ -54,14 +56,6 @@ function CardRating({ item, fail }: { item: LibraryItem; fail: (msg: string) => 
     <span className={`relative z-20 flex items-center transition-opacity ${item.rating ? '' : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'}`}>
       <StarPicker value={item.rating} onPick={rate} size={14} box="h-6" />
     </span>
-  );
-}
-
-export function SectionHeading({ title }: { title: string }) {
-  return (
-    <div className="mb-4 flex items-baseline justify-between">
-      <h2 className="text-title font-bold">{title}</h2>
-    </div>
   );
 }
 
@@ -227,72 +221,67 @@ export function NowPanel({ item }: { item: LibraryItem }) {
   );
 }
 
-/** Fan of dashed ghost cards behind an accent plus tile. */
-function GhostFan({ accent }: { accent: string }) {
-  // one `transform` per card: mixing Tailwind's -translate-x-1/2 with the individual
-  // `translate` property composes them instead of combining, which breaks the fan.
-  // Outer cards stay unfilled — a solid fill turns the fan into one dark blob.
-  const at = (x: number, deg: number) => `translateX(calc(-50% + ${x}px)) rotate(${deg}deg)`;
-
-  return (
-    <div aria-hidden className="relative mx-auto mb-7 h-26 w-84">
-      {[[-104, -18], [-52, -9], [52, 9], [104, 18]].map(([x, deg]) => (
-        <span
-          key={x}
-          className="absolute left-1/2 top-1 h-24 w-18 rounded-card border border-dashed border-white/30"
-          style={{ transform: at(x, deg) }}
-        />
-      ))}
-      <span
-        className="absolute left-1/2 top-0 z-10 flex h-26 w-20 items-center justify-center rounded-panel border-2 text-section font-bold"
-        style={{
-          transform: at(0, 0),
-          borderColor: accent,
-          background: `color-mix(in oklab, ${accent} 10%, transparent)`,
-          color: accent
-        }}
-      >
-        +
-      </span>
-    </div>
-  );
-}
-
+/** A shelf with nothing on it: where the covers would stand, and six to start from. */
 export function EmptyShelf({ category, onAdd }: { category: CategoryKey; onAdd: () => void }) {
-  const cat = CATEGORIES[category];
-  return (
-    <div className="rounded-panel border border-dashed border-white/16 bg-raised/50 px-6 pb-10 pt-11 text-center">
-      <GhostFan accent={cat.accent} />
-      <h2 className="text-section font-extrabold">{cat.emptyTitle}</h2>
-      <p className="mx-auto mt-3 max-w-120 text-body leading-relaxed text-white/70">{cat.emptyBody}</p>
-      <button
-        type="button"
-        onClick={onAdd}
-        className="mt-6 cursor-pointer rounded-control bg-coral px-6 py-3 text-body font-bold text-ink-inverse transition-colors hover:bg-coral-hover"
-      >
-        + Add a {cat.singular}
-      </button>
-    </div>
-  );
-}
+  const navigate = useNavigate();
+  const { name, singular, verb: [doing, todo, done] } = CATEGORIES[category];
+  const [picks, setPicks] = useState<CatalogHit[]>([]);
+  const [saving, setSaving] = useState(false);
+  const [err, setErr] = useState('');
 
-/** Dashed quick-add tile used on an empty Home. */
-export function QuickAdd({ category, onAdd }: { category: CategoryKey; onAdd: () => void }) {
-  const cat = CATEGORIES[category];
+  useEffect(() => {
+    let alive = true;
+    searchCatalog('', { ...NO_FILTERS, type: typeOf(category), status: 'none' }, 6)
+      .then(p => alive && setPicks(p.items))
+      .catch(() => {}); // only a head start: search is right above it
+    return () => {
+      alive = false;
+    };
+  }, [category]);
+
+  async function add(hit: CatalogHit) {
+    setSaving(true);
+    setErr('');
+    try {
+      // the shelf change swaps this whole screen for the real shelf
+      await setShelfState(libraryOwner(), hit.id, { status: STATUS.notStarted });
+    } catch (e) {
+      setErr(errText(e, 'Could not add that. Try again.'));
+      setSaving(false);
+    }
+  }
+
   return (
-    <button
-      type="button"
-      onClick={onAdd}
-      className="flex cursor-pointer flex-col items-start gap-3 rounded-panel border border-dashed border-white/16 p-5 text-left transition-colors hover:border-white/28 hover:bg-white/3"
-    >
-      <span
-        className="flex h-12 w-12 items-center justify-center rounded-panel text-title font-bold"
-        style={{ background: `color-mix(in oklab, ${cat.accent} 12%, transparent)`, color: cat.accent }}
-      >
-        +
-      </span>
-      <span className="text-lead font-bold">Add a {cat.singular}</span>
-      <span className="text-meta leading-snug text-white/60">{cat.emptyBody}</span>
-    </button>
+    <div className="-mt-12">
+      <div aria-hidden className="flex h-52.5 items-end gap-3.5 overflow-hidden border-b-3 border-ink/18">
+        {[200, 176, 200, 186, 200, 164].map((h, i) => (
+          <i key={i} className="w-37.5 rounded-t-control border-2 border-b-0 border-dashed border-ink/16" style={{ height: h }} />
+        ))}
+      </div>
+      <h2 className="mt-10 text-[46px] font-bold leading-[0.98] tracking-[-0.035em]">No {name.toLowerCase()} on your shelf yet</h2>
+      <p className="mt-3.5 max-w-160 text-[18px] leading-normal text-ink/62">
+        Add anything you’re {doing}, have finished or mean to {todo}. It keeps your status, rating, finish date and review in one place.
+      </p>
+      <button type="button" onClick={onAdd} className={`${CORAL} mt-5.5 h-10 px-4.5`}>Find a {singular}</button>
+
+      {picks.length > 0 && (
+        <>
+          <h3 className="mb-6 mt-15 text-[26px] font-bold tracking-[-0.015em]">{done} any of these?</h3>
+          {err && <p role="alert" className="mb-4 text-body text-coral-soft">{err}</p>}
+          <div className="grid grid-cols-6 gap-4 min-[1180px]:gap-6">
+            {picks.map(p => (
+              <div key={p.id} className="min-w-0">
+                <button type="button" onClick={() => navigate(`/${category}/${p.id}`)} className="group block w-full cursor-pointer text-left">
+                  <Cover src={p.cover} alt={p.title} className="rounded-md ring-1 ring-ink/13 transition-transform duration-300 motion-safe:group-hover:-translate-y-1.5" />
+                  <span className="mt-2.5 block truncate text-[15px] font-bold" title={p.title}>{p.title}</span>
+                  <span className="mt-0.5 block text-[13px] text-ink/62">{p.releaseDate?.slice(0, 4) ?? 'No year'}</span>
+                </button>
+                <button type="button" disabled={saving} onClick={() => void add(p)} aria-label={`Add ${p.title}`} className={`${SMALL} mt-3`}>Add</button>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
   );
 }

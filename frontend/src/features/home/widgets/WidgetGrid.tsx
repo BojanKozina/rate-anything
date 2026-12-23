@@ -9,7 +9,7 @@
  * leaves stays a gap, and dropping on another tile pushes it down rather than
  * swapping or refusing.
  */
-import { GHOST, TOAST, UNDO } from '@/components/controls';
+import { CORAL, GHOST, TOAST, UNDO } from '@/components/controls';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GridLayout, { calcGridItemPosition, useContainerWidth, verticalCompactor } from 'react-grid-layout';
 import type { Layout, LayoutItem, ResizeHandleAxis } from 'react-grid-layout';
@@ -105,7 +105,8 @@ const Underlay = memo(function Underlay({ width, rows }: { width: number; rows: 
       {grid.map(c => (
         <span
           key={`${c.x},${c.y}`}
-          className="absolute rounded-card border border-dashed border-white/9"
+          data-cell
+          className="absolute rounded-xl bg-ink/3"
           style={{ left: c.left, top: c.top, width: c.width, height: c.height }}
         />
       ))}
@@ -657,59 +658,43 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
   // you. An empty home has no tiles to take height from, so it gets the block.
   const rows = bottom(list) ? bottom(list) + (editing ? 1 : 0) : editing ? EMPTY_ROWS : 0;
 
+  const apply = (name: string, next: Widget[]) => {
+    if (layout) setApplied({ name, was: layout });
+    commit(next);
+  };
+
   return (
     <section aria-label="Home widgets">
-      <div className="mb-5 flex min-h-10 items-center gap-3">
-        {editing ? (
-          <>
-            <div className="flex min-w-0 flex-col">
-              <h2 className="text-title font-extrabold">Editing home</h2>
-              <p className="text-meta text-white/66">Drag a tile to move it, pull a corner to resize it, or start from a preset.</p>
-            </div>
-            <span className="flex-1" />
+      {editing ? (
+        // the page's own side padding is taken back, so the bar runs past the tiles on both sides
+        <div data-edit-chrome className="sticky top-0 z-30 -mx-8 mb-7 flex items-center gap-3.5 border-b border-ink/8 bg-ground px-8 py-3 min-[1420px]:-mx-20 min-[1420px]:px-20">
+          {layout && (
+            <Presets layout={layout} onPick={apply} />
+          )}
+          <span className="flex-1 text-[15px] leading-[1.45] text-ink/62">Drag a widget anywhere. Pull any corner to resize.</span>
+          <button type="button" onClick={() => apply('Balanced', defaultLayout())} className={`${GHOST} h-10 hover:!border-white/50`}>
+            Reset
+          </button>
+          <button type="button" onClick={() => onEditing(false)} className={`${CORAL} h-10`}>
+            Done
+          </button>
+        </div>
+      ) : (
+        <div className="mb-4 flex min-h-10 items-center justify-end">
+          {narrow ? (
+            <span className="text-body text-white/66">Make the window wider to move widgets</span>
+          ) : (
+            // the long press is a shortcut, so it is said where shortcuts are said
             <button
               type="button"
-              onClick={() => commit(defaultLayout())}
-              className="h-10 cursor-pointer whitespace-nowrap px-3 text-meta font-semibold text-white/65 transition-colors hover:text-white"
+              onClick={() => onEditing(true)}
+              title="Or press and hold any tile"
+              className={`${GHOST} h-10 bg-ground hover:!border-white/50`}
             >
-              Reset to default
+              Edit home
             </button>
-            <button
-              type="button"
-              onClick={() => onEditing(false)}
-              className="h-10 cursor-pointer rounded-control bg-coral px-6 text-body font-extrabold text-ink-inverse transition-colors hover:bg-coral-hover"
-            >
-              Done
-            </button>
-          </>
-        ) : (
-          <>
-            <span className="flex-1" />
-            {narrow ? (
-              <span className="text-body text-white/66">Make the window wider to move widgets</span>
-            ) : (
-              // the long press is a shortcut, so it is said where shortcuts are said
-              <button
-                type="button"
-                onClick={() => onEditing(true)}
-                title="Or press and hold any tile"
-                className={`${GHOST} h-10 bg-ground hover:!border-white/50`}
-              >
-                Edit home
-              </button>
-            )}
-          </>
-        )}
-      </div>
-
-      {layout && editing && (
-        <Presets
-          layout={layout}
-          onPick={(name, next) => {
-            setApplied({ name, was: layout });
-            commit(next);
-          }}
-        />
+          )}
+        </div>
       )}
 
       {loadError && <Note>{loadError}</Note>}
@@ -847,9 +832,9 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
                         ? {
                             outline:
                               sizing?.kind === w.kind
-                                ? '2px dashed rgba(255,113,113,.5)'
-                                : '2px dashed rgba(255,255,255,.16)',
-                            outlineOffset: 3,
+                                ? '2px solid var(--color-coral)'
+                                : '2px solid rgba(244,239,234,.2)',
+                            outlineOffset: 2,
                             // a hash of the name, so no two tiles tick together
                             ['--wig-dur' as string]: `${520 + (hash(w.kind) % 160)}ms`,
                             ['--wig-delay' as string]: `-${hash(w.kind) % 520}ms`
@@ -891,7 +876,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
                         onClick={() => remove(w.kind)}
                         aria-label={`Remove ${NAMES[w.kind]}`}
                         title="Remove"
-                        className="no-drag absolute -top-3.5 left-[calc(50%-14px)] z-20 flex h-7 w-7 cursor-pointer items-center justify-center rounded-full border border-white/24 bg-[#2A2224] shadow-[0_4px_12px_rgba(0,0,0,.5)] transition-colors hover:border-coral hover:bg-coral hover:text-ink-inverse"
+                        className="no-drag absolute -top-3.75 left-[calc(50%-16px)] z-20 flex h-8 w-8 cursor-pointer items-center justify-center rounded-full bg-ink text-[#151213] transition hover:scale-110 hover:bg-coral"
                       >
                         <Close size={12} />
                       </button>
@@ -908,13 +893,6 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
                         {sizing.w} × {sizing.h} · {sizeName(sizing.w, sizing.h)}
                       </span>
                     </div>
-                  ) : editing && LIM[w.kind][0] === LIM[w.kind][1] && LIM[w.kind][2] === LIM[w.kind][3] ? (
-                    <span
-                      aria-hidden
-                      className="pointer-events-none absolute right-2.5 bottom-2.5 z-10 flex h-6 items-center whitespace-nowrap rounded-control border border-white/14 bg-panel/90 px-2 text-micro font-bold text-ink-muted"
-                    >
-                      {w.w} × {w.h} · {sizeName(w.w, w.h)} · fixed
-                    </span>
                   ) : null}
                 </div>
               ))}
@@ -928,7 +906,8 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
       {applied && (
         <div
           role="status"
-          className={TOAST}
+          // clear of the round add button
+          className={`${TOAST} ${editing ? 'bottom-30!' : ''}`}
         >
           {applied.name} layout applied
           <button

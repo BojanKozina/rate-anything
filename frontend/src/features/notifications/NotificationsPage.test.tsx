@@ -2,7 +2,7 @@
 /**
  * What the buttons actually do.
  *
- * The two that matter are Decline, which must write nothing for five seconds so
+ * The two that matter are Ignore, which must write nothing for five seconds so
  * Undo can call it off, and Dismiss, which must take the row away before the write
  * lands. The rest is tab filtering and the counts agreeing with what is on screen.
  */
@@ -22,7 +22,6 @@ const fetchFeed = vi.fn<(force?: boolean) => Promise<Feed>>();
 const markRead = vi.fn(async () => {});
 const dismiss = vi.fn(async () => {});
 const restore = vi.fn(async () => {});
-const savePrefs = vi.fn(async () => {});
 const acceptFriend = vi.fn(async () => {});
 const dropFriend = vi.fn(async () => {});
 
@@ -35,8 +34,7 @@ vi.mock('./api', () => ({
   fetchFeed: (force?: boolean) => fetchFeed(force),
   markRead: (...a: unknown[]) => markRead(...(a as [])),
   dismiss: (...a: unknown[]) => dismiss(...(a as [])),
-  restore: (...a: unknown[]) => restore(...(a as [])),
-  savePrefs: (...a: unknown[]) => savePrefs(...(a as []))
+  restore: (...a: unknown[]) => restore(...(a as []))
 }));
 vi.mock('@/features/profile/api', () => ({
   acceptFriend: (...a: unknown[]) => acceptFriend(...(a as [])),
@@ -110,20 +108,19 @@ afterEach(() => {
 });
 
 describe('friend requests', () => {
-  it('turns the card over on accept, rather than making it vanish', async () => {
+  it('takes the request away on accept and says so', async () => {
     await show(feed([request()]));
     await click(byLabel('Accept noor'));
     expect(acceptFriend).toHaveBeenCalledWith('me', 'u2');
-    expect(text()).toContain('is now your friend');
-    expect(text()).toContain('You and noor are now friends');
-    expect(button('View profile')).toBeTruthy();
+    expect(text()).toContain('You and noor are friends');
+    expect(byLabel('Accept noor')).toBeFalsy();
   });
 
   it('writes nothing for five seconds after a decline, so Undo can call it off', async () => {
     vi.useFakeTimers();
     await show(feed([request()]));
-    await click(byLabel('Decline noor'));
-    expect(text()).toContain('request declined');
+    await click(byLabel('Ignore noor'));
+    expect(text()).toContain('Request ignored');
     expect(dropFriend).not.toHaveBeenCalled();
 
     await act(async () => void vi.advanceTimersByTime(4000));
@@ -132,23 +129,23 @@ describe('friend requests', () => {
     await act(async () => void vi.advanceTimersByTime(5000));
     // undone inside the window: the request is still there and nothing was written
     expect(dropFriend).not.toHaveBeenCalled();
-    expect(byLabel('Decline noor')).toBeTruthy();
+    expect(byLabel('Ignore noor')).toBeTruthy();
     vi.useRealTimers();
   });
 
   it('writes the decline once the window has passed', async () => {
     vi.useFakeTimers();
     await show(feed([request()]));
-    await click(byLabel('Decline noor'));
+    await click(byLabel('Ignore noor'));
     await act(async () => void vi.advanceTimersByTime(5100));
     expect(dropFriend).toHaveBeenCalledWith('me', 'u2');
-    expect(text()).not.toContain('request declined');
+    expect(text()).not.toContain('Request ignored');
     vi.useRealTimers();
   });
   it('still sends a decline when the panel closes inside the Undo window', async () => {
     vi.useFakeTimers();
     await show(feed([request()]));
-    await click(byLabel('Decline noor'));
+    await click(byLabel('Ignore noor'));
     act(() => root.unmount());
     expect(dropFriend).toHaveBeenCalledWith('me', 'u2');
     vi.useRealTimers();
@@ -197,23 +194,24 @@ describe('the tabs', () => {
   it('says so per tab when a tab is empty', async () => {
     await show(feed([request()]));
     await click(button(/^Activity/));
-    expect(text()).toContain('Nothing new');
+    expect(text()).toContain('You’re all caught up');
   });
 
   it('is all caught up when there is nothing at all', async () => {
     await show(feed([]));
-    expect(text()).toContain("You're all caught up");
+    expect(text()).toContain('You’re all caught up');
   });
 });
 
 describe('settings', () => {
-  it('saves a switch and asks again, so a type switched off goes at once', async () => {
+  it('opens the notification settings', async () => {
     await show(feed([note({})]));
     await click(byLabel('Notification settings'));
-    const toggle = [...host.querySelectorAll('input[type="checkbox"]')][1] as HTMLInputElement;
-    await act(async () => void toggle.click());
-    expect(savePrefs).toHaveBeenCalledWith('me', { requests: true, ratings: false, streak: true, paused: false });
-    // asked again rather than filtered on screen: the server decides what exists
-    expect(fetchFeed).toHaveBeenCalledTimes(2);
+    expect(text()).toContain('elsewhere');
+  });
+
+  it('says it is paused instead of showing anything', async () => {
+    await show({ ...feed([]), prefs: { requests: true, ratings: true, streak: true, paused: true } });
+    expect(text()).toContain('Notifications are paused');
   });
 });

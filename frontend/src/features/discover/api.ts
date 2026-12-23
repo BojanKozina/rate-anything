@@ -112,11 +112,13 @@ onLibraryChange?.(() => {
 export async function fetchConstellation(
   filter: DiscoverFilter,
   wantSeeds = 6,
-  perSeed = 2
+  perSeed = 2,
+  /** Ask the server even when an answer is held, as after "Not interested". */
+  again = false
 ): Promise<ConstellationPick[]> {
   const key = `${ownerKey()}:${filter}:${wantSeeds}:${perSeed}`;
   const hit = constellationCache.get(key);
-  if (hit && isFresh(hit.at)) return hit.data;
+  if (!again && hit && isFresh(hit.at)) return hit.data;
 
   const pending = constellationInflight.get(key);
   if (pending) return pending;
@@ -240,6 +242,18 @@ export async function dismissRecommendation(pickId: number, seedId: number | nul
     });
   }
   svdCache.clear();
+}
+
+/** Undo for "Not interested": the title may be suggested again. */
+export async function allowRecommendation(pickId: number) {
+  const { data } = await supabase.auth.getSession();
+  const { error } = await supabase
+    .from('recommendation_feedback')
+    .delete()
+    .eq('user_id', data.session?.user.id ?? '')
+    .eq('media_id', pickId);
+  if (error) throw error;
+  forgetDiscoverCache();
 }
 
 export async function hydrateDiscoverCovers(

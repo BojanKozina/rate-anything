@@ -1,35 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { openAdd } from '@/app/layout/openAdd';
+import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { markDiscoverSeen } from '@/components/MainTopNav';
-import { Check, ChevronLeft, ChevronRight, Close } from '@/components/icons';
-import {
-  CORAL,
-  Cover,
-  DASHED,
-  GHOST,
-  ICON,
-  PILL,
-  QUIET,
-  activeEdge
-} from '@/components/controls';
+import { Seg } from '@/components/Seg';
+import { ChevronLeft, ChevronRight } from '@/components/icons';
+import { CORAL, Cover, QUIET, TOAST, UNDO } from '@/components/controls';
 import { exportMlDebugReport } from '@/features/dev/mlReport';
 import { DISCOVER_AT } from '@/features/home/homeData';
 import { forgetCommunity } from '@/features/home/widgets/data';
-import { fetchLibrary, libraryOwner, shelveMedia } from '@/features/library/api';
+import { fetchLibrary, libraryOwner, onLibraryChange, removeFromLibrary, shelveMedia } from '@/features/library/api';
+import type { LibraryItem } from '@/features/library/api';
 import { errText, statusLabel } from '@/features/library/labels';
 import type { MediaType } from '@/features/library/labels';
 import { STATUS } from '@/features/library/shelf';
 import { setUserViewPreview, useAppStatus, useUserViewPreview } from '@/lib/appStatus';
 import { supabase } from '@/lib/supabaseClient';
-import { ConstellationCanvas } from './ConstellationCanvas';
 import { LatentMapCanvas } from './LatentMapCanvas';
-import { ConstellationLoading, ConstellationQuickSkeleton, NightSky } from './NightSky';
+import { PickThree } from './PickThree';
+import { TasteMap } from './TasteMap';
 import { TasteTvContent } from './TasteTvPage';
 import { selectBalancedSeeds } from './tasteTv';
 import {
   MEDIUM_HEX,
   MEDIUM_NAME,
+  allowRecommendation,
   dismissRecommendation,
   fetchConstellation,
   fetchSvdMap,
@@ -38,24 +31,34 @@ import {
   mediaDetailPath,
   refillDiscoverCatalog
 } from './api';
-import type { ConstellationPick, DiscoverFilter, SvdMapNode, TasteDnaItem } from './api';
+import type { ConstellationPick, DiscoverFilter, SvdMapNode } from './api';
 
-const FILTERS: { value: DiscoverFilter; label: string; dot?: string }[] = [
-  { value: 'all', label: 'All' },
-  { value: 'game', label: 'Games', dot: MEDIUM_HEX.game },
-  { value: 'movie', label: 'Movies', dot: MEDIUM_HEX.movie },
-  { value: 'book', label: 'Books', dot: MEDIUM_HEX.book }
-];
+const FILTERS = [['all', 'All'], ['game', 'Games'], ['movie', 'Movies'], ['book', 'Books']] as const;
+const VIEWS = [['map', 'Map'], ['tv', 'Taste TV']] as const;
+const DEV_VIEWS = [['constellation', 'Constellation'], ['map', '2D Taste Map']] as const;
+const LIST: Record<MediaType, string> = { game: 'playlist', movie: 'watchlist', book: 'reading list' };
+const STARS: Record<number, string> = { 5: 'five stars', 4: 'four stars', 3: 'three stars' };
+const EDGE = 'h-10 cursor-pointer rounded-control border border-ink/20 px-[18px] text-[14px] font-bold transition-colors hover:border-ink/50 disabled:opacity-45';
 
-const FORMED_KEY = 'ra:discover:formed:v1';
+/** The cover travels from the map to the panel. */
+function fly(from: Element | null | undefined, to: Element | null) {
+  if (!(from instanceof HTMLImageElement) || !to?.animate || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const a = from.getBoundingClientRect();
+  const b = to.getBoundingClientRect();
+  const img = from.cloneNode() as HTMLImageElement;
+  img.removeAttribute('class');
+  img.style.cssText = `position:fixed;z-index:80;left:${b.x}px;top:${b.y}px;width:${b.width}px;height:${b.height}px;object-fit:cover;border-radius:7px;transform-origin:0 0;pointer-events:none`;
+  document.body.append(img);
+  to.animate([{ opacity: 0 }, { opacity: 0 }], 640);
+  const run = img.animate(
+    [{ transform: `translate(${a.x - b.x}px,${a.y - b.y}px) scale(${a.width / b.width},${a.height / b.height})` }, { transform: 'none' }],
+    { duration: 640, easing: 'cubic-bezier(.22,.9,.24,1)', fill: 'both' }
+  );
+  run.onfinish = run.oncancel = () => img.remove();
+}
 
-const hasFormedBefore = (): boolean => {
-  try {
-    return typeof localStorage !== 'undefined' && localStorage.getItem(FORMED_KEY) === '1';
-  } catch {
-    return false;
-  }
-};
+/** A saved answer is back well before this; past it the server is working the matches out again, and the stars come on. */
+const STARS_AFTER = 600;
 
 type DiscoverNavState = {
   filter?: DiscoverFilter;
@@ -76,6 +79,7 @@ export default function DiscoverPage() {
   const discoverTab: 'map' | 'tv' = searchParams.get('view') === 'tv' ? 'tv' : 'map';
   const rawSeed = Number(searchParams.get('seed'));
   const seedParam = Number.isInteger(rawSeed) && rawSeed > 0 ? rawSeed : null;
+  const [items, setItems] = useState<LibraryItem[] | null>(null);
   const [tuneNotice, setTuneNotice] = useState<string | null>(null);
   const [userId, setUserId] = useState<string | null>(() => libraryOwner() || null);
 
@@ -115,18 +119,13 @@ export default function DiscoverPage() {
     }
   }, [userId, picks]);
   const [mapNodes, setMapNodes] = useState<SvdMapNode[]>([]);
-  const [dna, setDna] = useState<TasteDnaItem[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(() => navState?.selectedId ?? null);
   const [shelvedIds, setShelvedIds] = useState<ReadonlySet<number>>(() => new Set());
   const [loading, setLoading] = useState(true);
-  const [loaderKind, setLoaderKind] = useState<'long' | 'quick'>(() =>
-    hasFormedBefore() ? 'quick' : 'long'
-  );
+  const [loaderKind, setLoaderKind] = useState<'long' | 'quick'>('quick');
   const [holdLoader, setHoldLoader] = useState(false);
-  const [revealKey, setRevealKey] = useState(0);
-  const [ratingCount, setRatingCount] = useState<number | null>(null);
-  const [seedKinds, setSeedKinds] = useState<MediaType[] | undefined>(undefined);
-  const [skySize, setSkySize] = useState({ w: 860, h: 620 });
+  /** The title "Not interested" just took away, while it can still come back. */
+  const [gone, setGone] = useState<{ pick: ConstellationPick; before: ConstellationPick[] } | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [pulling, setPulling] = useState(false);
   const [exportingReport, setExportingReport] = useState(false);
@@ -134,40 +133,27 @@ export default function DiscoverPage() {
   const [error, setError] = useState<string | null>(null);
   const [mapError, setMapError] = useState<string | null>(null);
   const mainRef = useRef<HTMLElement>(null);
+  const panelCover = useRef<HTMLSpanElement>(null);
   const loadReqRef = useRef(0);
-  const loadStartRef = useRef(0);
-  const mountedFilterRef = useRef<DiscoverFilter | null>(null);
   const holdTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    if (!userId || typeof fetchLibrary !== 'function') return;
+    if (!userId) return;
     let alive = true;
-    void fetchLibrary(userId)
-      .then(items => {
-        if (!alive) return;
-        const rated = items.filter(i => i.rating > 0).length;
-        setRatingCount(rated || items.length);
-        const seeds = selectBalancedSeeds(items, 6);
-        if (seeds.length) setSeedKinds(seeds.map(s => s.kind));
-      })
-      .catch(() => {});
+    const read = () => void fetchLibrary(userId).then(got => alive && setItems(got)).catch(() => {});
+    read();
+    const off = onLibraryChange(read);
     return () => {
       alive = false;
+      off();
     };
   }, [userId]);
-
-  useEffect(() => {
-    const el = mainRef.current;
-    if (!el || typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver(entries => {
-      const box = entries[0]?.contentRect;
-      if (box && box.width > 0 && box.height > 0) {
-        setSkySize({ w: Math.round(box.width), h: Math.round(box.height) });
-      }
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, []);
+  const locked = !!items && items.length < DISCOVER_AT && seedParam === null;
+  const ratingCount = useMemo(() => items && (items.filter(i => i.rating > 0).length || items.length), [items]);
+  const seedKinds = useMemo(() => {
+    const seeds = items ? selectBalancedSeeds(items, 6) : [];
+    return seeds.length ? seeds.map(x => x.kind) : undefined;
+  }, [items]);
 
   useEffect(() => {
     return () => {
@@ -181,27 +167,24 @@ export default function DiscoverPage() {
       window.clearTimeout(holdTimerRef.current);
       holdTimerRef.current = null;
     }
-    loadStartRef.current = performance.now();
+    let shownAt = performance.now();
     setLoaderKind(kind);
     setHoldLoader(false);
     setLoading(true);
     setError(null);
     setMapError(null);
+    const stars = window.setTimeout(() => {
+      if (kind === 'long' || reqId !== loadReqRef.current) return;
+      kind = 'long';
+      shownAt = performance.now();
+      setLoaderKind('long');
+    }, STARS_AFTER);
     try {
-      const [rows, taste] = await Promise.all([
-        fetchConstellation(activeFilter, 6, 2),
-        fetchTasteDna(5)
-      ]);
+      const got = await fetchConstellation(activeFilter);
+      // grouped by the title they came from, so taking one away leaves the others where they are
+      const rows = [...new Set(got.map(r => r.seedId))].flatMap(id => got.filter(r => r.seedId === id));
       if (reqId !== loadReqRef.current) return;
       setPicks(rows);
-      setDna(taste);
-      if (kind === 'long') {
-        try {
-          localStorage.setItem(FORMED_KEY, '1');
-        } catch {
-          // Ignore private-mode storage errors.
-        }
-      }
       setSelectedId(prev =>
         prev && rows.some(r => r.pickId === prev) ? prev : (rows[0]?.pickId ?? null)
       );
@@ -228,18 +211,17 @@ export default function DiscoverPage() {
         setError(errText(e, 'Could not load recommendations right now.'));
       }
     } finally {
+      window.clearTimeout(stars);
       if (reqId === loadReqRef.current) {
-        const elapsed = performance.now() - loadStartRef.current;
+        const elapsed = performance.now() - shownAt;
         const minMs = kind === 'long' ? 1000 : 400;
-        if (elapsed >= 60 && elapsed < minMs) {
+        // stars that only just came on stay long enough to be seen
+        if ((kind === 'long' || elapsed >= 60) && elapsed < minMs) {
           setHoldLoader(true);
           holdTimerRef.current = window.setTimeout(() => {
             if (reqId !== loadReqRef.current) return;
             setHoldLoader(false);
-            if (kind === 'quick') setRevealKey(k => k + 1);
           }, Math.round(minMs - elapsed));
-        } else if (kind === 'quick' && elapsed >= minMs) {
-          setRevealKey(k => k + 1);
         }
         setLoading(false);
       }
@@ -247,11 +229,10 @@ export default function DiscoverPage() {
   }, []);
 
   useEffect(() => {
-    const isInitial = mountedFilterRef.current === null;
-    mountedFilterRef.current = filter;
-    const kind: 'long' | 'quick' = isInitial && !hasFormedBefore() ? 'long' : 'quick';
-    void load(filter, kind);
-  }, [filter, load]);
+    // nothing to work from yet; the third pick on that page brings us back here
+    if (locked) return;
+    void load(filter);
+  }, [filter, load, locked]);
 
   useEffect(() => {
     if (!isDevView || !picks.length) {
@@ -306,7 +287,7 @@ export default function DiscoverPage() {
         pick: selected.pickThemes[name] ?? 0
       }))
       .sort((a, b) => Math.min(b.seed, b.pick) + (b.seed + b.pick) * 0.25 - (Math.min(a.seed, a.pick) + (a.seed + a.pick) * 0.25))
-      .slice(0, 5);
+      .slice(0, 4);
   }, [selected]);
 
   const mediaLinkState = useMemo(
@@ -319,73 +300,118 @@ export default function DiscoverPage() {
     [navigate, mediaLinkState]
   );
 
+  /** Lights the way to a title and carries its cover over to the panel. */
+  const choose = useCallback((id: number) => {
+    fly(mainRef.current?.querySelector(`[data-node="${id}"] img`), panelCover.current);
+    setSelectedId(id);
+  }, []);
+
   const stepPick = useCallback(
     (delta: -1 | 1) => {
       if (!picks.length) return;
       const idx = selectedIndex < 0 ? 0 : selectedIndex;
       const next = (idx + delta + picks.length) % picks.length;
-      setSelectedId(picks[next].pickId);
+      choose(picks[next].pickId);
     },
-    [picks, selectedIndex]
+    [picks, selectedIndex, choose]
   );
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || discoverTab !== 'map') return;
       if (e.key === 'ArrowLeft') stepPick(-1);
       else if (e.key === 'ArrowRight') stepPick(1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [stepPick]);
+  }, [stepPick, discoverTab]);
 
   const handleAddToShelf = async () => {
     if (!userId || !selected || busyAction) return;
+    const { pickId } = selected;
+    const on = shelvedIds.has(pickId);
     setBusyAction(true);
     setError(null);
     try {
-      await shelveMedia(userId, selected.pickId, STATUS.notStarted);
+      // only ever takes back what this button put there
+      await (on ? removeFromLibrary(userId, pickId) : shelveMedia(userId, pickId, STATUS.notStarted));
       forgetCommunity();
-      setShelvedIds(prev => new Set(prev).add(selected.pickId));
+      setShelvedIds(prev => {
+        const next = new Set(prev);
+        if (on) next.delete(pickId);
+        else next.add(pickId);
+        return next;
+      });
     } catch (e) {
-      setError(errText(e, 'Could not add that title to your shelf.'));
+      setError(errText(e, on ? 'Could not take that title off your list.' : 'Could not add that title to your shelf.'));
     } finally {
       setBusyAction(false);
     }
   };
 
+  useEffect(() => {
+    if (!gone) return;
+    const t = window.setTimeout(() => setGone(null), 6000);
+    return () => window.clearTimeout(t);
+  }, [gone]);
+
   const handleDismiss = async () => {
     if (!selected || busyAction) return;
-    const target = selected;
-    const nextIdx = selectedIndex >= 0 && selectedIndex + 1 < picks.length ? selectedIndex + 1 : 0;
-    const nextId = picks.filter(p => p.pickId !== target.pickId)[nextIdx]?.pickId ?? null;
+    const pick = selected;
+    const before = picks;
+    const rest = picks.filter(p => p.pickId !== pick.pickId);
+    const req = loadReqRef.current;
     setBusyAction(true);
     setError(null);
     try {
-      await dismissRecommendation(target.pickId, target.seedId);
-      const remaining = picks.filter(p => p.pickId !== target.pickId);
-      setPicks(remaining);
-      setMapNodes(curr => curr.filter(n => !(n.role === 'pick' && n.nodeId === target.pickId)));
-      setSelectedId(remaining.find(p => p.pickId === nextId)?.pickId ?? remaining[0]?.pickId ?? null);
-      if (remaining.length <= 2) {
-        void load(filter);
-      }
+      await dismissRecommendation(pick.pickId, pick.seedId);
+      setPicks(rest);
+      setSelectedId((rest.find(p => p.seedId === pick.seedId) ?? rest[Math.min(selectedIndex, rest.length - 1)])?.pickId ?? null);
+      setGone({ pick, before });
     } catch (e) {
       setError(errText(e, 'Could not dismiss that recommendation.'));
+      return;
     } finally {
       setBusyAction(false);
+    }
+    if (!rest.length) return void load(filter);
+    // the next closest title takes the empty place, without moving the ones already there
+    const fresh = await fetchConstellation(filter, 6, 2, true).catch(() => []);
+    if (req !== loadReqRef.current) return;
+    const next = (curr: ConstellationPick[]) =>
+      fresh.find(f => f.seedId === pick.seedId && f.pickId !== pick.pickId && !curr.some(p => p.pickId === f.pickId));
+    setPicks(curr => {
+      // undone while we were asking
+      if (curr.some(p => p.pickId === pick.pickId)) return curr;
+      const found = next(curr);
+      if (!found) return curr;
+      const i = before.findIndex(p => p.pickId === pick.pickId);
+      return [...curr.slice(0, i), found, ...curr.slice(i)];
+    });
+  };
+
+  const undoDismiss = async () => {
+    if (!gone) return;
+    const { pick, before } = gone;
+    setGone(null);
+    try {
+      await allowRecommendation(pick.pickId);
+      setPicks(before);
+      setSelectedId(pick.pickId);
+    } catch (e) {
+      setError(errText(e, 'Could not bring that title back.'));
     }
   };
 
   const handlePullFresh = async () => {
     if (pulling) return;
-    const topTheme = dna[0]?.theme ?? 'Science Fiction';
     const targetKind = filter === 'all' ? 'movie' : filter;
     setLoaderKind('long');
     setPulling(true);
     setError(null);
     try {
-      await refillDiscoverCatalog(targetKind, topTheme);
+      const [top] = await fetchTasteDna(5);
+      await refillDiscoverCatalog(targetKind, top?.theme ?? 'Science Fiction');
       await load(filter, 'long');
     } finally {
       setPulling(false);
@@ -407,150 +433,43 @@ export default function DiscoverPage() {
     }
   };
 
-  const isLoadingView = loading || holdLoader;
-  const showLongLoader = pulling || (isLoadingView && loaderKind === 'long');
-  const showQuickSkeleton = !showLongLoader && isLoadingView && loaderKind === 'quick' && activeView === 'constellation';
-  const showSky = activeView === 'constellation' || showLongLoader || showQuickSkeleton;
+  const waiting: 'long' | 'quick' | null = pulling ? 'long' : loading || holdLoader ? loaderKind : null;
+
+  if (locked && userId)
+    return (
+      <div className="h-full overflow-y-auto bg-ground">
+        <PickThree userId={userId} items={items} />
+      </div>
+    );
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-ground">
-
-      {/* Header bar */}
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-4 border-b border-white/10 px-8 py-4.5">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-4">
-            <h1 className="text-title font-extrabold tracking-tight">Discover</h1>
-            <div
-              role="group"
-              aria-label="Discover view"
-              className="flex items-center gap-[3px] rounded-[8px] bg-[#1A1517] p-[3px]"
-            >
+      <h1 className="sr-only">Discover</h1>
+      <header className="relative z-10 flex shrink-0 items-center justify-between gap-5 px-8 py-3.5 max-[1180px]:px-5 max-[1180px]:py-3">
+        <Seg label="Discover view" value={discoverTab} options={VIEWS} onPick={v => switchDiscoverTab(v)} />
+        <div className="flex min-w-0 items-center gap-3">
+          {discoverTab === 'map' && isDevView && (
+            <>
+              <Seg label="Map type" value={view} options={DEV_VIEWS} onPick={setView} />
               <button
                 type="button"
-                aria-pressed={discoverTab === 'map'}
-                onClick={() => switchDiscoverTab('map')}
-                className={`flex h-[30px] cursor-pointer items-center gap-[7px] rounded-[6px] px-3.5 text-[13px] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-coral ${
-                  discoverTab === 'map'
-                    ? 'bg-[#2E2729] text-white'
-                    : 'text-white/60 hover:text-white'
-                }`}
+                disabled={exportingReport}
+                onClick={() => void handleExportReport()}
+                className={`${QUIET} !h-8 px-3 text-micro`}
               >
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
-                  <circle cx="8" cy="8" r="2" />
-                  <circle cx="3" cy="3" r="1.3" />
-                  <circle cx="13" cy="4" r="1.3" />
-                  <circle cx="12" cy="13" r="1.3" />
-                  <path d="M6.6 6.6 4 4M9.5 7l2.6-2M9.4 9.4l1.8 2.6" />
-                </svg>
-                Map
+                {exportingReport ? 'Exporting…' : exportNotice ?? 'Copy ML report'}
               </button>
-              <button
-                type="button"
-                aria-pressed={discoverTab === 'tv'}
-                onClick={() => switchDiscoverTab('tv')}
-                className={`flex h-[30px] cursor-pointer items-center gap-[7px] rounded-[6px] px-3.5 text-[13px] font-bold transition-colors focus-visible:outline-2 focus-visible:outline-coral ${
-                  discoverTab === 'tv'
-                    ? 'bg-[#2E2729] text-white'
-                    : 'text-white/60 hover:text-white'
-                }`}
-              >
-                <svg width="14" height="14" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true">
-                  <rect x="1.5" y="4.5" width="13" height="9" rx="2" />
-                  <path d="M5.5 1.5 8 4.5l2.5-3" />
-                </svg>
-                Taste TV
+              <button type="button" disabled={pulling} onClick={() => void handlePullFresh()} className={`${QUIET} !h-8 px-3 text-micro`}>
+                Fetch titles
               </button>
-            </div>
-            {discoverTab === 'map' && (
-              <span className="text-meta text-white/55">
-                {picks.length
-                  ? `${picks.length} cross-media thread${picks.length === 1 ? '' : 's'} from your shelves`
-                  : 'Cross-media taste map'}
-              </span>
-            )}
-          </div>
-          {discoverTab === 'map' && dna.length > 0 && (
-            <p className="mt-1 truncate text-micro text-white/55">
-              Taste DNA:{' '}
-              {dna.map((d, i) => (
-                <span key={d.theme} className="text-white/80">
-                  {i > 0 ? ' · ' : ''}
-                  {d.theme}
-                </span>
-              ))}
-            </p>
+            </>
           )}
-        </div>
-
-        <div className="flex flex-wrap items-center gap-4">
-          {discoverTab === 'map' && isDevView && (
-            <div className="flex items-center rounded-control border border-white/14 bg-panel p-0.5">
-              {([
-                ['constellation', 'Constellation'],
-                ['map', '2D Taste Map']
-              ] as const).map(([mode, text]) => (
-                <button
-                  key={mode}
-                  type="button"
-                  aria-pressed={activeView === mode}
-                  onClick={() => setView(mode)}
-                  className={`cursor-pointer rounded-control px-3 py-1 text-micro font-bold transition-colors ${
-                    activeView === mode ? 'bg-white/12 text-white' : 'text-white/55 hover:text-white'
-                  }`}
-                >
-                  {text}
-                </button>
-              ))}
-            </div>
-          )}
-
-          {discoverTab === 'map' && (
-            <div className="flex items-center gap-2">
-              {FILTERS.map(f => {
-                const on = filter === f.value;
-                return (
-                  <button
-                    key={f.value}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setFilter(f.value)}
-                    style={activeEdge(on)}
-                    className={`${PILL} flex items-center gap-2 ${on ? 'bg-white/12 text-white' : ''}`}
-                  >
-                    {f.dot && (
-                      <span
-                        aria-hidden
-                        className="h-2 w-2 rounded-full"
-                        style={{ background: f.dot }}
-                      />
-                    )}
-                    {f.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
-
-          {discoverTab === 'map' && isDevView && (
-            <button
-              type="button"
-              disabled={exportingReport}
-              onClick={() => void handleExportReport()}
-              className={`${QUIET} !h-8 px-3 text-micro`}
-            >
-              {exportingReport ? 'Exporting…' : exportNotice ?? 'Copy ML report'}
-            </button>
-          )}
-
           {isDev && (
-            <button
-              type="button"
-              onClick={() => setUserViewPreview(!userView)}
-              className={`${QUIET} !h-8 px-3 text-micro`}
-            >
+            <button type="button" onClick={() => setUserViewPreview(!userView)} className={`${QUIET} !h-8 px-3 text-micro`}>
               {userView ? 'Dev view' : 'Preview as user'}
             </button>
           )}
+          {discoverTab === 'map' && <Seg label="Show" value={filter} options={FILTERS} onPick={setFilter} />}
         </div>
       </header>
 
@@ -564,333 +483,186 @@ export default function DiscoverPage() {
           />
         </div>
       ) : (
-      <>
-      {error && (
-        <div className="mx-8 mt-4 rounded-card border border-coral-soft/40 bg-coral-soft/10 px-4 py-2.5 text-meta text-coral-soft">
-          {error}
+        <div className="flex min-h-0 flex-1">
+          <main ref={mainRef} aria-busy={waiting ? true : undefined} className="relative flex min-w-0 flex-1 flex-col">
+            {error && (
+              <p role="alert" className="absolute left-8 top-2 z-10 rounded-control bg-raised px-4 py-2.5 text-[14px] text-coral-soft">
+                {error}{' '}
+                {!picks.length && !waiting && (
+                  <button type="button" onClick={() => void load(filter)} className="cursor-pointer font-bold text-ink underline underline-offset-4">
+                    Try again
+                  </button>
+                )}
+              </p>
+            )}
+            {!waiting && !picks.length ? (
+              <div className="flex max-w-130 flex-1 flex-col items-start justify-center gap-3 px-16">
+                <b className="text-[32px] leading-[1.05] tracking-[-0.025em]">No matches here yet</b>
+                <p className="text-[16px] leading-normal text-ink/62">
+                  Rate a few more titles three stars or higher, or make them favourites, and their themes will lead somewhere.
+                </p>
+                <button type="button" onClick={() => void handlePullFresh()} className={`${EDGE} mt-2`}>Look for more titles</button>
+              </div>
+            ) : activeView === 'map' && !waiting ? (
+              mapNodes.length > 0 ? (
+                <LatentMapCanvas
+                  nodes={mapNodes}
+                  selectedPickId={selected?.pickId ?? null}
+                  onSelectPick={id => setSelectedId(id)}
+                  onOpenItem={openMedia}
+                />
+              ) : (
+                <p className="m-auto max-w-md p-10 text-center text-meta text-ink/62">
+                  {mapError ?? 'No latent vectors were returned for your logged titles and picks yet.'}
+                </p>
+              )
+            ) : (
+              <TasteMap
+                picks={picks}
+                selectedId={selected?.pickId ?? null}
+                loading={waiting}
+                ratingCount={ratingCount}
+                seedKinds={seedKinds}
+                onSelect={choose}
+                onOpen={openMedia}
+              />
+            )}
+          </main>
+
+          <aside
+            aria-label="Picked title"
+            className="relative flex w-96 shrink-0 flex-col gap-[18px] overflow-y-auto border-l border-ink/8 px-8 pt-5 [scrollbar-width:none]! max-[1180px]:w-[290px] max-[1180px]:px-5 max-[1180px]:pt-4 [@media(max-height:700px)]:gap-3"
+          >
+            {waiting ? (
+              <div aria-hidden className="tmap-panel">{Array.from({ length: 8 }, (_, i) => <i key={i} />)}</div>
+            ) : selected && (
+              <Panel
+                key={selected.pickId}
+                pick={selected}
+                themes={themeCompare}
+                coverRef={panelCover}
+                onStep={picks.length > 1 ? stepPick : undefined}
+                onOpen={() => openMedia(selected.pickType, selected.pickId)}
+                onOpenSeed={() => openMedia(selected.seedType, selected.seedId)}
+                dev={isDevView}
+              >
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => void handleAddToShelf()}
+                  className={shelvedIds.has(selected.pickId) ? `${EDGE} border-ink bg-ink/10` : `${CORAL} h-10 text-[14px]`}
+                >
+                  {shelvedIds.has(selected.pickId)
+                    ? `✓ On your ${LIST[selected.pickType]}`
+                    : statusLabel(STATUS.notStarted, selected.pickType)}
+                </button>
+                <div className="flex gap-2.5">
+                  <button type="button" onClick={() => openMedia(selected.pickType, selected.pickId)} className={`${EDGE} flex-1`}>Details</button>
+                  <button type="button" onClick={() => switchDiscoverTab('tv', selected.pickId, selected.pickTitle)} className={`${EDGE} flex-1`}>
+                    Tune TV
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  disabled={busyAction}
+                  onClick={() => void handleDismiss()}
+                  className="h-[34px] cursor-pointer text-[14px] font-bold text-ink/72 hover:text-ink"
+                >
+                  Not interested
+                </button>
+              </Panel>
+            )}
+          </aside>
         </div>
       )}
-
-      {/* Main split: constellation graph left, inspector right */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <main
-          ref={mainRef}
-          aria-busy={showQuickSkeleton ? true : undefined}
-          className="relative flex min-w-0 flex-1 flex-col"
-        >
-          {showSky && (
-            <NightSky
-              width={skySize.w}
-              height={skySize.h}
-              showConstellations={!showLongLoader && !showQuickSkeleton && picks.length > 0}
-              paused={discoverTab !== 'map' || (activeView !== 'constellation' && !showLongLoader && !showQuickSkeleton)}
-            />
-          )}
-          {showLongLoader ? (
-            <ConstellationLoading
-              width={skySize.w}
-              height={skySize.h}
-              ratingCount={ratingCount}
-              seedKinds={seedKinds}
-            />
-          ) : showQuickSkeleton ? (
-            <ConstellationQuickSkeleton
-              width={skySize.w}
-              height={skySize.h}
-              previousPicks={picks}
-              nextFilter={filter}
-              seedKinds={seedKinds}
-            />
-          ) : picks.length === 0 && ratingCount !== null && ratingCount < DISCOVER_AT ? (
-            <div className="flex flex-1 items-center justify-center p-10">
-              <div className={`${DASHED} max-w-md space-y-4`}>
-                <p className="text-section font-bold text-white/85">Discover unlocks soon</p>
-                <p className="text-meta leading-relaxed text-white/60">
-                  Rate or log {DISCOVER_AT - ratingCount} more {DISCOVER_AT - ratingCount === 1 ? 'title' : 'titles'} to unlock Discover threads.
-                </p>
-                <div className="flex items-center justify-center gap-3 pt-1">
-                  <button type="button" onClick={() => openAdd()} className={CORAL}>
-                    Log a title
-                  </button>
-                  <button type="button" onClick={() => navigate('/home')} className={QUIET}>
-                    Back home
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : picks.length === 0 ? (
-            <div className="flex flex-1 items-center justify-center p-10">
-              <div className={`${DASHED} max-w-md space-y-4`}>
-                <p className="text-section font-bold text-white/85">No threads ready for this filter yet</p>
-                <p className="text-meta leading-relaxed text-white/60">
-                  Rate a couple of titles 3 stars or higher (or mark favourites) so we can trace
-                  themes between your games, movies, and books.
-                </p>
-                <div className="flex items-center justify-center gap-3 pt-1">
-                  <button
-                    type="button"
-                    disabled={pulling}
-                    onClick={handlePullFresh}
-                    className={GHOST}
-                  >
-                    {pulling ? 'Pulling titles…' : 'Fetch more titles'}
-                  </button>
-                  <button type="button" onClick={() => navigate('/home')} className={QUIET}>
-                    Back home
-                  </button>
-                </div>
-              </div>
-            </div>
-          ) : activeView === 'map' ? (
-            mapNodes.length > 0 ? (
-              <LatentMapCanvas
-                nodes={mapNodes}
-                selectedPickId={selected?.pickId ?? null}
-                onSelectPick={id => setSelectedId(id)}
-                onOpenItem={openMedia}
-              />
-            ) : (
-              <div className="flex flex-1 items-center justify-center p-10">
-                <div className={`${DASHED} max-w-md space-y-3`}>
-                  <p className="text-section font-bold text-white/85">2D Taste Map unavailable</p>
-                  <p className="text-meta leading-relaxed text-white/60">
-                    {mapError ?? 'No latent vectors were returned for your logged titles and picks yet.'}
-                  </p>
-                </div>
-              </div>
-            )
-          ) : (
-            <ConstellationCanvas
-              picks={picks}
-              selectedPickId={selected?.pickId ?? null}
-              revealKey={revealKey}
-              onSelectPick={id => setSelectedId(id)}
-              onOpenSeed={openMedia}
-              onOpenPick={p => openMedia(p.pickType, p.pickId)}
-              paused={discoverTab !== 'map' || activeView !== 'constellation'}
-            />
-          )}
-        </main>
-
-        {/* Pick inspector card */}
-                <aside className="flex w-[360px] lg:w-[400px] shrink-0 flex-col justify-between border-l border-white/10 bg-panel p-5 lg:p-6 pb-24 overflow-y-auto">
-                      {selected ? (
-                        <div className="space-y-4">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="flex items-center gap-2 text-micro font-bold uppercase tracking-wider text-white/70">
-                              <span className="h-2.5 w-2.5 rounded-full" style={{ background: MEDIUM_HEX[selected.pickType] }} />
-                              {MEDIUM_NAME[selected.pickType]}
-                              {selected.pickYear ? ` · ${selected.pickYear}` : ''}
-                            </span>
-                            <div className="flex items-center gap-1.5">
-                              <button type="button" onClick={() => stepPick(-1)} aria-label="Previous recommendation" className={ICON}>
-                                <ChevronLeft size={16} />
-                              </button>
-                              <span className="min-w-9 text-center text-micro tabular-nums text-white/55">
-                                {selectedIndex >= 0 ? selectedIndex + 1 : 1}/{picks.length}
-                              </span>
-                              <button type="button" onClick={() => stepPick(1)} aria-label="Next recommendation" className={ICON}>
-                                <ChevronRight size={16} />
-                              </button>
-                            </div>
-                          </div>
-
-                          <div className="flex flex-col gap-3.5">
-                            <Link
-                              to={mediaDetailPath(selected.pickType, selected.pickId)}
-                              state={mediaLinkState}
-                              className="self-start shrink-0 overflow-hidden rounded-card border border-white/12 transition-colors hover:border-coral"
-                            >
-                              <Cover src={selected.pickCover} alt={selected.pickTitle} className="h-56 w-[150px]" />
-                            </Link>
-                            <div className="flex flex-col gap-3">
-                              <Link
-                                to={mediaDetailPath(selected.pickType, selected.pickId)}
-                                state={mediaLinkState}
-                                title={selected.pickTitle}
-                                className="line-clamp-3 text-section font-extrabold leading-tight text-white transition-colors hover:text-coral"
-                              >
-                                {selected.pickTitle}
-                              </Link>
-                              <div>
-                                <div className="flex items-baseline justify-between text-micro">
-                                  <span className="font-bold text-mint">{selected.match}% match</span>
-                                  {selected.pickRating !== null && (
-                                    <span className="text-white/55">Score {Math.round(selected.pickRating)}</span>
-                                  )}
-                                </div>
-                                <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-white/12">
-                                  <div
-                                    className="h-full rounded-full bg-mint transition-[width] duration-300"
-                                    style={{ width: `${Math.min(100, Math.max(8, selected.match))}%` }}
-                                  />
-                                </div>
-                              </div>
-                            </div>
-                          </div>
-
-                          {/* Provenance bridge with seed cover */}
-                          <div className="border-t border-white/10 pt-4 space-y-3">
-                            <div className="flex items-center gap-3">
-                              <Link
-                                to={mediaDetailPath(selected.seedType, selected.seedId)}
-                                state={mediaLinkState}
-                                className="shrink-0 overflow-hidden rounded-control border border-white/12 hover:border-coral"
-                              >
-                                <Cover src={selected.seedCover} alt={selected.seedTitle} className="h-12 w-8" />
-                              </Link>
-                              <div className="min-w-0 flex-1">
-                                <p className="text-micro text-white/60">Matched because you rated</p>
-                                <p className="truncate text-meta font-bold text-white">
-                                  <Link
-                                    to={mediaDetailPath(selected.seedType, selected.seedId)}
-                                    state={mediaLinkState}
-                                    className="hover:text-coral"
-                                  >
-                                    {selected.seedTitle}
-                                  </Link>
-                                  {selected.seedRating > 0 && (
-                                    <span className="ml-1.5 font-semibold text-gold">★ {selected.seedRating.toFixed(1)}</span>
-                                  )}
-                                </p>
-                              </div>
-                            </div>
-                            <p className="text-meta font-semibold text-white/90">{selected.reason}</p>
-                            {selected.sharedThemes.length > 0 && (
-                              <div className="flex flex-wrap gap-1.5">
-                                {selected.sharedThemes.map(t => (
-                                  <span
-                                    key={t}
-                                    className="rounded-control border border-white/12 bg-ground px-2 py-0.5 text-micro font-semibold text-white/75"
-                                  >
-                                    {t}
-                                  </span>
-                                ))}
-                              </div>
-                            )}
-                          </div>
-
-                          {/* Friendly Theme Overlap Comparison */}
-                          {themeCompare.length > 0 && (
-                            <div className="border-t border-white/10 pt-4 space-y-2">
-                              <div className="flex items-baseline justify-between text-micro">
-                                <span className="font-bold text-white/80">How the themes overlap</span>
-                                <span className="text-white/55">
-                                  <span className="text-white/70">■ {selected.seedTitle.split(':')[0].slice(0, 12)}</span> ·{' '}
-                                  <span className="text-white/90">■ Pick</span>
-                                </span>
-                              </div>
-                              {themeCompare.slice(0, 4).map(row => (
-                                <div key={row.name} className="space-y-1">
-                                  <div className="flex justify-between text-micro text-white/75">
-                                    <span className="truncate pr-2">{row.name}</span>
-                                    <span className="shrink-0 tabular-nums text-white/55">{Math.round(row.pick * 100)}%</span>
-                                  </div>
-                                  <div className="grid grid-cols-2 gap-1 h-1">
-                                    <div className="overflow-hidden rounded-full bg-white/8">
-                                      <div className="h-full bg-white/55" style={{ width: `${Math.min(100, Math.round(row.seed * 100))}%` }} />
-                                    </div>
-                                    <div className="overflow-hidden rounded-full bg-white/8">
-                                      <div className="h-full bg-white/85" style={{ width: `${Math.min(100, Math.round(row.pick * 100))}%` }} />
-                                    </div>
-                                  </div>
-                                </div>
-                              ))}
-                            </div>
-                          )}
-
-                          {/* Actions */}
-        <div className="space-y-2.5">
-        <div className="flex gap-2">
-        <div className="min-w-0 flex-1">
-                            {shelvedIds.has(selected.pickId) ? (
-                              <div className="flex h-9 items-center justify-center gap-2 rounded-control border border-mint/40 bg-mint/10 px-4 text-meta font-bold text-mint">
-                                <Check size={15} />
-                                Added to {statusLabel(STATUS.notStarted, selected.pickType)}
-                              </div>
-                            ) : (
-                              <button type="button" disabled={busyAction} onClick={handleAddToShelf} className={`${CORAL} w-full`}>
-                                + {statusLabel(STATUS.notStarted, selected.pickType)}
-                              </button>
-                            )}
+      {gone && (
+        <div role="status" className={TOAST}>
+          We won’t suggest {gone.pick.pickTitle} again
+          <button type="button" onClick={() => void undoDismiss()} className={UNDO}>Undo</button>
         </div>
-        <button type="button" disabled={busyAction} onClick={handleDismiss} aria-label="Not for me" title="Not for me" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-control border border-white/14 text-white/80 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-coral"><Close size={15} /></button>
-        <button type="button" onClick={() => switchDiscoverTab('tv', selected.pickId, selected.pickTitle)} aria-label="Tune Taste TV from this" title="Tune Taste TV from this" className="flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-control border border-white/14 text-white/80 transition-colors hover:border-white/35 hover:text-white focus-visible:outline-2 focus-visible:outline-coral"><svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" aria-hidden="true"><rect x="1.5" y="4.5" width="13" height="9" rx="2" /><path d="M5.5 1.5 8 4.5l2.5-3" /></svg></button>
-        </div>
-        <Link to={mediaDetailPath(selected.pickType, selected.pickId)} state={mediaLinkState} className="block text-center text-micro font-bold text-white/65 transition-colors hover:text-white">Open details →</Link>
-        </div>
-
-                          {isDevView && (
-                            <div className="border-t border-white/10 pt-4 space-y-3">
-                              <p className="text-micro font-bold uppercase tracking-wider text-white/60">
-                                Why this matched (ML breakdown)
-                              </p>
-                              <div className="space-y-1.5 text-micro">
-                                {(selected.neuralScore > 0
-                                  ? [
-                                      ['384D Neural plot match (36%)', selected.neuralScore, 'bg-mint'],
-                                      ['Theme IDF cosine (34%)', selected.themeScore, 'bg-coral'],
-                                      ['64D Joint LSA (16%)', selected.svdScore, 'bg-white/70'],
-                                      ['Taste DNA align (14%)', selected.tasteScore, 'bg-white/45']
-                                    ]
-                                  : [
-                                      ['Theme IDF cosine (54%)', selected.themeScore, 'bg-coral'],
-                                      ['64D Joint LSA (24%)', selected.svdScore, 'bg-white/70'],
-                                      ['Taste DNA align (22%)', selected.tasteScore, 'bg-white/45']
-                                    ]
-                                ).map(([lbl, val, cls]) => (
-                                  <div key={String(lbl)} className="space-y-1">
-                                    <div className="flex justify-between text-white/75">
-                                      <span>{lbl}</span>
-                                      <span className="tabular-nums font-bold">{Math.round(Number(val) * 100)}%</span>
-                                    </div>
-                                    <div className="h-1 overflow-hidden rounded-full bg-white/10">
-                                      <div
-                                        className={`h-full rounded-full ${cls}`}
-                                        style={{ width: `${Math.min(100, Math.round(Number(val) * 100))}%` }}
-                                      />
-                                    </div>
-                                  </div>
-                                ))}
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      ) : (
-                        <div className="space-y-2 text-meta text-white/55">
-                          <p className="font-bold text-white/80">Select any thread</p>
-                          <p>Click any outer title on the map to see why it matched.</p>
-                        </div>
-                      )}
-
-                      <div className="mt-5 border-t border-white/10 pt-3.5 space-y-2 text-micro text-white/55">
-                        {isDevView && (
-                          <p>
-                            Powered by 384D gte-small pgvector + 84-theme Plot/Feel Ridge, 64D LSA &amp; 32D CF.
-                          </p>
-                        )}
-                        <div className="flex items-center justify-between gap-2">
-                          <button
-                            type="button"
-                            disabled={pulling}
-                            onClick={handlePullFresh}
-                            className="text-left font-semibold text-white/70 transition-colors hover:text-coral"
-                          >
-                            {pulling ? 'Checking catalogs…' : 'Check catalogs for fresh matches'}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => switchDiscoverTab('tv')}
-                            className="shrink-0 font-semibold text-white/75 hover:text-white"
-                          >
-                            Taste TV →
-                          </button>
-                        </div>
-                      </div>
-                    </aside>
-      </div>
-      </>
       )}
     </div>
+  );
+}
+
+function Panel({ pick, themes, coverRef, onStep, onOpen, onOpenSeed, dev, children }: {
+  pick: ConstellationPick;
+  themes: { name: string; seed: number; pick: number }[];
+  coverRef: React.Ref<HTMLSpanElement>;
+  onStep?: (by: -1 | 1) => void;
+  onOpen: () => void;
+  onOpenSeed: () => void;
+  /** Also show how the match was scored. */
+  dev: boolean;
+  children: React.ReactNode;
+}) {
+  const colour = MEDIUM_HEX[pick.pickType];
+  const shared = pick.sharedThemes.slice(0, 2).map(t => t.toLowerCase()).join(' and ');
+  const step = 'flex h-8 w-9 cursor-pointer items-center justify-center rounded-[7px] border border-ink/20 transition-colors hover:border-ink/50';
+  // each part follows the cover in
+  const part = (i: number) => ({ className: 'tmap-part', style: { animationDelay: `${90 + i * 45}ms` } });
+  return (
+    <>
+      <div {...part(0)}>
+        <div className="flex min-h-8 items-center justify-between">
+          <span className="flex items-center gap-2 text-[14px] font-bold">
+            <i className="h-2 w-2 rounded-[2px]" style={{ background: colour }} />
+            {MEDIUM_NAME[pick.pickType]}{pick.pickYear && `, ${pick.pickYear}`}
+          </span>
+          {onStep && (
+            <span className="flex gap-2">
+              <button type="button" aria-label="Previous match" onClick={() => onStep(-1)} className={step}><ChevronLeft size={12} /></button>
+              <button type="button" aria-label="Next match" onClick={() => onStep(1)} className={step}><ChevronRight size={12} /></button>
+            </span>
+          )}
+        </div>
+      </div>
+      <span ref={coverRef} className="w-46 shrink-0 [@media(max-height:700px)]:w-23">
+        <button type="button" aria-label={`Open ${pick.pickTitle}`} onClick={onOpen} className="block w-full cursor-pointer">
+          <Cover src={pick.pickCover} alt={pick.pickTitle} className="aspect-3/4 w-full rounded-[7px] ring-1 ring-ink/13" />
+        </button>
+      </span>
+      <div {...part(1)}>
+        <h2 title={pick.pickTitle} className="line-clamp-4 pb-[.1em] text-[32px] font-bold leading-[1.05] tracking-[-0.025em] [overflow-wrap:anywhere] max-[1180px]:text-[24px]">{pick.pickTitle}</h2>
+      </div>
+      <div {...part(2)}>
+        <p className="text-[16px] leading-normal text-ink/62">
+          {pick.seedRating > 0 ? 'You gave ' : 'You have '}
+          <button type="button" onClick={onOpenSeed} className="cursor-pointer text-left font-bold text-ink hover:text-coral">{pick.seedTitle}</button>
+          {pick.seedRating > 0 ? ` ${STARS[pick.seedRating] ?? `${pick.seedRating} stars`}.` : ' on your shelves.'}
+          {shared ? ` They share ${shared}.` : ` ${pick.reason}`}
+        </p>
+      </div>
+      {themes.length > 0 && (
+        <div {...part(3)}>
+          <div className="flex flex-col gap-3">
+            {themes.map(t => (
+              <div key={t.name} className="text-[14px] font-bold">
+                {t.name}
+                {([[t.seed, 'rgba(244,239,234,.6)', pick.seedTitle], [t.pick, colour, pick.pickTitle]] as const).map(([v, c, whose]) => (
+                  <span
+                    key={c}
+                    role="img"
+                    aria-label={`${whose}: ${Math.round(v * 100)}%`}
+                    className="mt-[3px] block h-[5px] overflow-hidden rounded bg-ink/9 first-of-type:mt-1.5"
+                  >
+                    <span className="block h-full" style={{ width: `${Math.min(100, v * 100)}%`, background: c }} />
+                  </span>
+                ))}
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+      {dev && (
+        <dl className="grid grid-cols-[1fr_auto] gap-1 text-micro text-ink/62">
+          <dt className="font-bold text-ink">ML breakdown</dt><dd>{pick.match}% match</dd>
+          {([['Neural plot', pick.neuralScore], ['Theme cosine', pick.themeScore], ['Joint LSA', pick.svdScore], ['Taste DNA', pick.tasteScore]] as const).map(([l, v]) => (
+            <div key={l} className="contents"><dt>{l}</dt><dd className="text-right tabular-nums">{Math.round(v * 100)}%</dd></div>
+          ))}
+        </dl>
+      )}
+      <div className="sticky bottom-0 mt-auto flex flex-col gap-2.5 bg-ground pb-6 pt-3">{children}</div>
+    </>
   );
 }

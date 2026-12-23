@@ -34,13 +34,10 @@ export const ICON =
   'flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border border-white/20 text-white/75 transition-colors hover:border-coral hover:text-white';
 /** The Undo inside a toast: the same size everywhere, coral so it reads as the way back. */
 export const UNDO =
-  'h-7 shrink-0 cursor-pointer rounded-control bg-white/8 px-3 text-meta font-bold text-coral transition-colors hover:bg-white/14';
-/**
- * Every toast in the app, in one place: bottom right, clear of the dock in the
- * middle, the same surface and type wherever it is raised.
- */
+  'shrink-0 cursor-pointer font-bold underline underline-offset-4 decoration-ground/40 hover:decoration-ground';
+/** Every toast in the app: a light slab, centred at the bottom where nothing else lives. */
 export const TOAST =
-  'fixed bottom-6 right-6 z-[150] flex max-w-[min(420px,calc(100vw-48px))] items-center gap-3 rounded-card border border-white/14 bg-raised py-2 pl-4 pr-2 text-meta font-semibold shadow-lifted motion-safe:animate-[toast_.28s_cubic-bezier(.2,.8,.2,1)_both]';
+  'fixed inset-x-0 bottom-7 z-[150] mx-auto flex w-fit max-w-[min(560px,calc(100vw-48px))] items-center gap-[18px] rounded-[9px] bg-ink px-5 py-3 text-[15px] font-bold text-[#151213] shadow-lifted motion-safe:animate-[toast_.4s_cubic-bezier(.22,.9,.24,1)_both]';
 /** Offered but not yet possible, and saying so rather than failing quietly. */
 export const DEAD = `${BTN} cursor-not-allowed bg-white/10 text-white/45`;
 
@@ -204,3 +201,8 @@ export function Picker({
     </div>
   );
 }
+
+/** The small outlined buttons on rows and covers. */
+export const SMALL = 'h-8.5 cursor-pointer rounded-control border border-ink/20 px-3.5 text-[13px] font-bold whitespace-nowrap transition-colors hover:border-ink/50';
+
+export const LINK = 'cursor-pointer text-[14px] font-bold text-ink/72 transition-colors hover:text-ink';

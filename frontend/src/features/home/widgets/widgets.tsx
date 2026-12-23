@@ -19,7 +19,7 @@ import { useReducedMotion } from '@/components/motion';
 import { StarPicker } from '@/components/stars';
 import { FinishRate } from './rating';
 import { errText, libraryOwner, setShelfState } from '@/features/library/api';
-import { UNDO } from '@/components/controls';
+import { CORAL, GHOST, UNDO } from '@/components/controls';
 import { STATUS, noon, ymd } from '@/features/library/shelf';
 import type { Status } from '@/features/library/shelf';
 import { statusLabel } from '@/features/library/labels';
@@ -202,12 +202,42 @@ function Continue({ ctx, media, onMedia, w, h }: WidgetProps) {
     return () => clearTimeout(t);
   }, [undo]);
 
+  if (!item && media === 'all') {
+    return (
+      <Pad>
+        <div className={`my-auto flex flex-col gap-1.5 ${w < 8 ? 'max-w-[74%]' : 'max-w-[62%]'}`}>
+          <b className={`leading-[1.1] tracking-[-0.025em] ${h > 1 ? 'text-2xl' : 'text-xl'}`}>
+            {ctx.items.length ? 'Nothing on the go' : 'Your home starts here'}
+          </b>
+          <p className={`text-ink/68 ${h > 1 ? 'text-[15px] leading-[1.45]' : 'text-[14px] leading-[1.35]'}`}>
+            Start something and it stays here until you finish it.
+          </p>
+          <span className="mt-2 flex flex-wrap gap-2">
+            {(['game', 'movie', 'book'] as const).map((t, i) => (
+              <button key={t} type="button" onClick={() => openAdd(t)} className={`no-drag h-10 px-4.5 ${i ? GHOST : CORAL}`}>
+                Find a {t}
+              </button>
+            ))}
+            {undo && (
+              <button type="button" onClick={() => void takeBack()} className={`no-drag h-10 ${GHOST}`}>
+                Undo last
+              </button>
+            )}
+          </span>
+        </div>
+        <span aria-hidden className={`absolute inset-y-5 right-5 flex gap-2.5 ${w < 8 ? 'w-[22%]' : 'w-[34%]'}`}>
+          {[0, 1, 2].map(i => <i key={i} className="flex-1 rounded-control border-2 border-dashed border-ink/16" />)}
+        </span>
+      </Pad>
+    );
+  }
+
   if (!item) {
     return (
       <Pad>
         <Head title="On the go" media={media} onMedia={onMedia} />
         <EmptyState
-          title={media === 'all' ? 'Nothing on the go' : `No ${MEDIA_META[media].label.toLowerCase()} in progress`}
+          title={`No ${MEDIA_META[media].label.toLowerCase()} in progress`}
           action={{ label: 'Find something', onClick: () => openAdd(media === 'all' ? null : media) }}
         >
           Start something from your backlog and it shows up here.

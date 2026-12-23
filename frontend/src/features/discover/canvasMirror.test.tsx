@@ -3,8 +3,8 @@ import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { ConstellationCanvas } from './ConstellationCanvas';
 import { LatentMapCanvas } from './LatentMapCanvas';
+import { TasteMap, layoutMap } from './TasteMap';
 import type { ConstellationPick, SvdMapNode } from './api';
 
 beforeAll(() => {
@@ -14,6 +14,7 @@ beforeAll(() => {
     unobserve() {}
     disconnect() {}
   } as unknown as typeof ResizeObserver;
+  window.matchMedia ??= (() => ({ matches: true, addEventListener() {}, removeEventListener() {} })) as never;
   // jsdom has no 2D canvas; the screen-reader mirror is what is under test
   HTMLCanvasElement.prototype.getContext = (() => null) as never;
 });
@@ -59,39 +60,42 @@ describe('LatentMapCanvas keyboard mirror', () => {
   });
 });
 
-describe('ConstellationCanvas keyboard mirror', () => {
-  const pick = (pickId: number, pickTitle: string) =>
-    ({
-      seedId: 10, seedTitle: 'Mass Effect', seedType: 'game', seedCover: null, seedRating: 5,
-      pickId, pickTitle, pickType: 'book', pickCover: null, pickYear: '2011', pickRating: 88,
-      match: 90, reason: '', sharedThemes: []
-    }) as unknown as ConstellationPick;
-  const picks = [pick(101, 'The Expanse'), pick(102, 'Hyperion')];
+const pick = (seedId: number, pickId: number, pickTitle: string) =>
+  ({
+    seedId, seedTitle: `Seed ${seedId}`, seedType: 'game', seedCover: null, seedRating: 5,
+    pickId, pickTitle, pickType: 'book', pickCover: null, pickYear: '2011', pickRating: 88,
+    match: 90, reason: '', sharedThemes: []
+  }) as unknown as ConstellationPick;
 
-  it('selects first, opens on a second press, and does not select on focus', async () => {
-    const onSelectPick = vi.fn();
-    const onOpenPick = vi.fn();
-    const onOpenSeed = vi.fn();
-    const render = (selected: number | null) =>
+describe('TasteMap', () => {
+  const picks = [pick(10, 101, 'The Expanse'), pick(10, 102, 'Hyperion')];
+  const node = (id: number) => host.querySelector<HTMLButtonElement>(`[data-node="${id}"]`)!;
+
+  it('selects on the first press and opens on the second, for picks and for your own titles', async () => {
+    const onSelect = vi.fn();
+    const onOpen = vi.fn();
+    const render = (selectedId: number | null, loading: 'quick' | null = null) =>
       act(async () =>
-        root.render(
-          <ConstellationCanvas picks={picks} selectedPickId={selected} onSelectPick={onSelectPick} onOpenPick={onOpenPick} onOpenSeed={onOpenSeed} paused />
-        )
+        root.render(<TasteMap picks={picks} selectedId={selectedId} loading={loading} ratingCount={3} onSelect={onSelect} onOpen={onOpen} />)
       );
-    await render(null);
-    await act(async () => mirror('Hyperion').focus());
-    expect(onSelectPick).not.toHaveBeenCalled();
-    await act(async () => mirror('Hyperion').click());
-    expect(onSelectPick).toHaveBeenCalledWith(102);
-    expect(onOpenPick).not.toHaveBeenCalled();
-
-    // the seed's first press selects its first pick; once on its thread it opens
-    await act(async () => mirror('Mass Effect').click());
-    expect(onSelectPick).toHaveBeenLastCalledWith(101);
+    await render(101);
+    await act(async () => node(102).click());
+    expect(onSelect).toHaveBeenCalledWith(102);
+    expect(onOpen).not.toHaveBeenCalled();
     await render(102);
-    await act(async () => mirror('Hyperion').click());
-    expect(onOpenPick).toHaveBeenCalledWith(picks[1]);
-    await act(async () => mirror('Mass Effect').click());
-    expect(onOpenSeed).toHaveBeenCalledWith('game', 10);
+    await act(async () => node(102).click());
+    expect(onOpen).toHaveBeenCalledWith('book', 102);
+    await act(async () => node(10).click());
+    expect(onOpen).toHaveBeenLastCalledWith('game', 10);
+    // nothing to reach while the map is a grey outline
+    await render(102, 'quick');
+    expect(node(102).tabIndex).toBe(-1);
+  });
+
+  it('puts each title behind the one it came from', () => {
+    const nodes = layoutMap([pick(1, 11, 'a'), pick(2, 21, 'b'), pick(1, 12, 'c')]);
+    expect(nodes.map(n => [n.id, n.par])).toEqual([[1, -1], [2, -1], [11, 0], [12, 0], [21, 1]]);
+    expect(nodes[4].ang).toBe(nodes[1].ang);
+    expect(layoutMap([]).length).toBe(18);
   });
 });

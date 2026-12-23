@@ -43,7 +43,7 @@ function useMe() {
 }
 
 /** The one bar every signed-in screen shares: pages, search, notifications, profile. */
-export default function TopBar({ inert }: { inert: boolean }) {
+export default function TopBar() {
   const navigate = useNavigate();
   const { pathname, state } = useLocation();
   const [search, setSearch] = useState<OpenSearch | null>(null);
@@ -76,7 +76,6 @@ export default function TopBar({ inert }: { inert: boolean }) {
     return () => window.removeEventListener(OPEN_SEARCH, on);
   }, []);
   useEffect(() => {
-    if (inert) return;
     const on = (e: KeyboardEvent) => {
       if (e.key !== '/' || e.ctrlKey || e.altKey || e.metaKey || e.defaultPrevented) return;
       if ((e.target as HTMLElement).closest('input,textarea,select,[contenteditable]')) return;
@@ -88,16 +87,14 @@ export default function TopBar({ inert }: { inert: boolean }) {
     };
     document.addEventListener('keydown', on);
     return () => document.removeEventListener('keydown', on);
-  }, [inert]);
+  }, []);
 
   const mine = me && pathname.toLowerCase() === `/@${me.username.toLowerCase()}`;
 
   return (
     <>
       <header
-        // inert, not just dimmed: while the home is rearranged nothing here may take a click or focus
-        inert={inert}
-        className={`relative z-40 flex h-(--bar-h) shrink-0 items-center gap-4 border-b border-white/9 bg-ground pl-5.5 pr-6 transition-opacity duration-200 ${inert ? 'opacity-35' : ''}`}
+        className="relative z-40 flex h-(--bar-h) shrink-0 items-center gap-4 border-b border-white/9 bg-ground pl-5.5 pr-6"
       >
         <button
           type="button"

@@ -7,22 +7,24 @@ import { useSyncExternalStore } from 'react';
 
 export type Net = {
   offline: boolean;
+  /** Something answered since the app opened, so there is a page to go on showing. */
+  reached: boolean;
   /** Seconds to wait, from Retry-After, when the server said 429. */
   limited: number | null;
   /** Set while the server says 503; `until` from Retry-After when it gave one. */
   down: { until: Date | null } | null;
 };
 
-let net: Net = { offline: typeof navigator !== 'undefined' && !navigator.onLine, limited: null, down: null };
+let net: Net = { offline: typeof navigator !== 'undefined' && !navigator.onLine, reached: false, limited: null, down: null };
 const subs = new Set<() => void>();
 const set = (patch: Partial<Net>) => {
   const next = { ...net, ...patch };
-  if (next.offline === net.offline && next.limited === net.limited && next.down === net.down) return;
+  if (next.offline === net.offline && next.reached === net.reached && next.limited === net.limited && next.down === net.down) return;
   net = next;
   subs.forEach(f => f());
 };
 
-export const markOnline = () => set({ offline: false });
+export const markOnline = () => set({ offline: false, reached: true });
 export const markOffline = () => set({ offline: true });
 export const clearLimited = () => set({ limited: null });
 
@@ -61,7 +63,8 @@ if (typeof window !== 'undefined') {
   addEventListener('offline', markOffline);
 }
 
-export const useNet = () => useSyncExternalStore(f => (subs.add(f), () => subs.delete(f)), () => net);
+export const netNow = () => net;
+export const useNet = () => useSyncExternalStore(f => (subs.add(f), () => subs.delete(f)), netNow);
 
 /** 2, 4, 8, 16, then every 30 seconds, each ±20%. */
 export const backoff = (attempt: number, r = Math.random()) => Math.round(Math.min(2 ** attempt, 30) * (0.8 + r * 0.4));

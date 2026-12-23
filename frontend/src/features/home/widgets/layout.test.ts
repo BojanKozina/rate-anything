@@ -117,8 +117,8 @@ describe('overlaps', () => {
 describe('the default layout', () => {
   const def = defaultLayout();
 
-  it('places seven widgets, none overlapping', () => {
-    expect(def).toHaveLength(7);
+  it('places nine widgets, none overlapping', () => {
+    expect(def).toHaveLength(9);
     for (const a of def) {
       for (const b of def) {
         if (a.kind !== b.kind) expect(overlaps(a, b), `${a.kind} over ${b.kind}`).toBe(false);
@@ -411,7 +411,7 @@ describe('layout presets', () => {
   it('offers every preset the design names', () => {
     expect(LAYOUTS.map(([name]) => name)).toEqual([
       'Balanced',
-      'Catch up',
+      'Everything',
       'Stats',
       'Social',
       'Minimal'
@@ -420,7 +420,7 @@ describe('layout presets', () => {
 
   // The guard that matters: `resolve` and `validate` throw away a layout they do not
   // like, so a typo here would apply on screen and be gone after a reload.
-  it.each(LAYOUTS)('%s is a layout the grid will keep', (_name, _desc, rows) => {
+  it.each(LAYOUTS)('%s is a layout the grid will keep', (_name, rows) => {
     const list = presetLayout(rows);
 
     for (const w of list) {
@@ -443,19 +443,19 @@ describe('layout presets', () => {
   it('puts every widget the app offers in at least one preset', () => {
     // a preset row is the only place most people will meet a widget: one that is in
     // none of them is reachable from the add sheet alone
-    const placed = new Set(LAYOUTS.flatMap(([, , rows]) => rows.map(([kind]) => kind)));
+    const placed = new Set(LAYOUTS.flatMap(([, rows]) => rows.map(([kind]) => kind)));
     expect([...KINDS].filter(k => !placed.has(k))).toEqual([]);
   });
 
   it('starts every preset tile on All media', () => {
-    for (const [, , rows] of LAYOUTS) {
+    for (const [, rows] of LAYOUTS) {
       expect(presetLayout(rows).every(w => w.media === 'all')).toBe(true);
     }
   });
 
   it('has Balanced be the default home, so the two cannot drift apart', () => {
     const balanced = LAYOUTS.find(([n]) => n === 'Balanced')!;
-    expect(samePlaces(presetLayout(balanced[2]), defaultLayout())).toBe(true);
+    expect(samePlaces(presetLayout(balanced[1]), defaultLayout())).toBe(true);
   });
 });
 
@@ -481,7 +481,7 @@ describe('samePlaces', () => {
 
 describe('the home on a narrow window', () => {
   it('keeps every widget, on eight columns, with none on top of another', () => {
-    for (const [, , rows] of LAYOUTS) {
+    for (const [, rows] of LAYOUTS) {
       const out = narrowed(presetLayout(rows));
       expect(out).toHaveLength(rows.length);
       out.forEach((a, i) => {

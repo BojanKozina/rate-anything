@@ -74,14 +74,12 @@ export function AddButton({
         aria-expanded={peek}
         aria-label={peek ? 'Hide widget list' : 'Add widgets'}
         title="Add widgets"
-        // the same button as the dock's add-media plus: same size and squircle shape,
-        // without coloured glow or gradient highlight
-        className="pointer-events-auto absolute left-[calc(50%-22px)] flex h-11 w-11 cursor-pointer items-center justify-center rounded-panel bg-coral text-ink-inverse shadow-card transition-[bottom,transform,background-color] duration-[320ms] ease-[cubic-bezier(.2,.8,.2,1)] hover:bg-coral-hover"
+        className="pointer-events-auto absolute left-[calc(50%-31px)] flex h-15.5 w-15.5 cursor-pointer items-center justify-center rounded-full bg-coral text-ink-inverse transition-[bottom,transform,background-color] duration-[320ms] ease-[cubic-bezier(.2,.8,.2,1)] hover:bg-coral-hover"
         /* Clear of the panel, not sunk into it: the panel is 150px tall, so the plus
            has to start above that or the two overlap. */
-        style={{ bottom: peek ? 164 : 28, transform: `rotate(${peek ? 45 : 0}deg)` }}
+        style={{ bottom: peek ? 164 : 26, transform: `rotate(${peek ? 45 : 0}deg)` }}
       >
-        <HugeiconsIcon icon={PlusSignIcon} size={24} strokeWidth={2.6} />
+        <HugeiconsIcon icon={PlusSignIcon} size={28} strokeWidth={2.4} />
       </button>
     </div>
   );

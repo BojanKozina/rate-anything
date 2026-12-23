@@ -4,37 +4,39 @@
  * A sidebar (who they are) and a main column (favourites, then Diary, Reviews and
  * Shelves). Privacy is the database's: a locked profile's rows never come back.
  */
+import { LINK } from '@/components/controls';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { HiddenRail } from '@/components/HiddenRail';
 import { getPreviousRoute, routeLabel } from '@/lib/lastRoute';
 import { PageLoader, Skeleton } from '@/components/Skeleton';
-import { Check, ChevronDown, Clock, Lock, Share as ShareIcon, UserPlus } from '@/components/icons';
-import { useMenu } from '@/components/overlay';
-import { openAdd } from '@/app/layout/openAdd';
-import { errText, onLibraryChange } from '@/features/library/api';
-import type { MediaType } from '@/features/library/api';
+import { Gear, Lock } from '@/components/icons';
+import { CORAL, EDGE } from '@/features/media/parts';
+import { deleteReview, errText, fetchLibrary, onLibraryChange } from '@/features/library/api';
+import type { LibraryItem, MediaType } from '@/features/library/api';
 import {
   NoSuchUser, acceptFriend, askFriend, cachedProfile, deleteShelf, dropFriend, fetchProfile, saveFavourites, saveProfile, saveShelf, uploadPhoto
 } from './api';
 import type { Fav, Header, Profile, ProfilePatch, Shelf } from './api';
-import { diaryYears, sideStats, swatchOf } from './data';
+import { diaryYears, overlap, sideStats, swatchOf } from './data';
+import type { OwnReview } from './data';
+import { STATUS } from '@/features/library/shelf';
 import { PickPanel, useNameCheck } from './edit';
-import { EditButton, SettingsButton, OUTLINE, CORAL_BTN, SideEditor, SideView, newDraft, sameFavs } from './sidebar';
+import { STAT, SideEditor, SideView, newDraft } from './sidebar';
 import type { Draft } from './sidebar';
-import { Diary, Favourites, ReviewList } from './main';
+import { Diary, Favourites, Nothing, ROW6, ReviewList, Tile } from './main';
 import { ShelfEditor, ShelfGrid, ShelfView } from './shelves';
-import { FriendsDrawer, FriendsRow } from './friends';
+import { FriendsDrawer, FriendsRow, useRequests } from './friends';
 import type { ShelfDraft } from './shelves';
-import { SharePanel } from './share';
+import { copyProfile } from './share';
 import { useAppStatus } from '@/lib/appStatus';
 import { signOut } from '@/features/auth/signOut';
 import { Forbidden, NotFound, ServerError } from '@/components/errors/pages';
 import { Toast } from '@/features/notifications/parts';
 import { mute, undoBlock, unblock, unmute, block as reblock } from './safety';
-import { BlockDialog, MoreMenu, NoEntry, ReportDialog } from './safetyUi';
+import { BlockDialog, NoEntry, ReportDialog } from './safetyUi';
 
-type Tab = 'diary' | 'reviews' | 'shelves';
+type Tab = 'diary' | 'both' | 'reviews' | 'shelves';
 
 const TOAST_MS = 4000;
 
@@ -69,15 +71,16 @@ export default function ProfilePage() {
   // a profile shows it rather than the word "Loading".
   const [profile, setProfile] = useState<Profile | null>(() => cachedProfile(own ? null : username!));
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'error'>(profile ? 'ready' : 'loading');
-  const [tab, setTab] = useState<Tab>('diary');
+  const [picked, setTab] = useState<Tab>('diary');
+  // your own profile has no "You both loved"
+  const tab = picked === 'both' && (!profile || profile.mine) ? 'diary' : picked;
   const [year, setYear] = useState(() => new Date().getFullYear());
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [pick, setPick] = useState(false);
+  /** The favourite slot being filled. */
+  const [pick, setPick] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
-  const [share, setShare] = useState(false);
   const isDev = useAppStatus()?.dev ?? false;
-  const [friendMenu, setFriendMenu] = useState(false);
   /** One toast at a time; Undo wherever something changed. */
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const [safety, setSafety] = useState<'block' | 'report' | null>(null);
@@ -91,10 +94,9 @@ export default function ProfilePage() {
     if ((location.state as { friends?: boolean } | null)?.friends) setDrawer(true);
   }, [location.state]);
   const friendsBtn = useRef<HTMLButtonElement>(null);
-  /** A friendship being removed: written once its Undo window has passed. */
-  const unfriend = useRef<{ timer: ReturnType<typeof setTimeout>; run: () => void } | null>(null);
+  /** Something being taken away: written once its Undo window has passed. */
+  const pending = useRef<{ timer: ReturnType<typeof setTimeout>; run: () => void } | null>(null);
 
-  const shareBtn = useRef<HTMLButtonElement>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
 
@@ -104,7 +106,25 @@ export default function ProfilePage() {
     timer.current = setTimeout(() => setToast(null), TOAST_MS);
   };
   // leaving inside the Undo window is not an undo
-  useEffect(() => () => { if (unfriend.current) { clearTimeout(unfriend.current.timer); unfriend.current.run(); } }, []);
+  const flush = () => {
+    const was = pending.current;
+    pending.current = null;
+    if (was) {
+      clearTimeout(was.timer);
+      was.run();
+    }
+  };
+  useEffect(() => flush, []);
+  /** Nothing is written until the toast is gone: Undo calls the whole thing off. */
+  const later = (text: string, run: () => void, undo: () => void) => {
+    flush();
+    pending.current = { timer: setTimeout(flush, TOAST_MS), run };
+    say(text, () => {
+      if (pending.current) clearTimeout(pending.current.timer);
+      pending.current = null;
+      undo();
+    });
+  };
 
   // the handle the newest load is for: an older answer arriving late is dropped
   const asked = useRef(username);
@@ -147,15 +167,14 @@ export default function ProfilePage() {
     if (fetched.current && profile && (own ? profile.mine : profile.header.username === username)) return;
     fetched.current = true;
     // Another person's profile on screen is not "something already there": the same
-    // page serves /@a and /@b, and their buttons would act on the wrong person.
-    const other = !own && profile && profile.header.username.toLowerCase() !== username!.toLowerCase();
+    // page serves /@a, /@b and /profile, and their buttons would act on the wrong person.
+    const other = profile && (own ? !profile.mine : profile.header.username.toLowerCase() !== username!.toLowerCase());
     if (other) {
-      const held = cachedProfile(username!);
+      const held = cachedProfile(own ? null : username!);
       setProfile(held);
       setTab('diary');
       setDraft(null);
-      setPick(false);
-      setFriendMenu(false);
+      setPick(null);
       setShelfId(null);
       setShelfEdit(null);
       void load(!!held);
@@ -186,7 +205,7 @@ export default function ProfilePage() {
   useEffect(() => {
     if (!draft) return;
     const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || pick || e.defaultPrevented) return;
+      if (e.key !== 'Escape' || pick !== null || e.defaultPrevented) return;
       setDraft(null);
       setSaveError('');
     };
@@ -199,7 +218,20 @@ export default function ProfilePage() {
   const open = (type: MediaType, mediaId: number) =>
     navigate(`/${type}s/${mediaId}`, { state: { profile: header?.username } });
   const years = useMemo(() => (profile ? diaryYears(profile.items) : []), [profile]);
-  const stats = useMemo(() => (profile ? sideStats(profile.items, profile.mine) : []), [profile]);
+  // how you line up with someone else, out of your own library
+  const [ours, setOurs] = useState<LibraryItem[]>([]);
+  const meId = profile && !profile.mine && !profile.locked ? profile.me : '';
+  useEffect(() => {
+    if (!meId) return;
+    let live = true;
+    fetchLibrary(meId).then(l => live && setOurs(l)).catch(() => {});
+    return () => {
+      live = false;
+    };
+  }, [meId]);
+  const both = useMemo(() => (profile && !profile.mine ? overlap(ours, profile.items) : null), [profile, ours]);
+  const stats = useMemo(() => (profile ? sideStats(profile.items, both) : []), [profile, both]);
+  const requests = useRequests(!!profile?.mine);
 
   // the rail is real in every state, so there is always a way out
   const rail = <HiddenRail label={from ? `Back to ${from}` : 'Back to home'} onBack={() => (from ? navigate(-1) : navigate('/home'))} />;
@@ -226,7 +258,6 @@ export default function ProfilePage() {
     );
   }
 
-  const favs = draft ? draft.favs : favourites;
   const who = { id: header.id, username: header.username, colour: header.colour, photo: header.photo };
   const fail = (e: unknown) => say(errText(e, 'That did not work.'));
   const patchHeader = (h: Partial<Header>) => setProfile(p => (p ? { ...p, header: { ...p.header, ...h } } : p));
@@ -273,71 +304,54 @@ export default function ProfilePage() {
       setBusy(false);
     }
   };
-  /** Nothing is written until the toast is gone: Undo calls the whole thing off. */
   const removeFriend = () => {
-    setFriendMenu(false);
     setProfile(p => (p ? { ...p, tie: 'none' } : p));
-    const run = () => void dropFriend(profile.me, header.id).then(() => load(true)).catch(fail);
-    const timer = setTimeout(() => { unfriend.current = null; run(); }, TOAST_MS);
-    unfriend.current = { timer, run };
-    say(`You and ${header.username} aren’t friends anymore`, () => {
-      clearTimeout(timer);
-      unfriend.current = null;
-      setProfile(p => (p ? { ...p, tie: 'friends' } : p));
-    });
+    later(
+      `${header.username} removed`,
+      () => void dropFriend(profile.me, header.id).then(() => load(true)).catch(fail),
+      () => setProfile(p => (p ? { ...p, tie: 'friends' } : p))
+    );
   };
 
   const friendButton = () => {
-    if (header.blocked) return <button type="button" onClick={() => void lift()} className={`${OUTLINE} w-full`}>Unblock</button>;
-    if (tie === 'friends') {
-      return (
-        <FriendsMenu
-          who={header.username}
-          muted={header.muted}
-          open={friendMenu}
-          setOpen={setFriendMenu}
-          onRemove={removeFriend}
-          onMute={() => { setFriendMenu(false); void toggleMute(); }}
-          onReport={() => { setFriendMenu(false); setSafety('report'); }}
-          onBlock={() => { setFriendMenu(false); setSafety('block'); }}
-        />
-      );
-    }
+    if (header.blocked) return <button type="button" onClick={() => void lift()} className={EDGE}>Unblock</button>;
     const main =
-      tie === 'received' ? (
-        <button type="button" disabled={busy} onClick={() => void friendAction(m => acceptFriend(m, header.id), `You and ${header.username} are now friends`)} className={`${CORAL_BTN} flex-1`}>
-          <Check size={15} /> Accept request
+      tie === 'friends' ? (
+        <button type="button" aria-label="Friends. Press to remove" onClick={removeFriend} className={`${EDGE} group border-mint/60 text-mint hover:border-coral! hover:text-coral-soft focus-visible:border-coral focus-visible:text-coral-soft`}>
+          <span className="group-hover:hidden group-focus-visible:hidden">✓ Friends</span>
+          <span className="hidden group-hover:inline group-focus-visible:inline">Remove friend</span>
         </button>
+      ) : tie === 'received' ? (
+        <button type="button" disabled={busy} onClick={() => void friendAction(m => acceptFriend(m, header.id), `You and ${header.username} are friends`)} className={CORAL}>Accept request</button>
       ) : tie === 'sent' ? (
-        <button type="button" disabled={busy} onClick={() => void friendAction(m => dropFriend(m, header.id), 'Request cancelled')} className={`${OUTLINE} flex-1`}>
-          <Clock size={14} /> Request sent
-        </button>
+        <button type="button" disabled={busy} onClick={() => void friendAction(m => dropFriend(m, header.id), 'Request cancelled')} className={EDGE}>Request sent</button>
       ) : (
-        <button type="button" disabled={busy} onClick={() => void friendAction(m => askFriend(m, header.id), `Friend request sent to ${header.username}`)} className={`${CORAL_BTN} flex-1`}>
-          <UserPlus size={15} /> Add friend
-        </button>
+        <button type="button" disabled={busy} onClick={() => void friendAction(m => askFriend(m, header.id), `Friend request sent to ${header.username}`)} className={CORAL}>Add friend</button>
       );
     return (
-      <div className="flex gap-2">
+      <>
         {main}
-        <MoreMenu who={who} muted={header.muted} onMute={() => void toggleMute()} onReport={() => setSafety('report')} onBlock={() => setSafety('block')} />
-      </div>
+        <div className="flex gap-5">
+          <button type="button" onClick={() => setSafety('report')} className={LINK}>Report</button>
+          <button type="button" onClick={() => void toggleMute()} className={LINK}>{header.muted ? 'Unmute' : 'Mute'}</button>
+          <button type="button" onClick={() => setSafety('block')} className={LINK}>Block</button>
+        </div>
+      </>
     );
   };
 
   // --------------------------------------------------------- editing the profile
 
   const startEdit = () => {
-    setDraft(newDraft(header, favourites));
+    setDraft(newDraft(header));
     setSaveError('');
-    setShare(false);
   };
 
   const save = async () => {
     if (!draft || !check.ok) return;
     setBusy(true);
     setSaveError('');
-    const before = { header, favourites };
+    const before = header;
     try {
       const photo = draft.file ? await uploadPhoto(header.id, draft.file) : draft.photo;
       const patch: ProfilePatch = {};
@@ -347,21 +361,18 @@ export default function ProfilePage() {
       if (draft.colour !== header.colour) patch.avatar_color = draft.colour;
       if (photo !== header.photo) patch.profile_image_url = photo;
       await saveProfile(header.id, patch);
-      if (!sameFavs(draft.favs, favourites)) await saveFavourites(draft.favs);
       const d = draft;
       setDraft(null);
       setProfile(p => p && {
         ...p,
-        header: { ...p.header, username: d.username, bio: d.bio, visibility: d.visibility, isPublic: d.visibility === 'public', colour: d.colour, photo },
-        favourites: d.favs
+        header: { ...p.header, username: d.username, bio: d.bio, visibility: d.visibility, isPublic: d.visibility === 'public', colour: d.colour, photo }
       });
       say('Profile saved', () => {
         const back: ProfilePatch = {
-          username: before.header.username, profile_bio: before.header.bio, visibility: before.header.visibility,
-          avatar_color: before.header.colour, profile_image_url: before.header.photo
+          username: before.username, profile_bio: before.bio, visibility: before.visibility,
+          avatar_color: before.colour, profile_image_url: before.photo
         };
         void saveProfile(header.id, back)
-          .then(() => saveFavourites(before.favourites))
           .then(() => {
             if (back.username !== d.username) navigate(pathOf(back.username!), { replace: true });
             return load(true);
@@ -377,8 +388,26 @@ export default function ProfilePage() {
     }
   };
 
-  /** Favourites are one row of four; slots close up when one goes. */
-  const setFavs = (next: Fav[]) => setDraft(d => (d ? { ...d, favs: next.map((f, i) => ({ ...f, slot: i })) } : d));
+  /** Favourites are one row of four; slots close up when one goes. Saved as they change. */
+  const setFavs = async (next: Fav[], text?: string) => {
+    const was = favourites;
+    const now = next.map((f, i) => ({ ...f, slot: i }));
+    const show = (favs: Fav[]) => setProfile(p => (p ? { ...p, favourites: favs } : p));
+    show(now);
+    try {
+      await saveFavourites(now);
+      if (text) say(text, () => void setFavs(was));
+    } catch (e) {
+      show(was);
+      fail(e);
+    }
+  };
+
+  const dropReview = (r: OwnReview) => {
+    const show = (list: OwnReview[]) => setProfile(p => (p ? { ...p, reviews: list } : p));
+    show(reviews.filter(x => x !== r));
+    later(`Your review of ${r.title} was deleted`, () => void deleteReview(profile.me, r.mediaId).catch(e => { fail(e); void load(true); }), () => show(reviews));
+  };
 
   // ------------------------------------------------------------------ shelves
 
@@ -408,17 +437,23 @@ export default function ProfilePage() {
       fail(e);
     }
   };
-  // only your own shelves are edited, so the + Add list is your own library
-  const library = items;
-
-  const tabs: [Tab, string][] = [['diary', 'Diary'], ['reviews', 'Reviews'], ['shelves', 'Shelves']];
+  const tabs: [Tab, string, number][] = [
+    ['diary', 'Diary', items.filter(i => i.status === STATUS.finished).length],
+    ...(both ? [['both', 'You both loved', both.loved.length] as [Tab, string, number]] : []),
+    ['reviews', 'Reviews', reviews.length],
+    ['shelves', 'Shelves', shelves.length]
+  ];
   const shelfPanel = () => {
-    if (shelfEdit) {
+    const editing = shelfEdit ?? (mine ? openShelf : null);
+    const back = () => { setShelfEdit(null); setShelfId(null); };
+    if (editing) {
       return (
         <ShelfEditor
-          start={shelfEdit}
-          library={library}
-          onCancel={() => setShelfEdit(null)}
+          key={editing.id ?? 'new'}
+          start={editing}
+          library={items}
+          onBack={back}
+          onOpen={open}
           onSave={async d => {
             try {
               await saveShelfDraft(d);
@@ -430,24 +465,15 @@ export default function ProfilePage() {
         />
       );
     }
-    if (openShelf) {
-      return (
-        <ShelfView
-          shelf={openShelf}
-          mine={mine}
-          onBack={() => setShelfId(null)}
-          onOpen={open}
-          onEdit={() => setShelfEdit({ ...openShelf })}
-        />
-      );
-    }
+    if (openShelf) return <ShelfView shelf={openShelf} onBack={back} onOpen={open} />;
     return (
       <ShelfGrid
         shelves={shelves}
         mine={mine}
+        username={header.username}
         hidden={hiddenShelves}
         onOpen={s => setShelfId(s.id)}
-        onNew={seed => setShelfEdit({ id: null, name: seed?.name ?? '', description: seed?.description ?? '', private: false, items: [] })}
+        onNew={() => setShelfEdit({ id: null, name: '', description: '', private: false, items: [] })}
       />
     );
   };
@@ -459,118 +485,97 @@ export default function ProfilePage() {
     {rail}
     <PageLoader loading={false} skeleton={<ProfileSkeleton />}>
     <Frame>
-      <aside className="flex flex-col gap-6 border-r border-white/7 pl-12.5 pr-7 pb-16 pt-9">
+      <aside className={SIDE}>
         {draft ? (
-          <>
-            <SideEditor
-              who={header}
-              draft={draft}
-              set={patch => setDraft(d => (d ? { ...d, ...patch } : d))}
-              check={check}
-              busy={busy}
-              error={saveError}
-              onCancel={() => { setDraft(null); setSaveError(''); }}
-              onSave={() => void save()}
-            />
-          </>
+          <SideEditor
+            who={header}
+            draft={draft}
+            set={patch => setDraft(d => (d ? { ...d, ...patch } : d))}
+            check={check}
+            busy={busy}
+            error={saveError}
+            onCancel={() => { setDraft(null); setSaveError(''); }}
+            onSave={() => void save()}
+          />
         ) : (
           <SideView
             header={header}
+            mine={mine}
             stats={locked || header.blocked ? [] : stats}
             action={mine ? (
-              <div className="flex gap-2">
-                <EditButton onClick={startEdit} />
-                <SettingsButton onClick={() => navigate('/settings/account', { state: { from: 'profile' } })} />
+              <div className="flex gap-2.5">
+                <button type="button" onClick={startEdit} className={`${EDGE} flex-1`}>Edit profile</button>
+                <button type="button" aria-label="Settings" onClick={() => navigate('/settings/account', { state: { from: 'profile' } })} className={`${EDGE} flex w-10 shrink-0 items-center justify-center px-0!`}><Gear size={19} /></button>
               </div>
             ) : friendButton()}
             after={!locked && !header.blocked && (
               <>
-                <FriendsRow faces={profile.friends} total={profile.friendTotal} open={drawer} onOpen={() => setDrawer(true)} trigger={friendsBtn} />
-                {mine && isDev && (
-                  <button type="button" onClick={() => navigate('/dev')}
-                          className="-mx-2 flex h-9 cursor-pointer items-center justify-between rounded-md px-2 text-[14px] font-bold text-white/60 hover:bg-white/6 hover:text-white focus-visible:outline-2 focus-visible:outline-white">
-                    Dev Console <span aria-hidden>›</span>
-                  </button>
-                )}
+                <FriendsRow faces={profile.friends} total={profile.friendTotal} news={requests.length > 0} open={drawer} onOpen={() => setDrawer(true)} trigger={friendsBtn} />
+                {mine && isDev && <button type="button" onClick={() => navigate('/dev')} className={`${STAT} cursor-pointer border-0! hover:text-ink`}>Dev Console<b aria-hidden>›</b></button>}
               </>
             )}
           />
         )}
         {!draft && (
-          <div className="relative mt-auto flex gap-1.5">
-            <button ref={shareBtn} type="button" aria-haspopup="dialog" aria-expanded={share} onClick={() => setShare(s => !s)}
-                    className="flex h-8 cursor-pointer items-center gap-1.5 rounded-md px-2 text-[13px] font-bold text-white/60 hover:bg-white/6 hover:text-white">
-              <ShareIcon size={13} /> Share
-            </button>
-            {mine && (
-              <button type="button" onClick={() => void signOut().then(() => navigate('/'))}
-                      className="h-8 cursor-pointer rounded-md px-2 text-[13px] font-bold text-white/60 hover:bg-white/6 hover:text-white">
-                Log out
-              </button>
-            )}
-            {share && <SharePanel who={header} mine={mine} trigger={shareBtn} close={() => setShare(false)} />}
+          <div className="mt-auto flex gap-6 pt-4">
+            <button type="button" onClick={() => void copyProfile(header.username, say)} className={LINK}>Share</button>
+            {mine && <button type="button" onClick={() => void signOut().then(() => navigate('/'))} className={LINK}>Log out</button>}
           </div>
         )}
       </aside>
 
-      <main className="flex min-h-[calc(100vh-28px-var(--bar-h))] min-w-0 flex-col gap-8 px-11 pb-16 pt-9 [overflow-anchor:none]">
+      <main className={MAIN}>
         {header.muted && !header.blocked && (
-          <div className="flex items-center gap-3 rounded-[10px] border border-white/10 bg-raised px-4 py-3 text-[14px] text-white/75">
+          <div className="mb-8 flex items-center gap-3 rounded-card bg-panel px-5 py-3.5 text-[15px] text-ink/78">
             <span className="flex-1">Muted. Their activity won’t show in your feed or notifications.</span>
-            <button type="button" onClick={() => void toggleMute()} className="cursor-pointer font-bold text-white underline underline-offset-4">Unmute</button>
+            <button type="button" onClick={() => void toggleMute()} className={LINK}>Unmute</button>
           </div>
         )}
         {header.blocked ? (
-          <div className="flex flex-col items-center gap-2.5 py-16 text-center">
-            <span className="text-white/45"><NoEntry size={40} /></span>
-            <h2 className="m-0 text-title font-extrabold">You blocked {header.username}</h2>
-            <p className="m-0 text-[14px] text-white/60">To them, your profile looks like it doesn’t exist.</p>
+          <div className="flex flex-col items-start gap-3 py-16">
+            <span className="text-ink/45"><NoEntry size={40} /></span>
+            <Nothing title={`You blocked ${header.username}`}>To them, your profile looks like it doesn’t exist.</Nothing>
           </div>
         ) : locked ? (
-          <div className="flex flex-col items-center gap-3.5 py-16 text-center">
+          <div className="flex flex-col items-start gap-3 py-16">
             <Lock size={26} />
-            <h2 className="m-0 text-title font-extrabold">This profile is private</h2>
-            <p className="m-0 max-w-110 text-body text-white/70">
-              {header.username} asked you to be friends. Accept to see their diary, reviews and shelves.
-            </p>
+            <Nothing title="This profile is private">{header.username} asked you to be friends. Accept to see their diary, reviews and shelves.</Nothing>
           </div>
         ) : (
           <>
-            <Favourites
-              favs={favs}
-              editing={!!draft}
-              mine={mine}
-              onOpen={open}
-              onRemove={slot => draft && setFavs(draft.favs.filter(f => f.slot !== slot))}
-              onPick={() => { if (!draft) startEdit(); setPick(true); }}
-            />
-            <div className="flex items-end gap-6 border-b border-white/10">
-              <div role="tablist" aria-label="Profile sections" className="flex flex-1 gap-7">
-                {tabs.map(([id, label]) => (
-                  <button key={id} type="button" role="tab" aria-selected={tab === id}
-                          onClick={() => { setTab(id); if (id === 'shelves') { setShelfId(null); setShelfEdit(null); } }}
-                          className={`-mb-px cursor-pointer border-b-2 pb-3 text-[15px] font-bold ${tab === id ? 'border-coral text-white' : 'border-transparent text-white/55 hover:text-white/85'}`}>
-                    {label}
-                  </button>
-                ))}
-              </div>
+            <Favourites favs={favourites} mine={mine} onOpen={open} onPick={setPick}
+                        onRemove={slot => void setFavs(favourites.filter(f => f.slot !== slot), 'Removed from your favourites')} />
+            <div role="tablist" aria-label="Profile sections" className="flex gap-8 border-b border-ink/12">
+              {tabs.map(([id, label, n]) => (
+                <button key={id} type="button" role="tab" aria-selected={tab === id}
+                        onClick={() => { setTab(id); setShelfId(null); setShelfEdit(null); }}
+                        className={`-mb-px h-12.5 cursor-pointer border-b-3 text-[19px] font-bold transition-colors ${tab === id ? 'border-coral text-ink' : 'border-transparent text-ink/62 hover:text-ink'}`}>
+                  {label} <span className="ml-[3px] text-[15px] text-ink/50 tabular-nums">{n}</span>
+                </button>
+              ))}
             </div>
-            {tab === 'diary' && <Diary items={items} reviews={reviews} year={year} years={years} onYear={setYear} onOpen={open} mine={mine} username={header.username} onLog={t => openAdd(t)} />}
-            {tab === 'reviews' && <ReviewList reviews={reviews} onOpen={open} mine={mine} onRate={() => openAdd()} />}
+            {tab === 'diary' && <Diary items={items} reviews={reviews} year={year} years={years} onYear={setYear} onOpen={open} mine={mine} username={header.username} />}
+            {tab === 'both' && both && (both.loved.length
+              ? <div className={`${ROW6} pt-7.5`}>{both.loved.map(i => <Tile key={i.mediaId} item={i} sub={`★ ${i.rating}`} onOpen={open} />)}</div>
+              : <Nothing title="Nothing in common yet">When you both rate something 4 stars or more, it shows up here.</Nothing>)}
+            {tab === 'reviews' && (
+              <ReviewList reviews={reviews} onOpen={open} mine={mine} username={header.username} onDelete={dropReview}
+                          onEdit={r => navigate(`/${r.type}s/${r.mediaId}`, { state: { profile: header.username, repost: true } })} />
+            )}
             {tab === 'shelves' && shelfPanel()}
           </>
         )}
       </main>
 
-      {pick && draft && (
+      {pick !== null && (
         <PickPanel
-          kind={null}
-          items={items}
-          taken={draft.favs.map(f => f.mediaId)}
-          onClose={() => setPick(false)}
+          heading="Pick a favourite"
+          items={items.filter(i => !favourites.some(f => f.mediaId === i.mediaId))}
+          onClose={() => setPick(null)}
           onPick={i => {
-            setFavs([...draft.favs, { kind: i.type, slot: draft.favs.length, mediaId: i.mediaId, title: i.title, cover: i.cover }].slice(0, 4));
-            setPick(false);
+            const fav = { kind: i.type, slot: pick, mediaId: i.mediaId, title: i.title, cover: i.cover };
+            void setFavs(pick < favourites.length ? favourites.map((f, n) => (n === pick ? fav : f)) : [...favourites, fav]);
+            setPick(null);
           }}
         />
       )}
@@ -587,6 +592,7 @@ export default function ProfilePage() {
           myName={mine ? header.username : ''}
           first={profile.friends}
           total={profile.friendTotal}
+          requests={requests}
           onClose={() => setDrawer(false)}
           onChanged={() => void load(true)}
           say={say}
@@ -600,84 +606,41 @@ export default function ProfilePage() {
   );
 }
 
-/** The profile's layout in grey blocks: sidebar, favourites, tabs, Best of, one month. */
+const SIDE =
+  'sticky top-0 flex h-[calc(100vh-28px-var(--bar-h))] flex-col gap-4 overflow-y-auto border-r border-ink/9 pb-6 pl-11.5 pr-8.5 pt-9 [scrollbar-width:none]! *:shrink-0 max-[1180px]:pb-5 max-[1180px]:pl-9 max-[1180px]:pr-5 max-[1180px]:pt-7';
+const MAIN = 'min-w-0 max-w-430 px-13 pb-35 pt-9 [overflow-anchor:none] max-[1180px]:px-7 max-[1180px]:pb-20 max-[1180px]:pt-7';
+
+/** The profile's layout in grey blocks: sidebar, favourites, tabs, the shelf. */
 function ProfileSkeleton() {
   let n = 0;
   const d = () => n++ * 0.04;
   return (
     <Frame>
-      <aside className="flex flex-col gap-5 border-r border-white/7 pl-12.5 pr-7 pt-9">
-        <Skeleton variant="circle" w={104} delay={d()} />
-        <Skeleton h={22} w={140} delay={d()} />
+      <aside className={SIDE}>
+        <Skeleton variant="circle" w={116} delay={d()} />
+        <Skeleton h={26} w={150} delay={d()} />
         <Skeleton variant="text" w="90%" delay={d()} />
         <Skeleton variant="text" w="70%" delay={d()} />
-        <Skeleton h={38} w="100%" r={10} delay={d()} />
+        <Skeleton h={40} w="100%" r={8} delay={d()} />
         <div className="flex flex-col">
-          {[0, 1, 2, 3].map(i => (
-            <div key={i} className="flex justify-between border-b border-white/7 py-3 last:border-b-0">
-              <Skeleton variant="text" w={80} delay={d()} /><Skeleton variant="text" w={36} delay={d()} />
-            </div>
+          {[0, 1, 2, 3, 4].map(i => (
+            <div key={i} className={`${STAT} justify-between`}><Skeleton variant="text" w={80} delay={d()} /><Skeleton variant="text" w={36} delay={d()} /></div>
           ))}
         </div>
       </aside>
-      <main className="flex min-w-0 flex-col gap-8 px-11 pt-9">
-        <Skeleton variant="text" w={90} delay={d()} />
-        <div className="grid max-w-155 grid-cols-4 gap-4">
-          {[0, 1, 2, 3].map(i => (
-            <div key={i} className="flex flex-col gap-2"><Skeleton variant="cover" r={8} delay={d()} /><Skeleton variant="text" w="70%" delay={d()} /></div>
-          ))}
+      <main className={MAIN}>
+        <Skeleton h={22} w={120} delay={d()} />
+        <div className="mb-10 mt-4 grid grid-cols-[repeat(4,minmax(0,186px))] gap-5">
+          {[0, 1, 2, 3].map(i => <Skeleton key={i} variant="cover" r={6} delay={d()} />)}
         </div>
-        <div className="flex gap-7 border-b border-white/10 pb-3">{[56, 64, 58].map(w => <Skeleton key={w} variant="text" w={w} delay={d()} />)}</div>
-        <div className="flex items-center gap-5 rounded-panel bg-panel p-4.5">
-          <Skeleton w={96} variant="cover" r={8} delay={d()} />
-          <div className="flex flex-1 flex-col gap-3">
-            <Skeleton variant="text" w={90} delay={d()} /><Skeleton h={24} w="50%" delay={d()} />
-            <Skeleton variant="text" w="35%" delay={d()} /><Skeleton variant="text" w="60%" delay={d()} />
-          </div>
-        </div>
-        <div className="flex gap-6 border-t border-white/7 pt-5">
-          <div className="flex w-37.5 flex-col gap-2"><Skeleton h={17} w={90} delay={d()} /><Skeleton variant="text" w={60} delay={d()} /></div>
-          <div className="flex gap-3.5">{[0, 1, 2, 3].map(i => <Skeleton key={i} w={92} variant="cover" delay={d()} />)}</div>
-        </div>
+        <div className="flex gap-8 border-b border-ink/12 pb-4">{[70, 90, 80].map(w => <Skeleton key={w} h={18} w={w} delay={d()} />)}</div>
+        <div className="mt-20 rounded-panel bg-panel p-4.5"><Skeleton w={96} variant="cover" r={6} delay={d()} /></div>
       </main>
     </Frame>
   );
 }
 
-/** ✓ Friends ▾: the friendship, and the ways out of it, in one menu. */
-function FriendsMenu({ who, muted, open, setOpen, onRemove, onMute, onReport, onBlock }: {
-  who: string;
-  muted: boolean;
-  open: boolean;
-  setOpen: (o: boolean) => void;
-  onRemove: () => void;
-  onMute: () => void;
-  onReport: () => void;
-  onBlock: () => void;
-}) {
-  const m = useMenu(open, () => setOpen(false));
-  const ITEM = 'flex h-9.5 w-full cursor-pointer items-center rounded-control px-3 text-left text-meta font-bold hover:bg-white/8';
-  return (
-    <>
-      <button ref={m.trigger} type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className={`${OUTLINE} w-full`}>
-        <Check size={14} className="text-mint" /> Friends <ChevronDown size={11} className="opacity-70" />
-      </button>
-      {open && (
-        <div ref={m.menu} role="menu" onKeyDown={m.onKeyDown}
-             className="absolute inset-x-0 top-full z-30 mt-1.5 flex flex-col rounded-[10px] border border-white/14 bg-raised p-1.5 shadow-panel">
-          <button type="button" role="menuitem" onClick={onRemove} className={ITEM}>Remove friend</button>
-          <button type="button" role="menuitem" onClick={onMute} className={ITEM}>{muted ? 'Unmute' : 'Mute'} {who}</button>
-          <button type="button" role="menuitem" onClick={onReport} className={ITEM}>Report</button>
-          <button type="button" role="menuitem" onClick={onBlock} className={`${ITEM} text-coral-soft`}>Block {who}</button>
-        </div>
-      )}
-    </>
-  );
-}
-
-/** The page: a 300px sidebar and the main column. */
-function Frame({ children }: { children: React.ReactNode }) {
-  return (
-    <div className="grid min-h-full w-full grid-cols-[320px_minmax(0,1fr)] bg-ground text-white">{children}</div>
-  );
-}
+/** The page: the sidebar, which stays put, and the main column. */
+const Frame = ({ children }: { children: React.ReactNode }) => (
+  <div className="grid min-h-full w-full grid-cols-[320px_minmax(0,1fr)] bg-ground text-ink max-[1180px]:grid-cols-[240px_minmax(0,1fr)]">{children}</div>
+);

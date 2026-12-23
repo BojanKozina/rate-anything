@@ -438,7 +438,7 @@ export default function CategoryPage({ category, live, items, ready = true, load
 
           <h1 className="text-[68px] font-bold leading-[0.98] tracking-[-0.035em]">
             {cat.name}
-            {mine.length > 0 && <span style={{ color: cat.accent }}> {mine.length}</span>}
+            {(mine.length > 0 || (ready && !loadError)) && <span style={{ color: cat.accent }}> {mine.length}</span>}
           </h1>
 
           {loadError ? (

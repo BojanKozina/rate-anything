@@ -191,7 +191,7 @@ async function contents(id: string, mine: boolean) {
         ? cachedLibrary()
         : fetchLibrary(id)
       : loadLibrary(id),
-    supabase.from('reviews').select('media_id, rating, body, created_at').eq('user_id', id)
+    supabase.from('reviews').select('media_id, rating, title, body, contains_spoiler, created_at').eq('user_id', id)
       .order('created_at', { ascending: false }),
     supabase.from('profile_favourites').select('kind, slot, media_id').eq('user_id', id).order('slot'),
     // RLS leaves out someone else's private shelves; the count says they exist
@@ -219,7 +219,9 @@ async function contents(id: string, mine: boolean) {
     reviews: (revRows.data ?? []).map(r => ({
       mediaId: r.media_id,
       rating: Number(r.rating ?? 0),
+      headline: r.title ?? null,
       body: r.body ?? null,
+      spoiler: !!r.contains_spoiler,
       createdAt: r.created_at as string,
       ...(named.get(r.media_id) ?? unknown)
     })),

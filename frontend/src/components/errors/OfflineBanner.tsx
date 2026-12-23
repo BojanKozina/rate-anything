@@ -1,13 +1,15 @@
 /**
- * The strip across the top while the connection is gone: it counts down to its own
+ * The strip over the bottom while the connection is gone: it counts down to its own
  * next retry, backing off 2, 4, 8, 16, then 30 seconds, and says so when it's back.
  */
+import { SMALL } from '@/components/controls';
 import { useEffect, useRef, useState } from 'react';
 import { backoff, useNet } from '@/lib/netStatus';
 import { reachable } from '@/lib/supabaseClient';
-import { Spin } from './pages';
 
-const BANNER = 'es-drop absolute inset-x-6 top-4 z-50 flex items-center gap-3 rounded-[10px] border px-4 py-3 text-[14px]';
+// hidden, but still retrying, while the whole page already says there is no connection;
+// high enough to clear the toasts and a library's search bar, which sit at the bottom too
+const BANNER = 'group-has-[[data-k=offline]]/main:hidden absolute bottom-23 left-1/2 z-50 flex h-13 w-[min(560px,calc(100vw-32px))] -translate-x-1/2 items-center gap-3 rounded-xl pl-5 pr-3 text-[15px] motion-safe:animate-[skIn_.25s_ease-out]';
 
 export default function OfflineBanner() {
   const { offline } = useNet();
@@ -56,29 +58,19 @@ export default function OfflineBanner() {
 
   if (back) {
     return (
-      <div role="status" className={`${BANNER} border-mint/30 bg-[#16231C] text-mint`}>
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d="M5 12l5 5 9-10" />
-        </svg>
-        <span className="font-bold">Back online. Your changes are saving.</span>
+      <div role="status" className={`${BANNER} bg-[#13201a] text-[#bff0d2]`}>
+        <i aria-hidden className="h-2.25 w-2.25 rounded-full bg-mint" />
+        <b>Back online. Your changes save again.</b>
       </div>
     );
   }
   if (!offline) return null;
   return (
-    <div role="status" className={`${BANNER} border-white/14 bg-[#1F191B] text-white`} data-attempt={attempt}>
-      <span aria-hidden className="h-2 w-2 shrink-0 bg-coral" />
-      <span className="flex-1 font-bold">You’re offline — changes won’t save.</span>
-      {trying ? (
-        <span className="flex items-center gap-2 text-white/70"><Spin /> Retrying…</span>
-      ) : (
-        <>
-          <span className="tabular-nums text-white/60">Retrying in {left}s</span>
-          <button type="button" onClick={() => void retry()} className="cursor-pointer text-[13px] font-bold underline underline-offset-4">
-            Retry now
-          </button>
-        </>
-      )}
+    <div role="status" className={`${BANNER} bg-[#2a2117] text-[#f5d9a0]`} data-attempt={attempt}>
+      <i aria-hidden className="h-2.25 w-2.25 shrink-0 rounded-full bg-gold" />
+      <b>You’re offline. Changes won’t save.</b>
+      <span className="ml-auto tabular-nums">{trying ? 'Trying again…' : `Trying again in ${left}s`}</span>
+      {!trying && <button type="button" onClick={() => void retry()} className={`${SMALL} border-[#f5d9a0]/40`}>Retry now</button>}
     </div>
   );
 }

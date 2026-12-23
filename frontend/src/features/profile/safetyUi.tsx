@@ -7,16 +7,18 @@ import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import { useDialog, useMenu } from '@/components/overlay';
 import { errText } from '@/features/library/api';
+import { CORAL, EDGE } from '@/features/media/parts';
+import { MENU_ROW } from '@/features/library/StatusOptions';
 import { Avatar } from './parts';
 import { NOTE_MAX, REASONS, block, fetchHidden, mute, report, reportProblem, unblock, unmute } from './safety';
 import type { Hidden, Reason } from './safety';
 
 export type Who = { id: string; username: string; colour: string | null; photo: string | null };
 
-const BTN = 'inline-flex h-10 cursor-pointer items-center justify-center rounded-[10px] px-4.5 text-[14px] font-bold focus-visible:outline-white';
-const GHOST = `${BTN} border border-white/18 hover:border-white/32 hover:bg-white/6`;
-const CORAL = `${BTN} bg-coral text-ink-inverse hover:bg-coral-hover`;
-const ITEM = 'flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 text-left text-meta font-bold hover:bg-white/8 focus-visible:bg-white/8';
+/** The surface every popup in the app stands on. */
+export const PANEL =
+  'relative flex max-h-full max-w-full flex-col gap-5 overflow-y-auto rounded-2xl border border-ink/12 bg-raised px-7 pb-6 pt-6.5 text-ink scrollbar-thin motion-safe:animate-[finishIn_.32s_cubic-bezier(.22,.9,.24,1)]';
+const TITLE = 'text-[26px] font-bold leading-[1.15] tracking-[-0.02em] [overflow-wrap:anywhere]';
 
 // ---------------------------------------------------------------------- icons
 
@@ -66,7 +68,7 @@ export function ActionMenu({ label, items, small }: { label: string; items: Acti
           role="menu"
           onKeyDown={m.onKeyDown}
           onClick={e => e.stopPropagation()}
-          className="absolute right-0 top-full z-30 mt-1.5 flex min-w-52.5 flex-col rounded-[10px] border border-white/14 bg-raised p-1.5 shadow-panel motion-safe:animate-[pop_.14s_ease-out]"
+          className="absolute right-0 top-full z-30 mt-1.5 flex min-w-52.5 flex-col rounded-card bg-[#272122] p-[5px] shadow-panel motion-safe:animate-[pop_.14s_ease-out]"
         >
           {items.map(it => (
             <button
@@ -77,7 +79,7 @@ export function ActionMenu({ label, items, small }: { label: string; items: Acti
                 setOpen(false);
                 it.onPick();
               }}
-              className={`${ITEM} ${it.danger ? 'text-[#FF9A9A]' : ''}`}
+              className={`${MENU_ROW} ${it.danger ? 'text-[#FF9A9A]' : ''}`}
             >
               <I d={it.icon} /> {it.label}
             </button>
@@ -117,14 +119,14 @@ function Modal({ label, alert, width, onClose, children }: { label: string; aler
   const panel = useDialog(true, onClose);
   // portalled: a widget tile's backdrop blur would otherwise trap a fixed overlay inside it
   return createPortal(
-    <div className="fixed inset-0 z-60 flex items-center justify-center p-6">
-      <div aria-hidden className="absolute inset-0 bg-[rgba(5,4,4,.7)] motion-safe:animate-[pop_.15s_ease-out]" onClick={onClose} />
+    <div className="fixed inset-x-0 bottom-0 top-7 z-60 flex items-center justify-center p-4">
+      <div aria-hidden className="absolute inset-0 bg-[rgba(9,7,8,.78)] motion-safe:animate-[pop_.15s_ease-out]" onClick={onClose} />
       <div
         ref={panel}
         role={alert ? 'alertdialog' : 'dialog'}
         aria-modal="true"
         aria-label={label}
-        className="relative flex max-h-full flex-col gap-4 overflow-y-auto rounded-2xl border border-white/12 bg-[#161214] p-6 text-white shadow-panel"
+        className={PANEL}
         style={{ width }}
       >
         {children}
@@ -159,17 +161,17 @@ export function BlockDialog({ who, friends, onClose, onDone }: { who: Who; frien
     <Modal label={`Block ${who.username}?`} alert width={440} onClose={onClose}>
       <div className="flex items-center gap-3">
         <Avatar name={who.username} photo={who.photo} colour={who.colour} size={44} />
-        <h2 className="m-0 text-[20px] font-extrabold">Block {who.username}?</h2>
+        <h2 className={TITLE}>Block {who.username}?</h2>
       </div>
-      <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[14px] text-white/75">
+      <ul className="m-0 flex list-none flex-col gap-2 p-0 text-[16px] text-ink/78">
         {lines.map(l => (
-          <li key={l} className="flex items-start gap-2.5"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 bg-white/50" />{l}</li>
+          <li key={l} className="flex items-start gap-2.5"><span aria-hidden className="mt-2 h-1.5 w-1.5 shrink-0 rounded-full bg-ink/50" />{l}</li>
         ))}
       </ul>
       {err && <p className="m-0 text-meta text-coral-soft">{err}</p>}
       {/* Cancel first in the DOM, so it takes focus on open */}
       <div className="flex justify-end gap-2.5">
-        <button type="button" onClick={onClose} className={GHOST}>Cancel</button>
+        <button type="button" onClick={onClose} className={EDGE}>Cancel</button>
         <button type="button" onClick={() => void go()} disabled={busy} className={CORAL}>Block</button>
       </div>
     </Modal>
@@ -214,12 +216,12 @@ export function ReportDialog({ who, review, blocked, onClose, onBlocked }: {
 
   if (sent) {
     return (
-      <Modal label="Report sent" width={460} onClose={onClose}>
+      <Modal label="Report sent" width={520} onClose={onClose}>
         <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-[#16231C] text-mint">
           <I d="M5 12l5 5 9-10" size={22} />
         </span>
-        <h2 className="m-0 text-[20px] font-extrabold">Thanks for telling us</h2>
-        <p className="m-0 text-[14px] text-white/70">
+        <h2 className={TITLE}>Thanks for telling us</h2>
+        <p className="text-[16px] leading-normal text-ink/78">
           {sent.blocked ? `You’ve blocked ${who.username}. ` : ''}We’ll take a look. {who.username} won’t know who reported them.
         </p>
         <button type="button" onClick={onClose} className={`${CORAL} w-full`}>Done</button>
@@ -229,65 +231,37 @@ export function ReportDialog({ who, review, blocked, onClose, onBlocked }: {
 
   const title = review ? `Report ${who.username}’s review` : `Report ${who.username}`;
   return (
-    <Modal label={title} width={460} onClose={onClose}>
-      <div className="flex flex-col gap-1">
-        <h2 className="m-0 text-[20px] font-extrabold">{title}</h2>
-        <p className="m-0 text-[14px] text-white/65">What’s wrong with it?</p>
+    <Modal label={title} width={520} onClose={onClose}>
+      <h2 className={TITLE}>{title}</h2>
+      <div role="radiogroup" aria-label="Reason" className="-my-1">
+        {REASONS[on].map(([value, label]) => <Choice key={value} on={reason === value} label={label} onPick={() => setReason(value)} />)}
       </div>
-      <div role="radiogroup" aria-label="Reason" className="flex flex-col gap-2">
-        {REASONS[on].map(([value, label]) => {
-          const picked = reason === value;
-          return (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={picked}
-              onClick={() => setReason(value)}
-              className={`flex h-11 cursor-pointer items-center gap-3 rounded-[10px] border px-3.5 text-left text-[14px] font-bold ${
-                picked ? 'border-white/45 bg-white/6' : 'border-white/14 hover:border-white/28'
-              }`}
-            >
-              <span aria-hidden className="flex h-4.5 w-4.5 items-center justify-center rounded-full border-2" style={{ borderColor: picked ? 'var(--color-coral)' : 'rgba(255,255,255,.4)' }}>
-                {picked && <span className="h-2 w-2 rounded-full bg-coral" />}
-              </span>
-              {label}
-            </button>
-          );
-        })}
-      </div>
-      {reason === 'other' && (
-        <label className="flex flex-col gap-1.5">
-          <span className="text-meta font-bold text-white/70">Tell us a bit more</span>
-          <textarea
-            value={note}
-            onChange={e => setNote(e.target.value)}
-            maxLength={NOTE_MAX}
-            rows={3}
-            aria-required="true"
-            className="resize-y rounded-[10px] border border-white/16 bg-white/4 px-3 py-2.5 text-[14px] text-white"
-          />
-          <span className="self-end text-micro text-white/50 tabular-nums">{note.length} / {NOTE_MAX}</span>
-        </label>
-      )}
-      <label className={`flex items-center gap-2.5 text-[14px] ${blocked ? 'text-white/55' : 'cursor-pointer'}`}>
-        <input
-          type="checkbox"
-          checked={blocked || also}
-          disabled={blocked}
-          onChange={e => setAlso(e.target.checked)}
-          className="h-4.5 w-4.5 accent-coral"
+      <label className="block text-[14px] font-bold text-ink/72">
+        <span className="flex justify-between">
+          {reason === 'other' ? 'Tell us a bit more' : 'Anything we should know? (optional)'}
+          {note.length > NOTE_MAX - 100 && <span className="font-semibold tabular-nums text-ink/58">{NOTE_MAX - note.length} left</span>}
+        </span>
+        <textarea
+          value={note}
+          onChange={e => setNote(e.target.value)}
+          maxLength={NOTE_MAX}
+          rows={3}
+          aria-required={reason === 'other'}
+          className="mt-2 block w-full resize-none rounded-[9px] border border-ink/20 bg-[#1a1617] px-[13px] py-2.5 text-[15px] font-normal leading-[1.45] text-ink outline-none! focus:border-coral"
         />
+      </label>
+      <label className={`flex items-center gap-2.5 text-[15px] font-bold ${blocked ? 'text-ink/55' : 'cursor-pointer'}`}>
+        <input type="checkbox" className="ckb" checked={blocked || also} disabled={blocked} onChange={e => setAlso(e.target.checked)} />
         {blocked ? `You’ve already blocked ${who.username}` : `Also block ${who.username}`}
       </label>
       {err && <p className="m-0 text-meta text-coral-soft">{err}</p>}
       <div className="flex justify-end gap-2.5">
-        <button type="button" onClick={onClose} className={GHOST}>Cancel</button>
+        <button type="button" onClick={onClose} className={EDGE}>Cancel</button>
         <button
           type="button"
           aria-disabled={!!why || busy}
           onClick={() => void send()}
-          className={`${CORAL} ${why || busy ? 'cursor-default opacity-45 hover:bg-coral' : ''}`}
+          className={`${CORAL} ${why || busy ? 'cursor-default opacity-45' : ''}`}
         >
           Send report
         </button>
@@ -296,14 +270,33 @@ export function ReportDialog({ who, review, blocked, onClose, onBlocked }: {
   );
 }
 
+// ------------------------------------------------------------------------ radio
+
+/** A radio with a title and a line under it, as every list of choices in the app shows them. */
+export function Choice({ on, label, help, onPick }: { on: boolean; label: string; help?: string; onPick: () => void }) {
+  return (
+    <button type="button" role="radio" aria-checked={on} onClick={onPick} className="flex w-full cursor-pointer gap-3 border-b border-ink/9 py-2.5 text-left text-ink">
+      <i aria-hidden className={`mt-px h-4.5 w-4.5 shrink-0 rounded-full ${on ? 'border-5 border-coral' : 'border-2 border-ink/42'}`} />
+      <span>
+        <b className="block text-[15px]">{label}</b>
+        {help && <span className="mt-0.5 block text-[13px] font-semibold leading-[1.35] text-ink/58">{help}</span>}
+      </span>
+    </button>
+  );
+}
+
 // ------------------------------------------------------------- Blocked & muted
 
 const day = (iso: string) => new Date(iso).toLocaleDateString([], { day: 'numeric', month: 'short' });
 
 /** Settings → Privacy. `say` shows the page's toast, with Undo. */
+/** Settings' boxes of rows. */
+export const GROUP = 'mb-4 rounded-panel border border-ink/10 bg-[#141112]';
+export const GROUP_ROW = 'flex min-h-19.5 w-full items-center gap-5 border-b border-ink/8 px-5 py-3.5 text-left last:border-b-0';
+export const ROW_NOTE = 'mt-0.75 block text-[14px] leading-[1.45] text-ink/62';
+
 export function HiddenList({ say }: { say: (text: string, undo: () => void) => void }) {
   const [list, setList] = useState<Hidden[] | null>(null);
-  const [tab, setTab] = useState<'mute' | 'block'>('mute');
   const [err, setErr] = useState('');
   const load = () => fetchHidden().then(setList).catch(e => setErr(errText(e, 'Could not load this list.')));
   useEffect(() => {
@@ -327,47 +320,24 @@ export function HiddenList({ say }: { say: (text: string, undo: () => void) => v
     }
   };
 
-  const shown = (list ?? []).filter(h => h.kind === tab);
-  const count = (k: Hidden['kind']) => (list ?? []).filter(h => h.kind === k).length;
   return (
-    <section aria-label="Blocked and muted" className="flex flex-col gap-3">
-      <div role="tablist" aria-label="Blocked and muted" className="flex w-fit gap-0.5 rounded-lg border border-white/12 bg-white/6 p-0.75">
-        {(['mute', 'block'] as const).map(k => (
-          <button
-            key={k}
-            type="button"
-            role="tab"
-            aria-selected={tab === k}
-            onClick={() => setTab(k)}
-            className={`h-6.5 cursor-pointer rounded-[5px] px-2.5 text-[12px] font-bold ${tab === k ? 'bg-white text-ground' : 'text-white/75'}`}
-          >
-            {k === 'mute' ? 'Muted' : 'Blocked'} · {count(k)}
-          </button>
-        ))}
-      </div>
-      <p className="m-0 text-meta text-white/60">
-        {tab === 'mute'
-          ? 'You stay friends. Their ratings, reviews and likes don’t show in your feed or notifications. They aren’t told.'
-          : 'They can’t see your profile, find you in search or send you requests. They aren’t told.'}
-      </p>
-      {err && <p className="m-0 text-meta text-coral-soft">{err}</p>}
-      {list && !shown.length && (
-        <p className="m-0 text-meta text-white/50">{tab === 'mute' ? 'You haven’t muted anyone.' : 'You haven’t blocked anyone.'}</p>
+    <div className={GROUP}>
+      {err && <p role="alert" className="p-5 text-[14px] text-coral-soft">{err}</p>}
+      {list?.map(h => (
+        <div key={h.kind + h.id} className={GROUP_ROW}>
+          <Avatar name={h.username} photo={h.photo} colour={h.colour} size={40} />
+          <span className="min-w-0 flex-1">
+            <b className="block truncate text-[16px]">{h.username}</b>
+            <span className={ROW_NOTE}>{h.kind === 'mute' ? 'Muted' : 'Blocked'} {day(h.since)}</span>
+          </span>
+          <button type="button" onClick={() => void lift(h)} className={EDGE}>{h.kind === 'mute' ? 'Unmute' : 'Unblock'}</button>
+        </div>
+      ))}
+      {list && !list.length && (
+        <div className={GROUP_ROW}>
+          <span><b className="block text-[16px]">Nobody</b><span className={ROW_NOTE}>Block or mute someone from your friends list and they show up here.</span></span>
+        </div>
       )}
-      <ul className="m-0 flex list-none flex-col gap-2 p-0">
-        {shown.map(h => (
-          <li key={h.kind + h.id} className="flex items-center gap-3">
-            <Avatar name={h.username} photo={h.photo} colour={h.colour} size={36} />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="truncate text-[14px] font-bold">{h.username}</span>
-              <span className="text-[12px] text-white/50">{h.kind === 'mute' ? 'Muted' : 'Blocked'} {day(h.since)}</span>
-            </span>
-            <button type="button" onClick={() => void lift(h)} className="h-8 cursor-pointer rounded-[7px] border border-white/18 px-3 text-[13px] font-bold hover:border-white/32 hover:bg-white/6">
-              {h.kind === 'mute' ? 'Unmute' : 'Unblock'}
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
+    </div>
   );
 }

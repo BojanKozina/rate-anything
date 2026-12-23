@@ -253,7 +253,10 @@ def main() -> None:
         rate = total_done / max(elapsed, 0.1)
         print(f'Embedded & uploaded {total_done} titles (last_id={last_id}, {elapsed:.1f}s, {rate:.1f}/s)...')
 
-    status = sb.request('POST', '/rest/v1/rpc/dev_embedding_status', {})
+    try:
+        status = sb.request('POST', '/rest/v1/rpc/dev_embedding_status', {})
+    except RuntimeError as err:  # only a count; everything is already saved
+        status = f'count not available ({err})'
     print(f'Done in {time.time() - t0:.1f}s! Status: {status}')
 
 

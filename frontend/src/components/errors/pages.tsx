@@ -1,87 +1,67 @@
 /**
- * The full-page errors: 404, 403, 500, 429 and 503. Each is the same column (shelf,
- * words, actions) over the app ground, under the top bar except on 503,
- * where the app itself is down.
+ * The full-page errors: 404, private profile, 500, 429, 503, no connection, suspended
+ * and update needed. Each is the living shelf with words and actions under it.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
-import { Lock } from '@/components/icons';
+import { swatchOf } from '@/features/profile/data';
+import { useNet } from '@/lib/netStatus';
+import { reachable } from '@/lib/supabaseClient';
 import { checkAndInstallUpdate } from '@/lib/version';
-import { Bouncer, Rope, Shelf, near } from './shelf';
+import { Digits, Mug, Rope, Shelf, Snow } from './shelf';
 
-const HOME_PATH = 'M4 11l8-7 8 7v9h-5v-6H9v6H4z';
-const BTN = 'inline-flex cursor-pointer items-center justify-center gap-2.5 whitespace-nowrap font-bold focus-visible:outline-white';
-export const MAIN = `${BTN} h-15 min-w-60 rounded-[14px] bg-coral px-9 text-[18px] font-extrabold text-ink-inverse hover:bg-coral-hover disabled:cursor-default disabled:opacity-75 disabled:hover:bg-coral`;
-export const GHOST_BTN = `${BTN} h-11 rounded-[10px] border border-white/18 px-5 text-[14px] hover:border-white/32 hover:bg-white/6 disabled:cursor-default disabled:text-white/50`;
+const BIG = 'inline-flex h-15 cursor-pointer items-center justify-center gap-2.5 whitespace-nowrap rounded-[13px] px-7.5 text-[18px] font-bold no-underline transition-colors max-[1180px]:h-12.5 max-[1180px]:text-[16px]';
+const MAIN = `${BIG} min-w-55 bg-coral text-ink-inverse hover:bg-coral-hover disabled:cursor-default disabled:bg-[#3a2325] disabled:text-[#ffb3b3]`;
+const SIDE = `${BIG} border border-ink/20 text-ink hover:border-ink/50`;
 
-export const Spin = () => <span aria-hidden className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-current border-r-transparent" />;
+export const Spin = () => <span aria-hidden className="h-4.5 w-4.5 shrink-0 animate-spin rounded-full border-3 border-current border-r-transparent motion-reduce:animate-none" />;
 
-function ErrorPage({ shelf, title, line, children, className = '' }: {
+function ErrorPage({ shelf, title, line, facts, fine, children }: {
   shelf: ReactNode;
   title: string;
   line: string;
+  facts?: ReactNode;
+  /** Small print under the buttons. */
+  fine?: string;
   children: ReactNode;
-  className?: string;
 }) {
   const root = useRef<HTMLDivElement>(null);
   // the main action takes focus, so Enter does the obvious thing
-  useEffect(() => root.current?.querySelector<HTMLButtonElement>('[data-main]')?.focus(), []);
+  useEffect(() => root.current?.querySelector<HTMLButtonElement>('[data-main]')?.focus({ preventScroll: true }), []);
   return (
-    <div ref={root} className={`relative flex min-h-full w-full flex-col items-center justify-center gap-8.5 bg-ground px-6 py-9 text-white ${className}`}>
+    <div ref={root} className="flex min-h-full w-full flex-col items-center bg-ground pt-6.5 text-ink [@media(max-height:728px)]:pt-2.5">
       {shelf}
-      <div className="flex max-w-160 flex-col items-center gap-2.5 text-center">
-        <h1 className="m-0 text-[34px] font-extrabold leading-tight tracking-[-0.02em]">{title}</h1>
-        <p aria-live="polite" className="m-0 text-body text-white/65">{line}</p>
+      <div className="flex flex-col items-center px-6 pb-27 pt-10.5 text-center [@media(max-height:728px)]:pb-7 [@media(max-height:728px)]:pt-6.5">
+        <h1 aria-live="polite" className="text-[min(58px,7.5vw)] font-bold leading-[1.04] tracking-[-0.035em]">{title}</h1>
+        <p aria-live="polite" className="mt-4 max-w-150 whitespace-pre-line text-[18px] leading-normal text-ink/74 [overflow-wrap:anywhere] [@media(max-height:728px)]:mt-2.5 [@media(max-height:728px)]:text-[16px]">{line}</p>
+        {facts}
+        <div className="mt-7.5 flex flex-wrap justify-center gap-3 [@media(max-height:728px)]:mt-5">{children}</div>
+        {fine && <p aria-live="polite" className="mt-5 text-[14px] text-ink/60">{fine}</p>}
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-2.5">{children}</div>
     </div>
   );
 }
 
 function HomeButton({ main = true }: { main?: boolean }) {
   const navigate = useNavigate();
-  return (
-    <button type="button" data-main={main || undefined} onClick={() => navigate('/home', { replace: true })} className={main ? MAIN : GHOST_BTN}>
-      {main && (
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-          <path d={HOME_PATH} />
-        </svg>
-      )}
-      Back home
-    </button>
-  );
+  return <button type="button" data-main={main || undefined} onClick={() => navigate('/home', { replace: true })} className={main ? MAIN : SIDE}>Back home</button>;
 }
 
 // ---------------------------------------------------------------------------- 404
 
 export function NotFound() {
   return (
-    <ErrorPage
-      title="This one’s not on the shelf"
-      line="The page may have moved, or the link is broken."
-      shelf={
-        <Shelf
-          spacing={13}
-          gap={<span className="es-gap text-[30px] font-extrabold tracking-[-0.02em]">404</span>}
-          pose={(b, eyed) => ({
-            face: eyed ? 'blind' : null,
-            // the book by the gap feels around for the missing one
-            style: b.key === 'L3' ? { transformOrigin: 'bottom right', animation: 'esSway 3.4s ease-in-out infinite alternate' } : undefined
-          })}
-        />
-      }
-    >
+    <ErrorPage title="This one’s not on the shelf" line="The page may have moved, or the link is broken." shelf={<Shelf scene="404"><Digits n="404" /></Shelf>}>
       <HomeButton />
     </ErrorPage>
   );
 }
 
-// ---------------------------------------------------------------------------- 403
+// ---------------------------------------------------------------- private profile
 
 export function Forbidden({ who, pending = false, onAdd }: {
-  /** Set for a private profile; left out for any other "no access". */
-  who?: { username: string; colour: string | null };
+  who: { username: string; colour: string | null };
   pending?: boolean;
   onAdd?: () => Promise<void>;
 }) {
@@ -95,7 +75,7 @@ export function Forbidden({ who, pending = false, onAdd }: {
     setErr('');
     setSent(true);
     setAside(true);
-    timer.current = setTimeout(() => setAside(false), 1500);
+    timer.current = setTimeout(() => setAside(false), 1700);
     try {
       await onAdd?.();
     } catch {
@@ -104,41 +84,18 @@ export function Forbidden({ who, pending = false, onAdd }: {
     }
   };
 
-  const shelf = (gap: ReactNode) => (
-    <Shelf
-      gap={<span className="es-gap">{gap}<Rope open={!!who && aside} /></span>}
-      after={<Bouncer aside={!!who && aside} />}
-      pose={(_, eyed) => ({ face: eyed ? 'open' : null })}
-    />
-  );
-
-  if (!who) {
-    return (
-      <ErrorPage className="es-deny" title="You can’t open this" line="It belongs to someone else, or you’re signed out." shelf={shelf(
-        <span className="absolute left-1/2 top-6.5 -translate-x-1/2"><Lock size={34} /></span>
-      )}>
-        <HomeButton />
-      </ErrorPage>
-    );
-  }
-
-  const tint = who.colour ?? 'var(--color-books)';
   return (
     <ErrorPage
       title={`${who.username}’s shelf is private`}
       line={err || (sent ? `Request sent. The bouncer steps aside once ${who.username} says yes.` : 'The bouncer only lets friends through.')}
-      shelf={shelf(
-        <span
-          className="absolute left-1/2 top-4.5 flex h-13 w-13 -translate-x-1/2 items-center justify-center rounded-xl text-[22px] font-extrabold"
-          style={{ background: `color-mix(in oklab, ${tint} 35%, #0d0b0c)`, color: `color-mix(in oklab, ${tint} 55%, white)` }}
-        >
-          {who.username[0]?.toUpperCase()}
-        </span>
-      )}
+      shelf={
+        <Shelf scene="private" phase={aside ? 'open' : ''}>
+          <span className="es-face" style={{ background: swatchOf(who.username, who.colour)[2] }}>{who.username[0]?.toUpperCase()}</span>
+          <Rope />
+        </Shelf>
+      }
     >
-      <button type="button" data-main onClick={() => void add()} disabled={sent} className={MAIN}>
-        {sent ? 'Request sent' : 'Add friend'}
-      </button>
+      <button type="button" data-main onClick={() => void add()} disabled={sent} className={MAIN}>{sent ? 'Request sent' : 'Add friend'}</button>
       <HomeButton main={false} />
     </ErrorPage>
   );
@@ -146,18 +103,18 @@ export function Forbidden({ who, pending = false, onAdd }: {
 
 // ---------------------------------------------------------------------------- 500
 
-const FALL: Record<string, number> = { L3: -17, L2: -12, L1: -8, L0: -5, R0: 17, R1: 12, R2: 8 };
+/** How long the books stand after Try again: the stand-up (.7s + stagger) and a beat upright. */
+const STAND_MS = 1500;
 
 /** `onRetry` re-asks for the page; resolving false means it failed again. */
-/** How long the books stand after Try again: the stand-up (.7s + stagger) and a beat upright. */
-const STAND_MS = 1200;
-
 export function ServerError({ onRetry }: { onRetry: () => Promise<boolean> }) {
+  const { offline } = useNet();
   const [down, setDown] = useState(false);
+  const [again, setAgain] = useState(false);
   const [trying, setTrying] = useState(false);
   // one frame standing, so the fall has somewhere to start from
   useEffect(() => {
-    const t = setTimeout(() => setDown(true), 120);
+    const t = setTimeout(() => setDown(true), 650);
     return () => clearTimeout(t);
   }, []);
 
@@ -169,36 +126,47 @@ export function ServerError({ onRetry }: { onRetry: () => Promise<boolean> }) {
     const [ok] = await Promise.all([onRetry().catch(() => false), new Promise(r => setTimeout(r, STAND_MS))]);
     if (!ok) {
       setTrying(false);
+      setAgain(true);
       setDown(true);
     }
   };
 
+  if (offline) return <NoConnection onRetry={onRetry} />;
+
   return (
     <ErrorPage
       title="Something broke on our end"
-      line="The books fell over. It’s not you, give it a moment."
-      shelf={
-        <Shelf
-          spacing={20}
-          gap={<span className="es-gap text-[30px] font-extrabold tracking-[-0.02em]">500</span>}
-          pose={(b, eyed) => {
-            const n = near(b);
-            return {
-              face: eyed ? (down ? 'x' : 'open') : null,
-              style: {
-                transformOrigin: b.side === 'L' ? 'bottom left' : 'bottom right',
-                transform: down ? `rotate(${FALL[b.key]}deg)` : 'none',
-                transition: down ? `transform .85s cubic-bezier(.55,0,.4,1.16) ${n * 0.16}s` : `transform .7s cubic-bezier(.3,1.35,.5,1) ${(3 - n) * 0.07}s`
-              }
-            };
-          }}
-        />
-      }
+      line={again ? 'Still broken. It’s not you.' : 'The books fell over. It’s not you, give it a moment.'}
+      shelf={<Shelf scene="500" phase={down ? 'down' : ''}><Digits n="500" /></Shelf>}
     >
       <button type="button" data-main onClick={() => void retry()} disabled={trying} className={MAIN}>
         {trying ? <><Spin /> Picking them up…</> : 'Try again'}
       </button>
       <HomeButton main={false} />
+    </ErrorPage>
+  );
+}
+
+// ------------------------------------------------------------------- no connection
+
+/** The app cannot reach anything, and has nothing on screen to dim instead. */
+export function NoConnection({ onRetry }: { onRetry?: () => Promise<unknown> }) {
+  const [phase, setPhase] = useState<'' | 'busy' | 'still' | 'ok'>('');
+  const retry = async () => {
+    setPhase('busy');
+    const [ok] = await Promise.all([reachable(), new Promise(r => setTimeout(r, 900))]);
+    setPhase(ok ? 'ok' : 'still');
+    if (ok) await onRetry?.().catch(() => {});
+  };
+  return (
+    <ErrorPage
+      title={phase === 'ok' ? 'There you are' : 'No connection'}
+      line={phase === 'ok' ? 'Loading your shelves.' : phase === 'still' ? 'Still nothing. Check your Wi-Fi or cable.' : 'RateAnything needs the internet to load your shelves.'}
+      shelf={<Shelf scene="offline" phase={phase === 'ok' ? 'ok' : ''}><Snow ok={phase === 'ok'} /></Shelf>}
+    >
+      <button type="button" data-main onClick={() => void retry()} disabled={phase === 'busy' || phase === 'ok'} className={MAIN}>
+        {phase === 'busy' ? <><Spin /> Looking for a signal…</> : 'Try again'}
+      </button>
     </ErrorPage>
   );
 }
@@ -218,31 +186,12 @@ export function TooMany({ seconds, onRetry }: { seconds: number; onRetry: () => 
     <ErrorPage
       title={ready ? 'They’ve caught their breath' : 'Easy, you’re wearing them out'}
       line={ready ? 'Go ahead, try again.' : 'Too many requests at once. The books need a breather.'}
-      shelf={
-        <Shelf
-          gap={
-            <span className="es-gap text-[34px] font-extrabold tabular-nums" style={{ color: ready ? 'var(--color-mint)' : '#FF9A9A' }}>
-              {Math.max(left, 0)}
-            </span>
-          }
-          pose={(b, eyed) => {
-            const n = b.side === 'L' ? b.i : 4 + b.i;
-            return {
-              face: eyed ? (ready ? 'open' : 'half') : null,
-              sweat: !ready && (b.key === 'L1' || b.key === 'R1'),
-              style: {
-                transformOrigin: 'bottom center',
-                animation: ready ? `esBoing .6s ease-out ${n * 0.05}s 1` : `esPant .42s ease-in-out ${n * 0.07}s infinite alternate`
-              }
-            };
-          }}
-        />
-      }
+      shelf={<Shelf scene="429" phase={ready ? 'ok' : ''}><Digits n={String(Math.max(left, 0))} /></Shelf>}
     >
       {ready ? (
         <button type="button" data-main onClick={onRetry} className={MAIN}>Try again</button>
       ) : (
-        <button type="button" disabled className={`${MAIN} border border-coral/35 bg-coral/8! tabular-nums text-[#FF9A9A]! opacity-100!`}>
+        <button type="button" disabled className={`${MAIN} tabular-nums`}>
           Try again in {left}s
         </button>
       )}
@@ -295,51 +244,20 @@ export function Maintenance({ until, onCheck, message }: { until: Date | null; o
           : at ? `Down for maintenance until around ${at}. Please don’t wake the books.` : 'Down for maintenance. Please don’t wake the books.'
       }
       shelf={
-        <Shelf
-          gap={
-            <span className="es-gap">
-              <span className="es-sweeper" style={{ animationPlayState: awake ? 'paused' : 'running' }}>
-                {/* the hop runs on this inner box, so the sweep keeps its place */}
-                <span className="absolute inset-0" style={{ animation: awake ? 'esHop .7s cubic-bezier(.3,0,.3,1) 1' : 'none' }}>
-                  <span className="es-sweepbook"><EyesOpen /></span>
-                  <span className="es-broom" />
-                  <span className="es-dust" />
-                  <span className="es-dust es-dust2" />
-                </span>
-              </span>
-            </span>
-          }
-          pose={(b, eyed) => ({
-            face: eyed ? (awake ? 'open' : 'shut') : null,
-            zzz: eyed && !awake && b.key !== 'R0',
-            zDelay: ((b.key.charCodeAt(1) * 7) % 20) / 10,
-            style: { animation: awake ? `esWake .6s ease-out ${(b.side === 'L' ? b.i : 4 + b.i) * 0.05}s 1` : 'none' }
-          })}
-        />
+        <Shelf scene="503" phase={awake ? 'wake' : ''}>
+          <div className="es-sweep"><div><Mug face="eyes" /></div><em /><u /><u /></div>
+        </Shelf>
       }
+      fine={stillDown ? 'Still down. The app keeps checking by itself and lets you in when it’s back.' : undefined}
     >
       <button type="button" data-main onClick={() => void check()} disabled={awake} className={MAIN}>
         {awake ? <><Spin /> Checking…</> : 'Check again'}
       </button>
-      {message != null && (
-        <span aria-live="polite" className="w-full text-center text-[14px] text-white/50">
-          {stillDown ? 'Still down. The app keeps checking by itself and lets you in when it’s back.' : ''}
-        </span>
-      )}
     </ErrorPage>
   );
 }
 
-const EyesOpen = () => (
-  <span className="es-eyes" style={{ top: 10 }}>
-    <span className="es-eye" style={{ height: 6, width: 6 }}><span className="es-pupil" /></span>
-    <span className="es-eye" style={{ height: 6, width: 6 }}><span className="es-pupil" /></span>
-  </span>
-);
-
 // ------------------------------------------------------------------ suspended
-
-const SUS_COLORS = ['#5B9BFF', '#FF8A3D', '#B57BFF', '#7BDCA0', '#F5C451', '#FF7171'];
 
 /**
  * A suspended account, on launch or at sign-in. `info` comes from the app's own
@@ -351,48 +269,24 @@ export function Suspended({ info, contact, onLogout }: {
   contact: string;
   onLogout: () => void;
 }) {
-  const [c1, c2] = useState(() => {
-    const k = Math.floor(Math.random() * SUS_COLORS.length);
-    return [SUS_COLORS[k], SUS_COLORS[(k + 2) % SUS_COLORS.length]];
-  })[0];
-  const when = info && new Date(info.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
   const subject = encodeURIComponent(info ? `Appeal for @${info.username}` : 'Appeal');
   return (
     <ErrorPage
-      className="animate-[stIn_.4s_ease-out_both] motion-reduce:animate-none"
       title="Your account is suspended"
-      line={info
-        ? `We suspended @${info.username} on ${when}. You’ve been signed out on all your devices.`
-        : 'You’ve been signed out on all your devices. We emailed you the reason and how to appeal.'}
-      shelf={
-        <div aria-hidden className="relative flex items-end gap-1.25 px-4.5 after:absolute after:inset-x-0 after:-bottom-2.5 after:h-2.5 after:rounded-sm after:bg-[#2A2023]">
-          <span className="h-35 w-7 rounded shadow-[inset_-3px_0_0_rgba(0,0,0,.25)]" style={{ background: c1 }} />
-          <span className="relative h-44 w-14.5 rounded bg-[#171314] shadow-[inset_-3px_0_0_rgba(0,0,0,.25)]">
-            <span className="absolute left-1/2 top-2.25 flex -translate-x-1/2 gap-1.5">
-              <i className="h-0.75 w-2.75 rotate-[14deg] rounded-sm bg-white" /><i className="h-0.75 w-2.75 -rotate-[14deg] rounded-sm bg-white" />
-            </span>
-            <span className="absolute left-1/2 top-4.5 flex -translate-x-1/2 gap-1">
-              {[0, 1].map(k => (
-                <i key={k} className="relative h-2.25 w-2 rounded-full bg-[#F4EDE8] after:absolute after:left-0.5 after:top-0.75 after:h-1 after:w-1 after:rounded-full after:bg-[#0B0909]" />
-              ))}
-            </span>
-          </span>
-          <span className="h-37.5 w-6.5 rounded shadow-[inset_-3px_0_0_rgba(0,0,0,.25)]" style={{ background: c2 }} />
-        </div>
+      line="You’ve been signed out everywhere. If you think we got it wrong, email us and we’ll look again."
+      shelf={<Shelf scene="suspended"><div className="es-bnc"><Mug face="brow" /></div><Rope /></Shelf>}
+      facts={
+        <dl className="mt-5 grid max-w-150 grid-cols-[auto_auto] gap-x-5 gap-y-1.5 text-left text-[16px] [&_dd]:font-bold [&_dt]:text-ink/60">
+          <dt>Reason</dt><dd>{info ? info.reason : 'In the email we sent you'}</dd>
+          {info?.note && <><dt>Note</dt><dd>{info.note}</dd></>}
+          {info && <><dt>Since</dt><dd>{new Date(info.at).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}</dd></>}
+          <dt>Your data</dt><dd>Kept. Nothing has been deleted.</dd>
+        </dl>
       }
+      fine={contact}
     >
-      <dl className="m-0 grid w-full max-w-90 grid-cols-[auto_1fr] gap-x-5.5 gap-y-2 text-left text-[15px]">
-        <dt className="text-white/50">Reason</dt>
-        <dd className="m-0 font-bold">{info ? info.reason : 'In the email we sent you'}</dd>
-        {info?.note && <><dt className="text-white/50">Note</dt><dd className="m-0">{info.note}</dd></>}
-        <dt className="text-white/50">Your data</dt>
-        <dd className="m-0 font-bold">Kept. Nothing has been deleted.</dd>
-      </dl>
-      <div className="flex w-full justify-center gap-3">
-        <a data-main href={`mailto:${contact}?subject=${subject}`} className={`${MAIN} min-w-0 no-underline`}>Appeal by email</a>
-        <button type="button" onClick={onLogout} className={`${GHOST_BTN} h-15 rounded-[14px] px-7 text-[16px]`}>Log out</button>
-      </div>
-      <span className="w-full text-center text-[14px] text-white/50">Think we got it wrong? Email {contact} and we’ll take another look.</span>
+      <a data-main href={`mailto:${contact}?subject=${subject}`} className={MAIN}>Appeal by email</a>
+      <button type="button" onClick={onLogout} className={SIDE}>Log out</button>
     </ErrorPage>
   );
 }
@@ -430,23 +324,19 @@ export function UpdateRequired({ current, minVersion, releaseUrl }: {
 
   return (
     <ErrorPage
-      title="Update required"
-      line={`RateAnything ${minVersion} or newer is required to continue (you’re on ${current}).`}
-      shelf={<Shelf gap={null} pose={(_b, eyed) => ({ face: eyed ? 'open' : null })} />}
+      title="Time for an update"
+      line={`You’re on ${current}, and RateAnything now needs ${minVersion} or newer. Your ratings, shelves and diary are safe.`}
+      shelf={
+        <Shelf scene="update">
+          <div className="es-upd" data-busy={phase === 'updating'}><Mug face="eyes" /><b>{minVersion}</b></div>
+        </Shelf>
+      }
+      fine={detail || 'Takes about a minute. You won’t need to log in again.'}
     >
-      <div className="flex w-full flex-wrap justify-center gap-3">
-        <button type="button" data-main onClick={() => void updateNow()} disabled={phase === 'updating'} className={MAIN}>
-          {phase === 'updating' ? <><Spin /> Updating…</> : 'Update now'}
-        </button>
-        <a href={releaseUrl} target="_blank" rel="noreferrer" className={`${GHOST_BTN} inline-flex h-15 items-center rounded-[14px] px-7 text-[16px] no-underline`}>
-          Download from GitHub
-        </a>
-      </div>
-      {detail && (
-        <span aria-live="polite" className="w-full text-center text-[14px] text-white/55">
-          {detail}
-        </span>
-      )}
+      <button type="button" data-main onClick={() => void updateNow()} disabled={phase === 'updating'} className={MAIN}>
+        {phase === 'updating' ? <><Spin /> Downloading…</> : `Download ${minVersion}`}
+      </button>
+      {detail && <a href={releaseUrl} target="_blank" rel="noreferrer" className={SIDE}>Get it from GitHub</a>}
     </ErrorPage>
   );
 }

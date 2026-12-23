@@ -91,7 +91,10 @@ export function checkName(name: string, current: string, taken: boolean | null =
 export type OwnReview = {
   mediaId: number;
   rating: number;
+  /** The title they gave it. */
+  headline: string | null;
   body: string | null;
+  spoiler: boolean;
   createdAt: string;
   /** Resolved from the shelf row where there is one. */
   title: string;
@@ -101,16 +104,14 @@ export type OwnReview = {
 
 // ------------------------------------------------------------------- sidebar + diary
 
-/** The sidebar's four rows. "On their list" is everything not yet started. */
-export function sideStats(items: readonly Logged[], mine: boolean): [string, string][] {
+/** The sidebar's four rows. `both` is how you line up with them, on someone else's. */
+export function sideStats(items: readonly Logged[], both: ReturnType<typeof overlap> | null): [string, string][] {
   const { avg, rated } = ratingStats(items);
   const n = (x: number) => x.toLocaleString('en-US');
-  return [
-    ['Ratings', n(rated)],
-    ['Average', rated ? `★ ${avg.toFixed(1)}` : '–'],
-    ['Finished', n(items.filter(i => i.status === STATUS.finished).length)],
-    [mine ? 'On your list' : 'On their list', n(items.filter(i => i.status === STATUS.notStarted).length)]
-  ];
+  const average: [string, string] = ['Average', rated ? `★ ${avg.toFixed(1)}` : '–'];
+  const finished: [string, string] = ['Finished', n(items.filter(i => i.status === STATUS.finished).length)];
+  if (both) return [['Taste match', both.match === null ? '–' : `${both.match}%`], finished, average, ['You both loved', n(both.loved.length)]];
+  return [['Ratings', n(rated)], average, finished, ['On your list', n(items.filter(i => i.status === STATUS.notStarted).length)]];
 }
 
 type Finished = Logged & { finishedAt: string };
@@ -124,10 +125,12 @@ export function diaryYears(items: readonly Logged[], now = new Date()): number[]
   return [...ys].sort((a, b) => b - a);
 }
 
-/** One row per month with something finished, newest month first, newest first inside. */
-/** Month -1 holds finishes saved as "Can't remember"; they show under the current year only. */
-export const UNDATED = -1;
+/** Finishes where only the year is known, and those saved as "Can't remember", which
+ *  show under the current year only. Both sort after the real months. */
+export const YEAR_ONLY = -1;
+export const UNDATED = -2;
 
+/** One row per month with something finished, newest month first, newest first inside. */
 export function diary(items: readonly Logged[], year: number, type: MediaType | 'all', now = new Date()) {
   const on = finishedIn(items, year).filter(i => type === 'all' || i.type === type);
   const undated =
@@ -136,14 +139,14 @@ export function diary(items: readonly Logged[], year: number, type: MediaType | 
       : [];
   const months = new Map<number, Logged[]>();
   for (const i of on) {
-    const m = new Date(i.finishedAt).getMonth();
+    const m = i.finishedPrecision === 'year' ? YEAR_ONLY : new Date(i.finishedAt).getMonth();
     months.set(m, [...(months.get(m) ?? []), i]);
   }
   for (const list of months.values()) list.sort((a, b) => (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''));
   if (undated.length) months.set(UNDATED, undated);
   return {
     total: on.length + undated.length,
-    // newest month first; the undated group (-1) sorts last on its own
+    // newest month first; the two negative groups sort last on their own
     months: [...months.entries()].sort((a, b) => b[0] - a[0]).map(([m, list]) => ({ month: m, items: list }))
   };
 }
@@ -164,4 +167,79 @@ export function bestOf(items: readonly Logged[], reviews: readonly OwnReview[], 
   // one line of the review: its first sentence, or the first 140 characters
   const line = (id: number) => ((said.get(id) ?? '').split(/(?<=[.!?])\s/)[0] ?? '').slice(0, 140);
   return picks.map(item => ({ item, quote: line(item.mediaId) }));
+}
+
+const MONTH = new Intl.DateTimeFormat('en-GB', { month: 'long' });
+export const monthName = (m: number) => MONTH.format(new Date(2026, m, 1));
+
+/** "14 February", with the year when it isn't this one, never more exact than was given. */
+export function dayText(at: string | null, precision: Logged['finishedPrecision'] = null, now = new Date()): string {
+  if (!at) return 'no date';
+  const d = new Date(at);
+  if (precision === 'year') return `in ${d.getFullYear()}`;
+  const month = monthName(d.getMonth());
+  const year = d.getFullYear() === now.getFullYear() ? '' : ` ${d.getFullYear()}`;
+  return precision === 'month' ? `in ${month}${year}` : `${d.getDate()} ${month}${year}`;
+}
+
+// ------------------------------------------------------------------ the spine shelf
+
+export type Spine = { item: Logged; w: number; h: number; gap: number; label: string };
+
+const hash = (s: string) => {
+  let h = 7;
+  for (const c of s) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return h;
+};
+/** Books vary the most, films are all one box, games stand tallest. */
+function spineSize({ title, type }: Logged) {
+  const h = hash(title);
+  if (type === 'book') return { w: 28 + (h % 21), h: 232 + ((h >>> 5) % 37) };
+  if (type === 'movie') return { w: 27, h: 246 };
+  return { w: 40 + (h % 5), h: 258 + ((h >>> 5) % 9) };
+}
+
+/**
+ * Lays titles out as spines in rows of `width`, oldest first, with a wider gap and a
+ * label where the month changes; a finish that is only a year gets the year. `fill` stretches them a little so full rows reach the
+ * end of the shelf.
+ */
+export function shelfRows(items: readonly Logged[], width: number, fill: boolean): Spine[][] {
+  const label = (i: Logged) =>
+    !i.finishedAt ? '' : i.finishedPrecision === 'year' ? i.finishedAt.slice(0, 4) : monthName(new Date(i.finishedAt).getMonth()).slice(0, 3);
+  // a year on its own is stored as a day in it, and would otherwise land in that month
+  const key = (i: Logged) => (i.finishedPrecision === 'year' ? '' : i.finishedAt ?? '');
+  const list = [...items].sort((a, b) => key(a).localeCompare(key(b)));
+  const raw = list.reduce((n, i) => n + spineSize(i).w, 0);
+  const gaps = list.reduce((n, i, k) => n + (k ? (label(i) !== label(list[k - 1]) ? 16 : 2) : 0), 0);
+  const count = Math.max(1, Math.ceil((raw + gaps) / (width * 1.07)));
+  const grow = fill ? Math.min(1.35, Math.max(0.92, (width * count * (count > 1 ? 0.95 : 1) - gaps - 1) / Math.max(1, raw))) : 1;
+  const rows: Spine[][] = [[]];
+  let x = 0;
+  let last: string | null = null;
+  for (const item of list) {
+    const size = spineSize(item);
+    const w = Math.floor(size.w * grow);
+    const month = label(item);
+    let gap = x ? (month !== last ? 16 : 2) : 0;
+    if (x && x + gap + w > width) {
+      rows.push([]);
+      x = gap = 0;
+    }
+    rows[rows.length - 1].push({ item, w, h: size.h, gap, label: month !== last || !x ? month : '' });
+    x += gap + w;
+    last = month;
+  }
+  return rows.filter(r => r.length);
+}
+
+/** How two libraries line up: the same rule as taste_twins (5 shared ratings, within a star). */
+export function overlap<T extends Logged>(mine: readonly Logged[], theirs: readonly T[]) {
+  const rated = new Map(mine.filter(i => i.rating > 0).map(i => [i.mediaId, i.rating]));
+  const shared = theirs.filter(i => i.rating > 0 && rated.has(i.mediaId));
+  const agree = shared.filter(i => Math.abs(i.rating - rated.get(i.mediaId)!) <= 1).length;
+  return {
+    match: shared.length >= 5 ? Math.round((100 * agree) / shared.length) : null,
+    loved: shared.filter(i => i.rating >= 4 && rated.get(i.mediaId)! >= 4)
+  };
 }

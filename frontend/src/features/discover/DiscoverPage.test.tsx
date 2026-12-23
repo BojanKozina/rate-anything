@@ -17,7 +17,10 @@ const {
   setUserViewPreviewMock,
   fetchLibraryMock,
   refillMock,
-  openAddMock
+  searchMock,
+  setShelfMock,
+  removeMock,
+  allowMock
 } = vi.hoisted(() => ({
   navigateMock: vi.fn(),
   fetchConstellationMock: vi.fn(),
@@ -31,7 +34,10 @@ const {
   setUserViewPreviewMock: vi.fn(),
   fetchLibraryMock: vi.fn(),
   refillMock: vi.fn(),
-  openAddMock: vi.fn()
+  searchMock: vi.fn(),
+  setShelfMock: vi.fn(),
+  removeMock: vi.fn(),
+  allowMock: vi.fn()
 }));
 
 vi.mock('react-router', async importOriginal => {
@@ -43,38 +49,16 @@ vi.mock('@/features/library/api', () => ({
   libraryOwner: () => 'user-1',
   fetchLibrary: fetchLibraryMock,
   onLibraryChange: () => () => {},
-  shelveMedia: shelveMock
+  shelveMedia: shelveMock,
+  removeFromLibrary: removeMock,
+  setShelfState: setShelfMock,
+  STATUS: { finished: 'finished', notStarted: 'not_started' }
 }));
 
-vi.mock('@/app/layout/openAdd', () => ({ openAdd: openAddMock }));
+vi.mock('@/features/library/catalogSearch', () => ({ NO_FILTERS: {}, searchCatalog: searchMock }));
 
 vi.mock('@/features/home/widgets/data', () => ({
   forgetCommunity: vi.fn()
-}));
-
-vi.mock('./ConstellationCanvas', () => ({
-  ConstellationCanvas: ({
-    picks,
-    onSelectPick,
-    onOpenPick
-  }: {
-    picks: { pickId: number; pickTitle: string; pickType: 'game' | 'movie' | 'book' }[];
-    onSelectPick: (id: number) => void;
-    onOpenPick: (pick: { pickId: number; pickTitle: string; pickType: 'game' | 'movie' | 'book' }) => void;
-  }) => (
-    <div data-canvas>
-      {picks.map(p => (
-        <button
-          key={p.pickId}
-          type="button"
-          onClick={() => onSelectPick(p.pickId)}
-          onDoubleClick={() => onOpenPick(p)}
-        >
-          {p.pickTitle}
-        </button>
-      ))}
-    </div>
-  )
 }));
 
 vi.mock('./LatentMapCanvas', () => ({
@@ -96,7 +80,8 @@ vi.mock('./api', async importOriginal => {
     fetchTasteDna: fetchTasteDnaMock,
     dismissRecommendation: dismissMock,
     hydrateDiscoverCovers: hydrateMock,
-    refillDiscoverCatalog: refillMock
+    refillDiscoverCatalog: refillMock,
+    allowRecommendation: allowMock
   };
 });
 
@@ -104,6 +89,9 @@ import DiscoverPage from './DiscoverPage';
 
 beforeAll(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as never;
+  window.matchMedia ??= (() => ({ matches: true, addEventListener() {}, removeEventListener() {} })) as never;
+  HTMLCanvasElement.prototype.getContext = (() => null) as never;
 });
 
 const SAMPLE = [
@@ -170,289 +158,137 @@ describe('DiscoverPage', () => {
     useAppStatusMock.mockReset().mockReturnValue({ dev: true, maintenance: false, message: '', min_version: '0.0.0', banner: null, suspended: null });
     useUserViewPreviewMock.mockReset().mockReturnValue(false);
     setUserViewPreviewMock.mockReset();
-    fetchLibraryMock.mockReset().mockResolvedValue([]);
+    fetchLibraryMock.mockReset().mockResolvedValue([1, 2, 3].map(n => ({ mediaId: n, title: `T${n}`, type: 'game', rating: 5, cover: null })));
     refillMock.mockReset().mockResolvedValue(0);
-    openAddMock.mockReset();
+    allowMock.mockReset().mockResolvedValue(undefined);
+    removeMock.mockReset().mockResolvedValue(undefined);
+    setShelfMock.mockReset().mockResolvedValue(undefined);
   });
 
-  it('shows the locked onboarding CTA below DISCOVER_AT without refilling the catalog', async () => {
-    fetchConstellationMock.mockResolvedValue([]);
-    fetchLibraryMock.mockResolvedValue([{ id: 1, rating: 4 }]);
+  const open = async (at = '/discover') => {
     const host = document.createElement('div');
     document.body.append(host);
-    await act(async () => {
-      createRoot(host).render(
-        <MemoryRouter>
-          <DiscoverPage />
-        </MemoryRouter>
-      );
-    });
-    await act(async () => {
-      await new Promise(r => setTimeout(r, 1300));
-    });
-    expect(host.textContent).toContain('Discover unlocks soon');
-    expect(host.textContent).not.toContain('Fetch more titles');
-    const log = [...host.querySelectorAll('button')].find(b => b.textContent === 'Log a title')!;
-    await act(async () => log.click());
-    expect(openAddMock).toHaveBeenCalled();
+    const root = createRoot(host);
+    await act(async () => root.render(<MemoryRouter initialEntries={[at]}><DiscoverPage /></MemoryRouter>));
+    const button = (name: string) =>
+      [...host.querySelectorAll('button')].find(b => (b.getAttribute('aria-label') ?? b.textContent?.trim()) === name)!;
+    const click = (name: string) => act(async () => button(name).click());
+    return { host, button, click, close: () => act(async () => { root.unmount(); host.remove(); }) };
+  };
+  const asUser = () =>
+    useAppStatusMock.mockReturnValue({ dev: false, maintenance: false, message: '', min_version: '0.0.0', banner: null, suspended: null });
+  const slow = () => {
+    let done!: (rows: typeof SAMPLE) => void;
+    fetchConstellationMock.mockReturnValueOnce(new Promise(res => { done = res; }));
+    return () => act(async () => done(SAMPLE));
+  };
+
+  it('asks for three titles first and saves them together', async () => {
+    fetchLibraryMock.mockResolvedValue([]);
+    searchMock.mockImplementation(async (_q: string, f: { type: string }) => ({
+      items: [1, 2].map(n => ({ id: n + f.type.length * 10, type: f.type, title: `${f.type} ${n}`, cover: null, releaseDate: null }))
+    }));
+    const { host, click, close } = await open();
+    expect(host.textContent).toContain('Pick three things you love');
     expect(refillMock).not.toHaveBeenCalled();
-    host.remove();
+    const pick = (i: number) => act(async () => host.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')[i].click());
+    await pick(0);
+    await pick(1);
+    expect(setShelfMock).not.toHaveBeenCalled();
+    await pick(2);
+    expect(setShelfMock).toHaveBeenCalledTimes(3);
+    expect(setShelfMock).toHaveBeenLastCalledWith('user-1', 41, { status: 'finished', finished: { at: null, precision: null }, rating: 5 });
+    await click('Search for something else');
+    await close();
   });
 
-  it('renders Taste DNA, selects the first pick, and shelves + dismisses picks', async () => {
-    const host = document.createElement('div');
-    document.body.append(host);
-
-    await act(async () => {
-      createRoot(host).render(
-        <MemoryRouter>
-          <DiscoverPage />
-        </MemoryRouter>
-      );
-    });
-
-    expect(host.textContent).toContain('The Expanse');
-    expect(host.textContent).toContain('91% match');
-    expect(host.textContent).toContain('Space Opera');
-    expect(host.textContent).toContain('Theme IDF cosine (34%)');
-    expect(host.textContent).toContain('384D Neural plot match (36%)');
-    expect(host.textContent).toContain('74%');
-    expect(host.textContent).toContain('Copy ML report');
-
-    const nodeBtn = [...host.querySelectorAll('[data-canvas] button')].find(b =>
-      b.textContent?.includes('The Expanse')
-    )!;
-    await act(async () => {
-      nodeBtn.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }));
-    });
-    expect(navigateMock).toHaveBeenCalledWith('/books/101', {
-      state: {
-        discover: true,
-        discoverState: { filter: 'all', view: 'constellation', selectedId: 101 }
-      }
-    });
-
-    const mapBtn = [...host.querySelectorAll('button')].find(b => b.textContent === '2D Taste Map')!;
-    await act(async () => mapBtn.click());
-    expect(host.querySelector('[data-map]')).not.toBeNull();
-
-    const addBtn = [...host.querySelectorAll('button')].find(b =>
-      b.textContent?.includes('Want to read')
-    )!;
-    await act(async () => addBtn.click());
-    expect(shelveMock).toHaveBeenCalledWith('user-1', 101, 'not_started');
-    expect(host.textContent).toContain('Added to Want to read');
-
-    const dismissBtn = [...host.querySelectorAll('button')].find(b =>
-      b.getAttribute('aria-label') === 'Not for me'
-    )!;
-    await act(async () => dismissBtn.click());
-    expect(dismissMock).toHaveBeenCalledWith(101, 10);
-    // Advances selection smoothly to the remaining recommendation
-    expect(host.textContent).toContain('86% match');
-
-    const previewBtn = [...host.querySelectorAll('button')].find(b =>
-      b.textContent === 'Preview as user'
-    )!;
-    await act(async () => previewBtn.click());
-    expect(setUserViewPreviewMock).toHaveBeenCalledWith(true);
-
-    host.remove();
-  });
-
-  it('renders clean Constellation and Taste TV link without ML debug info for regular users', async () => {
-    useAppStatusMock.mockReturnValue({
-      dev: false,
-      maintenance: false,
-      message: '',
-      min_version: '0.0.0',
-      banner: null,
-      suspended: null
-    });
-
-    const host = document.createElement('div');
-    document.body.append(host);
-
-    await act(async () => {
-      createRoot(host).render(
-        <MemoryRouter>
-          <DiscoverPage />
-        </MemoryRouter>
-      );
-    });
-
-    expect(host.querySelector('[data-canvas]')).not.toBeNull();
-    expect(host.textContent).toContain('The Expanse');
-    expect(host.textContent).toContain('91% match');
-    expect(host.textContent).toContain('Taste TV');
-    expect(host.textContent).not.toContain('2D Taste Map');
-    expect(host.textContent).not.toContain('Copy ML report');
+  it('says why a title is there, shelves it, and takes it back off', async () => {
+    asUser();
+    const { host, button, click, close } = await open();
+    const panel = host.querySelector('aside')!;
+    expect(panel.textContent).toContain('You gave Mass Effect five stars. They share space opera and aliens & first contact.');
     expect(host.textContent).not.toContain('ML breakdown');
-    expect(host.textContent).not.toContain('384D gte-small');
+    expect(button('2D Taste Map')).toBeUndefined();
     expect(fetchSvdMapMock).not.toHaveBeenCalled();
-
-    host.remove();
+    await click('Want to read');
+    expect(shelveMock).toHaveBeenCalledWith('user-1', 101, 'not_started');
+    await click('✓ On your reading list');
+    expect(removeMock).toHaveBeenCalledWith('user-1', 101);
+    await click('Details');
+    expect(navigateMock).toHaveBeenCalledWith('/books/101', {
+      state: { discover: true, discoverState: { filter: 'all', view: 'constellation', selectedId: 101 } }
+    });
+    await close();
   });
 
-  it('lets devs preview clean user Constellation and return via Dev view', async () => {
-    useUserViewPreviewMock.mockReturnValue(true);
-
-    const host = document.createElement('div');
-    document.body.append(host);
-
-    await act(async () => {
-      createRoot(host).render(
-        <MemoryRouter>
-          <DiscoverPage />
-        </MemoryRouter>
-      );
-    });
-
-    expect(host.querySelector('[data-canvas]')).not.toBeNull();
-    expect(host.textContent).not.toContain('2D Taste Map');
-    expect(host.textContent).not.toContain('ML breakdown');
-
-    const devBtn = [...host.querySelectorAll('button')].find(b => b.textContent === 'Dev view')!;
-    await act(async () => devBtn.click());
-    expect(setUserViewPreviewMock).toHaveBeenCalledWith(false);
-
-    host.remove();
+  it('Not interested brings in the next match, and Undo puts the old one back', async () => {
+    asUser();
+    const { host, click, close } = await open();
+    fetchConstellationMock.mockResolvedValueOnce([{ ...SAMPLE[0], pickId: 103, pickTitle: 'Contact' }, SAMPLE[1]]);
+    await click('Not interested');
+    expect(dismissMock).toHaveBeenCalledWith(101, 10);
+    expect(host.querySelector('[data-node="101"]')).toBeNull();
+    expect(host.querySelector('[data-node="103"]')).not.toBeNull();
+    expect(host.textContent).toContain('We won’t suggest The Expanse again');
+    await click('Undo');
+    expect(allowMock).toHaveBeenCalledWith(101);
+    expect(host.querySelector('[data-node="101"]')).not.toBeNull();
+    expect(host.querySelector('[data-node="103"]')).toBeNull();
+    await close();
   });
 
-  it('shows ConstellationLoading over NightSky while threads are loading', async () => {
-    let resolveLoad!: (rows: typeof SAMPLE) => void;
-    fetchConstellationMock.mockReturnValueOnce(
-      new Promise(res => {
-        resolveLoad = res;
-      })
-    );
-    useAppStatusMock.mockReturnValue({
-      dev: false,
-      maintenance: false,
-      message: '',
-      min_version: '0.0.0',
-      banner: null,
-      suspended: null
-    });
-
-    const host = document.createElement('div');
-    document.body.append(host);
-
-    await act(async () => {
-      createRoot(host).render(
-        <MemoryRouter>
-          <DiscoverPage />
-        </MemoryRouter>
-      );
-    });
-
-    expect(host.querySelector('[role="img"][aria-label="Loading: stars join up into your taste map"]')).not.toBeNull();
-    expect(host.textContent).toContain('Reading your ratings…');
-    expect(host.textContent).toContain('Click any outer title on the map to see why it matched.');
-
-    await act(async () => {
-      resolveLoad(SAMPLE);
-    });
-
-    expect(host.textContent).toContain('The Expanse');
-
-    // Switching category filter shows L3+ quick-switch skeleton (aria-busy), then updates cleanly.
-    let resolveFilter!: (rows: typeof SAMPLE) => void;
-    fetchConstellationMock.mockReturnValueOnce(
-      new Promise(res => {
-        resolveFilter = res;
-      })
-    );
-    const gamesPill = [...host.querySelectorAll<HTMLButtonElement>('header button')].find(b => b.textContent === 'Games')!;
-    await act(async () => gamesPill.click());
-    expect(host.querySelector('main')?.getAttribute('aria-busy')).toBe('true');
-    expect(host.querySelector('[role="status"][aria-label="Updating recommendations"]')).not.toBeNull();
-
-    await act(async () => {
-      resolveFilter(SAMPLE);
-    });
-    expect(host.querySelector('main')?.getAttribute('aria-busy')).toBeNull();
-
-    host.remove();
+  it('gives devs the scoring, the 2D map and a user preview', async () => {
+    const { host, button, click, close } = await open();
+    expect(host.textContent).toContain('ML breakdown');
+    expect(host.textContent).toContain('91% match');
+    expect(button('Copy ML report')).toBeTruthy();
+    await click('2D Taste Map');
+    expect(host.querySelector('[data-map]')).not.toBeNull();
+    await click('Preview as user');
+    expect(setUserViewPreviewMock).toHaveBeenCalledWith(true);
+    await close();
   });
 
-  it('uses L3+ quick skeleton on repeat visits and L1 long constellation when refreshing catalogs', async () => {
-    localStorage.setItem('ra:discover:formed:v1', '1');
-    let resolveInitial!: (rows: typeof SAMPLE) => void;
-    fetchConstellationMock.mockReturnValueOnce(
-      new Promise(res => {
-        resolveInitial = res;
-      })
-    );
+  it('shows the grey outline for a saved map, and the stars once the matches are being worked out again', async () => {
+    asUser();
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'performance'] });
+    try {
+      const wait = (ms: number) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
+      const stars = () => host.querySelector('[aria-label="Drawing your map"]');
+      const outline = () => host.querySelector('[aria-label="Updating your map"]');
+      const busy = () => host.querySelector('main')!.getAttribute('aria-busy');
+      let arrive = slow();
+      const { host, click, close } = await open();
+      await wait(300);
+      expect(outline()).not.toBeNull();
+      await arrive();
+      await wait(1000);
+      expect(busy()).toBeNull();
+      expect(stars()).toBeNull();
 
-    const host = document.createElement('div');
-    document.body.append(host);
-
-    await act(async () => {
-      createRoot(host).render(
-        <MemoryRouter>
-          <DiscoverPage />
-        </MemoryRouter>
-      );
-    });
-
-    expect(host.querySelector('[role="status"][aria-label="Updating recommendations"]')).not.toBeNull();
-    expect(host.querySelector('[role="img"][aria-label="Loading: stars join up into your taste map"]')).toBeNull();
-
-    await act(async () => {
-      resolveInitial(SAMPLE);
-    });
-    expect(host.textContent).toContain('The Expanse');
-
-    // Clicking "Check catalogs for fresh matches" triggers the long L1 constellation animation while pulling.
-    let resolvePull!: (n: number) => void;
-    const pullBtn = [...host.querySelectorAll('button')].find(b =>
-      b.textContent?.includes('Check catalogs for fresh matches')
-    )!;
-    const apiMod = await import('./api');
-    vi.mocked(apiMod.refillDiscoverCatalog).mockReturnValueOnce(
-      new Promise(res => {
-        resolvePull = res;
-      })
-    );
-    await act(async () => pullBtn.click());
-    expect(host.querySelector('[role="img"][aria-label="Loading: stars join up into your taste map"]')).not.toBeNull();
-
-    await act(async () => {
-      resolvePull(4);
-    });
-    expect(host.textContent).toContain('The Expanse');
-
-    host.remove();
+      arrive = slow();
+      await click('Games');
+      expect(outline()).not.toBeNull();
+      await wait(650);
+      expect(stars()).not.toBeNull();
+      expect(host.textContent).toContain('Reading your 3 ratings…');
+      // the answer comes right after the stars did: they still get their moment
+      await arrive();
+      expect(stars()).not.toBeNull();
+      await wait(1000);
+      expect(busy()).toBeNull();
+      await close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
-  it('switches cleanly between Map and Taste TV and exposes Tune Taste TV from this', async () => {
-    const host = document.createElement('div');
-    document.body.append(host);
-
-    await act(async () => {
-      createRoot(host).render(
-        <MemoryRouter>
-          <DiscoverPage />
-        </MemoryRouter>
-      );
-    });
-
-    // Inspector exposes the "Tune Taste TV from this" button for the selected pick.
-    const tuneBtn = [...host.querySelectorAll('button')].find(b =>
-      b.getAttribute('aria-label') === 'Tune Taste TV from this'
-    );
-    expect(tuneBtn).toBeDefined();
-
-    // Header hosts the Map | Taste TV segmented view toggle.
-    const tvTab = [...host.querySelectorAll<HTMLButtonElement>('header button')].find(b => b.textContent === 'Taste TV')!;
-    expect(tvTab).toBeDefined();
-    await act(async () => tvTab.click());
-
-    // In Taste TV mode, map-only filter pills (All/Games/Movies/Books inside header) are hidden.
-    const headerGamesPill = [...host.querySelectorAll('header button')].find(b => b.textContent === 'Games');
-    expect(headerGamesPill).toBeUndefined();
-
-    host.remove();
+  it('switches to Taste TV, where the media filter has no place', async () => {
+    asUser();
+    const { button, click, close } = await open();
+    expect(button('Tune TV')).toBeTruthy();
+    await click('Taste TV');
+    expect(button('Games')).toBeUndefined();
+    await close();
   });
 });

@@ -1,8 +1,9 @@
 /**
- * Settings, at /settings/:section(/:sub). Sections down the left; Blocked & muted
- * and the legal pages are sub-pages with a crumb back. One confirm dialog serves
+ * Settings, at /settings/:section(/:sub). Sections down the left; the legal
+ * pages are sub-pages of About with a way back. One confirm dialog serves
  * every account action.
  */
+import { LINK } from '@/components/controls';
 import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { HiddenRail } from '@/components/HiddenRail';
@@ -15,7 +16,9 @@ import type { Prefs } from '@/features/notifications/data';
 import { Toast } from '@/features/notifications/parts';
 import { clearProfileCache, saveProfile } from '@/features/profile/api';
 import type { Visibility } from '@/features/profile/api';
-import { HiddenList } from '@/features/profile/safetyUi';
+import { GROUP, GROUP_ROW, HiddenList, PANEL, ROW_NOTE } from '@/features/profile/safetyUi';
+import { CORAL, EDGE } from '@/features/media/parts';
+import { Seg } from '@/components/Seg';
 import { supabase } from '@/lib/supabaseClient';
 import { CodeBoxes, EMPTY_CODE } from '@/components/CodeBoxes';
 import pkg from '../../../package.json';
@@ -31,7 +34,7 @@ import { LegalDoc } from './LegalDoc';
 
 const SECS = [
   ['account', 'Account', 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6'],
-  ['privacy', 'Privacy & safety', 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z'],
+  ['privacy', 'Privacy and safety', 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z'],
   ['notifications', 'Notifications', 'M6 16V11a6 6 0 0112 0v5l2 2H4zM10 21h4'],
   ['data', 'Your data', 'M12 3v12M7 10l5 5 5-5M4 20h16'],
   ['about', 'About', 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v6M12 7.5h.01']
@@ -43,74 +46,47 @@ const VIS: [Visibility, string, string][] = [
   ['friends', 'Friends', 'Only friends see your diary, reviews and shelves.'],
   ['private', 'Only me', 'Others only see your name and avatar.']
 ];
-const REQ: [RequestRule, string][] = [['everyone', 'Everyone'], ['fof', 'Friends of friends'], ['nobody', 'No one']];
+const REQ: [RequestRule, string, string][] = [
+  ['everyone', 'Everyone', 'Anyone can ask to be friends.'],
+  ['fof', 'Friends of friends', 'Only people your friends know can ask.'],
+  ['nobody', 'No one', 'Nobody can send you a request.']
+];
+const VIS_OPTS = VIS.map(([k, l]) => [k, l] as const);
+const REQ_OPTS = REQ.map(([k, l]) => [k, l] as const);
 const NOTIFS: [keyof Omit<Prefs, 'paused'>, string, string][] = [
   ['requests', 'Friend requests', 'When someone wants to be friends, or accepts.'],
-  ['ratings', 'Friends rating things', 'When a friend rates something highly, or picks a new Top 4.'],
+  ['ratings', 'Friends rating things', 'When a friend rates something highly, or picks a new top 4.'],
   ['streak', 'Streak reminders', 'A nudge before your streak ends.']
 ];
-const ABOUT: [DocKey, string, string][] = [
-  ['credits', 'M12 3l2.6 5.6 6.1.6-4.6 4.1 1.3 6L12 16.3 6.6 19.3l1.3-6L3.3 9.2l6.1-.6z', 'TMDB, IGDB, Hardcover'],
-  ['terms', 'M6 3h9l4 4v14H6zM14 3v5h5M9 12h7M9 16h7', ''],
-  ['privacy', 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z', ''],
-  ['guide', 'M4 6h16M4 12h16M4 18h10', '']
-];
-const STR: [string, string][] = [['', 'rgba(255,255,255,.4)'], ['Weak', 'var(--color-coral-soft)'], ['Okay', 'var(--color-gold)'], ['Good', 'var(--color-games-tint)'], ['Strong', 'var(--color-mint)']];
-const DEV_ICON = { desktop: 'M3 5h18v11H3zM8 20h8M12 16v4', phone: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1zM11 18h2' };
+const ABOUT: [DocKey, string][] = [['credits', 'TMDB, IGDB, Hardcover'], ['terms', ''], ['privacy', ''], ['guide', '']];
+const STR: [string, string][] = [['', 'rgba(244,239,234,.5)'], ['Weak', 'var(--color-coral-soft)'], ['Okay', 'var(--color-gold)'], ['Good', 'var(--color-games-tint)'], ['Strong', 'var(--color-mint)']];
+const SCREEN = 'M4 5h16v11H4zM9 20h6M12 16v4';
+const DEV_ICON = { desktop: SCREEN, phone: 'M8 3h8a1 1 0 011 1v16a1 1 0 01-1 1H8a1 1 0 01-1-1V4a1 1 0 011-1zM11 18h2' };
 
-// the handoff's st-* pieces
-const CARD = 'overflow-hidden rounded-panel border border-white/7 bg-panel';
-const ROW = 'flex w-full items-center gap-3.5 border-t border-white/6 px-4.5 py-4 text-left first:border-t-0';
-const RT = 'text-body font-bold';
-const RD = 'text-meta text-ink-muted';
-const BTN = 'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center gap-1.75 whitespace-nowrap rounded-control border border-white/18 px-3.5 text-meta font-bold transition-colors hover:border-white/32 hover:bg-white/6';
-const MAIN = 'inline-flex h-9 shrink-0 cursor-pointer items-center justify-center whitespace-nowrap rounded-control bg-coral px-3.5 text-meta font-bold text-ink-inverse hover:bg-coral-hover';
-const OFF = 'cursor-default opacity-45 hover:bg-coral';
-const IN = 'h-10.5 rounded-control border border-white/16 bg-sunk px-3 text-body font-normal text-ink outline-none focus:border-coral focus:shadow-ring';
-const LBL = 'flex flex-col gap-1.5 text-meta font-bold text-ink-muted';
-const H = 'm-0 mb-4 text-title font-extrabold';
-const SUB = 'mt-1.5 px-1 text-meta font-bold text-ink-muted';
+const RD = 'text-[14px] text-ink/62';
+const OFF = 'cursor-default opacity-45';
+const IN = 'mt-2 block h-11 w-full rounded-[9px] border border-ink/20 bg-[#1a1617] px-[13px] text-[16px] font-semibold text-ink outline-none! focus:border-coral';
+const LBL = 'block w-full max-w-100 text-[14px] font-bold text-ink/72';
+const FORM = 'flex flex-col items-start gap-3 border-b border-ink/8 px-5 pb-5.5 pt-4.5';
+const H = 'mb-5 text-[26px] font-bold tracking-[-0.015em]';
+const HEAD = 'mx-0.5 mb-3 mt-7.5 flex min-h-10 items-center justify-between gap-4';
 const IN_ANIM = 'animate-[stIn_.2s_ease-out_both] motion-reduce:animate-none';
 
 const I = ({ d, size = 18 }: { d: string; size?: number }) => (
   <svg aria-hidden width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
 );
-const Chevron = () => <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="rgba(255,255,255,.5)" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6l6 6-6 6" /></svg>;
 const Text = ({ t, d }: { t: string; d: React.ReactNode }) => (
-  <div className="flex min-w-0 flex-1 flex-col gap-0.75"><span className={RT}>{t}</span><span className={RD}>{d}</span></div>
+  <span className="min-w-0 flex-1"><b className="block text-[16px]">{t}</b><span className={ROW_NOTE}>{d}</span></span>
 );
 
 function Switch({ on, label, onFlip }: { on: boolean; label: string; onFlip: () => void }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={onFlip}
-            className={`relative h-6.5 w-11 shrink-0 cursor-pointer rounded-full transition-colors ${on ? 'bg-coral' : 'bg-white/14'}`}>
-      <span className="absolute left-0.75 top-0.75 h-5 w-5 rounded-full bg-white shadow-card transition-transform duration-200 ease-out motion-reduce:transition-none"
-            style={{ transform: on ? 'translateX(18px)' : 'none' }} />
+            className={`h-7 w-12 shrink-0 cursor-pointer rounded-full p-0.75 transition-colors ${on ? 'bg-coral' : 'bg-[#3a3335]'}`}>
+      <i className={`block h-5.5 w-5.5 rounded-full bg-ink transition-transform duration-260 ease-out motion-reduce:transition-none ${on ? 'translate-x-5' : ''}`} />
     </button>
   );
 }
-
-function Seg<T extends string>({ label, value, options, onPick, role = 'radio' }: {
-  label: string; value: T; options: [T, string][]; onPick: (v: T) => void; role?: 'radio' | 'tab';
-}) {
-  return (
-    <div role={role === 'radio' ? 'radiogroup' : 'tablist'} aria-label={label} className="flex w-fit shrink-0 gap-0.5 rounded-control bg-white/6 p-0.75">
-      {options.map(([v, l]) => (
-        <button key={v} type="button" role={role} aria-checked={role === 'radio' ? value === v : undefined} aria-selected={role === 'tab' ? value === v : undefined}
-                onClick={() => onPick(v)}
-                className={`h-7.5 cursor-pointer rounded-control px-3 text-meta font-bold transition-colors ${value === v ? 'bg-white text-ground' : 'text-white/75 hover:text-ink'}`}>
-          {l}
-        </button>
-      ))}
-    </div>
-  );
-}
-
-const Crumb = ({ to, children }: { to: () => void; children: React.ReactNode }) => (
-  <button type="button" onClick={to} className="mb-2.5 inline-flex w-fit cursor-pointer items-center gap-1.5 text-[13px] font-bold text-white/65 hover:text-white focus-visible:outline-2 focus-visible:outline-white">
-    <I d="M15 6l-6 6 6 6" size={15} /> {children}
-  </button>
-);
 
 const ago = (iso: string) => {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
@@ -287,53 +263,52 @@ export default function SettingsPage() {
   const account = (
     <>
       <h2 className={H}>Account</h2>
-      <div className="flex flex-col gap-3.5">
-        <div className={CARD}>
-          <div className={ROW}>
+        <div className={GROUP}>
+          <div className={GROUP_ROW}>
             <Text t="Email" d={me?.email || '…'} />
-            <button type="button" className={BTN} onClick={() => { setEmailOpen(o => !o); setNewEmail(''); setEmailPw(''); }}>{emailOpen ? 'Close' : 'Change'}</button>
+            <button type="button" className={EDGE} onClick={() => { setEmailOpen(o => !o); setNewEmail(''); setEmailPw(''); }}>{emailOpen ? 'Close' : 'Change'}</button>
           </div>
           {emailOpen && (
-            <form className={`flex flex-col gap-3 px-4.5 pb-4.5 pt-1 ${IN_ANIM}`} onSubmit={e => { e.preventDefault(); if (emailOk) ask({ kind: 'email' }); }}>
+            <form className={`${FORM} ${IN_ANIM}`} onSubmit={e => { e.preventDefault(); if (emailOk) ask({ kind: 'email' }); }}>
               <label className={LBL}>New email<input className={IN} type="email" autoComplete="email" value={newEmail} onChange={e => setNewEmail(e.target.value.trim())} placeholder="you@example.com" /></label>
               <label className={LBL}>Current password<input className={IN} type="password" autoComplete="current-password" value={emailPw} onChange={e => setEmailPw(e.target.value)} placeholder="••••••••" /></label>
               <span className={RD}>We’ll send a code to the new address, and a heads-up to the old one.</span>
-              <div className="flex justify-end gap-2">
-                <button type="button" className={BTN} onClick={() => setEmailOpen(false)}>Cancel</button>
-                <button type="submit" aria-disabled={!emailOk} className={`${MAIN} ${emailOk ? '' : OFF}`}>Send code</button>
+              <div className="flex gap-2.5">
+                <button type="button" className={EDGE} onClick={() => setEmailOpen(false)}>Cancel</button>
+                <button type="submit" aria-disabled={!emailOk} className={`${CORAL} ${emailOk ? '' : OFF}`}>Send code</button>
               </div>
             </form>
           )}
           {pending && (
-            <form className={`flex flex-col gap-3 px-4.5 pb-4.5 pt-1 ${IN_ANIM}`} onSubmit={e => { e.preventDefault(); void confirmCode(); }}>
+            <form className={`${FORM} ${IN_ANIM}`} onSubmit={e => { e.preventDefault(); void confirmCode(); }}>
               <div className={LBL}>
                 <span key={step}>
-                  {step === 'new' ? <>Enter the 6-digit code we sent to <b className="text-white">{pending}</b></>
-                    : <>One more: enter the code we sent to your current address, <b className="text-white">{me?.email}</b></>}
+                  {step === 'new' ? <>Enter the 6-digit code we sent to <b className="text-ink">{pending}</b></>
+                    : <>One more: enter the code we sent to your current address, <b className="text-ink">{me?.email}</b></>}
                 </span>
-                <CodeBoxes code={code} setCode={setCode} focusWhen={!!pending && step !== null} className="h-13 rounded-control bg-sunk text-title" />
+                <CodeBoxes code={code} setCode={setCode} focusWhen={!!pending && step !== null} className="mt-2 h-13 rounded-[9px] bg-[#1a1617] text-title" />
               </div>
-              {codeErr && <p role="alert" className="m-0 text-meta font-bold text-coral-soft">{codeErr}</p>}
+              {codeErr && <p role="alert" className="text-[14px] font-bold text-coral-soft">{codeErr}</p>}
               <span className={RD}>Your email doesn’t change until you enter it. The code expires in an hour.</span>
-              <div className="flex justify-end gap-2">
-                <button type="button" className={BTN} onClick={() => { setPending(''); setStep('new'); setCode(EMPTY_CODE); }}>Cancel</button>
-                <button type="submit" aria-disabled={!code.every(Boolean) || codeBusy} className={`${MAIN} ${code.every(Boolean) && !codeBusy ? '' : OFF}`}>
+              <div className="flex gap-2.5">
+                <button type="button" className={EDGE} onClick={() => { setPending(''); setStep('new'); setCode(EMPTY_CODE); }}>Cancel</button>
+                <button type="submit" aria-disabled={!code.every(Boolean) || codeBusy} className={`${CORAL} ${code.every(Boolean) && !codeBusy ? '' : OFF}`}>
                   {codeBusy ? 'Checking…' : 'Confirm'}
                 </button>
               </div>
             </form>
           )}
-          <div className={ROW}>
+          <div className={GROUP_ROW}>
             <Text t="Password" d="Changing it signs you out everywhere else." />
-            <button type="button" className={BTN} onClick={() => { setPwOpen(o => !o); setPwCur(''); setPwNew(''); setPwAgain(''); }}>{pwOpen ? 'Close' : 'Change'}</button>
+            <button type="button" className={EDGE} onClick={() => { setPwOpen(o => !o); setPwCur(''); setPwNew(''); setPwAgain(''); }}>{pwOpen ? 'Close' : 'Change'}</button>
           </div>
           {pwOpen && (
-            <form className={`flex flex-col gap-3 px-4.5 pb-4.5 pt-1 ${IN_ANIM}`} onSubmit={e => { e.preventDefault(); if (pwOk) ask({ kind: 'password' }); }}>
+            <form className={`${FORM} ${IN_ANIM}`} onSubmit={e => { e.preventDefault(); if (pwOk) ask({ kind: 'password' }); }}>
               <label className={LBL}>Current password<input className={IN} type="password" autoComplete="current-password" value={pwCur} onChange={e => setPwCur(e.target.value)} /></label>
               <label className={LBL}>New password<input className={IN} type="password" autoComplete="new-password" value={pwNew} onChange={e => setPwNew(e.target.value)} /></label>
-              <div className="flex items-center gap-2.5">
-                <div className="flex flex-1 gap-1" aria-hidden>
-                  {[1, 2, 3, 4].map(i => <span key={i} className="h-1 flex-1 rounded-sm transition-colors" style={{ background: i <= str ? STR[str][1] : 'rgba(255,255,255,.1)' }} />)}
+              <div className="flex w-full max-w-100 items-center gap-2.5">
+                <div className="flex flex-1 gap-1.5" aria-hidden>
+                  {[1, 2, 3, 4].map(i => <span key={i} className="h-1.25 flex-1 rounded-sm transition-colors" style={{ background: i <= str ? STR[str][1] : 'rgba(244,239,234,.14)' }} />)}
                 </div>
                 <span aria-live="polite" className={`${RD} min-w-17.5 text-right`} style={{ color: STR[str][1] }}>{pwNew && pwNew.length < 8 ? 'Too short' : STR[str][0]}</span>
               </div>
@@ -341,87 +316,56 @@ export default function SettingsPage() {
                 <input className={`${IN} ${pwMismatch ? 'border-coral-soft' : ''}`} type="password" autoComplete="new-password" aria-invalid={pwMismatch}
                        aria-describedby={pwMismatch ? 'pw-mismatch' : undefined} value={pwAgain} onChange={e => setPwAgain(e.target.value)} />
               </label>
-              {pwMismatch && <p id="pw-mismatch" role="alert" className="m-0 text-meta font-bold text-coral-soft">The passwords don’t match.</p>}
+              {pwMismatch && <p id="pw-mismatch" role="alert" className="text-[14px] font-bold text-coral-soft">The passwords don’t match.</p>}
               <span className={RD}>At least 8 characters. Changing it signs you out everywhere else.</span>
-              <div className="flex justify-end gap-2">
-                <button type="button" className={BTN} onClick={() => setPwOpen(false)}>Cancel</button>
-                <button type="submit" aria-disabled={!pwOk} className={`${MAIN} ${pwOk ? '' : OFF}`}>Change password</button>
+              <div className="flex gap-2.5">
+                <button type="button" className={EDGE} onClick={() => setPwOpen(false)}>Cancel</button>
+                <button type="submit" aria-disabled={!pwOk} className={`${CORAL} ${pwOk ? '' : OFF}`}>Change password</button>
               </div>
             </form>
           )}
-          <div className={ROW}>
+          <div className={GROUP_ROW}>
             <Text t="Log out" d="Sign out of RateAnything on this device." />
-            <button type="button" className={BTN} onClick={() => ask({ kind: 'logout' })}><I d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" size={15} /> Log out</button>
+            <button type="button" className={EDGE} onClick={() => ask({ kind: 'logout' })}>Log out</button>
           </div>
         </div>
-        <div className={SUB}>Where you’re signed in</div>
-        <div className={CARD}>
-          {devices === null && <div className={ROW}><span className={RD}>Loading…</span></div>}
+        <div className={HEAD}><h3 className="text-[18px] font-bold">Where you’re signed in</h3>{others.length > 0 && <button type="button" className={LINK} onClick={() => ask({ kind: 'others' })}>Log out everywhere else</button>}</div>
+        <div className={GROUP}>
+          {devices === null && <div className={GROUP_ROW}><span className={RD}>Loading…</span></div>}
           {devices?.map(d => (
-            <div key={d.id} className={ROW}>
-              <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-card bg-white/6 text-white/80"><I d={DEV_ICON[d.kind]} size={20} /></span>
-              <Text t={d.name} d={<span className={d.current ? 'text-mint' : undefined}>{d.current ? 'Active now' : ago(d.lastUsed)}</span>} />
+            <div key={d.id} className={GROUP_ROW}>
+              <span className="text-ink/70"><I d={DEV_ICON[d.kind]} size={20} /></span>
+              <Text t={d.name} d={<span className={d.current ? 'text-[#bff0d2]' : undefined}>{d.current ? 'Active now' : ago(d.lastUsed)}</span>} />
               {d.current
-                ? <span className={`${RD} font-bold text-mint`}>This device</span>
-                : <button type="button" className={BTN} onClick={() => ask({ kind: 'device', dev: d })}>Log out</button>}
+                ? <b className="text-[14px] text-[#bff0d2]">This device</b>
+                : <button type="button" className={EDGE} onClick={() => ask({ kind: 'device', dev: d })}>Log out</button>}
             </div>
           ))}
-          {others.length > 0 && (
-            <div className={`${ROW} justify-end`}>
-              <button type="button" className={`${BTN} border-coral/45 text-coral-soft hover:border-coral/70 hover:bg-coral/8`} onClick={() => ask({ kind: 'others' })}>
-                Log out all other devices
-              </button>
-            </div>
-          )}
         </div>
-      </div>
     </>
   );
 
   const privacy = me && (
     <>
-      <h2 className={H}>Privacy &amp; safety</h2>
-      <div className="flex flex-col gap-3.5">
-        <div className={CARD}>
-          <div className={`${ROW} items-start`}>
-            <Text t="Who can see your profile" d={VIS.find(v => v[0] === me.visibility)![2]} />
-            <Seg label="Who can see your profile" value={me.visibility} options={VIS.map(([k, l]) => [k, l])}
-                 onPick={v => void patch({ visibility: v }, () => saveProfile(me.id, { visibility: v }))} />
-          </div>
-          {me.visibility === 'private' && (
-            <div role="note" className={`mx-4.5 mb-4 flex items-start gap-2.5 rounded-card border border-gold/25 bg-gold/8 px-3.5 py-3 text-meta text-white/80 ${IN_ANIM}`}>
-              <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--color-gold)" strokeWidth="2" strokeLinecap="round" className="mt-px shrink-0"><circle cx="12" cy="12" r="9" /><path d="M12 7.5v5.5M12 16.5h.01" /></svg>
-              <span>Your friends won’t be able to see you anymore. Your diary, reviews and shelves disappear for everyone, and you won’t show up in their feeds.</span>
-            </div>
-          )}
-          <div className={`${ROW} items-start`}>
-            <Text t="Who can send you friend requests" d="Requests from anyone else are blocked quietly." />
-            <Seg label="Who can send you friend requests" value={me.req} options={REQ}
-                 onPick={v => void patch({ req: v }, () => savePrivacy(me.id, { friend_requests: v }))} />
-          </div>
-          <div className={ROW}>
-            <Text t="Show my activity to friends" d="Your ratings and Top 4 picks appear in friends’ notifications." />
-            <Switch on={me.share} label="Show my activity to friends" onFlip={() => void patch({ share: !me.share }, () => savePrivacy(me.id, { share_activity: !me.share }))} />
-          </div>
+      <h2 className={H}>Privacy and safety</h2>
+      <div className={GROUP}>
+        <div className={GROUP_ROW}>
+          <Text t="Who can see your profile" d={VIS.find(v => v[0] === me.visibility)![2]} />
+          <Seg label="Who can see your profile" value={me.visibility} options={VIS_OPTS}
+               onPick={v => void patch({ visibility: v }, () => saveProfile(me.id, { visibility: v }))} />
         </div>
-        <div className={CARD}>
-          <button type="button" className={`${ROW} cursor-pointer transition-colors hover:bg-white/3.5`} onClick={() => go('privacy', 'blocked')}>
-            <Text t="Blocked & muted" d="People you’ve hidden, and how to undo it." />
-            <Chevron />
-          </button>
+        <div className={GROUP_ROW}>
+          <Text t="Who can send you friend requests" d={REQ.find(r => r[0] === me.req)![2]} />
+          <Seg label="Who can send you friend requests" value={me.req} options={REQ_OPTS}
+               onPick={v => void patch({ req: v }, () => savePrivacy(me.id, { friend_requests: v }))} />
+        </div>
+        <div className={GROUP_ROW}>
+          <Text t="Show my activity to friends" d="Your ratings and top 4 picks appear in friends’ notifications." />
+          <Switch on={me.share} label="Show my activity to friends" onFlip={() => void patch({ share: !me.share }, () => savePrivacy(me.id, { share_activity: !me.share }))} />
         </div>
       </div>
-    </>
-  );
-
-  const blocked = (
-    <>
-      <Crumb to={() => go('privacy')}>Privacy &amp; safety</Crumb>
-      <h2 className={H}>Blocked &amp; muted</h2>
-      <div className={`${CARD} px-4.5 py-4`}>
-        <HiddenList say={(text, undo) => say(text, undo)} />
-      </div>
-      <p className={`${RD} mt-3.5 px-0.5`}>To mute or block someone, use the ⋯ on their profile or on anything they post.</p>
+      <div className={HEAD}><h3 className="text-[18px] font-bold">Blocked and muted</h3></div>
+      <HiddenList say={(text, undo) => say(text, undo)} />
     </>
   );
 
@@ -429,36 +373,33 @@ export default function SettingsPage() {
   const notifications = me && (
     <>
       <h2 className={H}>Notifications</h2>
-      <div className="flex flex-col gap-3.5">
-        <div className={CARD}>
+        <div className={`${GROUP} ${me.prefs.paused ? 'opacity-45' : ''}`}>
           {NOTIFS.map(([k, t, d]) => (
-            <div key={k} className={ROW}>
+            <div key={k} className={GROUP_ROW}>
               <Text t={t} d={d} />
               <Switch on={me.prefs[k] && !me.prefs.paused} label={`${t} in app`} onFlip={() => setPrefs({ ...me.prefs, [k]: !me.prefs[k] })} />
             </div>
           ))}
         </div>
-        <div className={CARD}>
-          <div className={ROW}>
+        <div className={GROUP}>
+          <div className={GROUP_ROW}>
             <Text t="Pause all notifications" d="Nothing in the app until you turn this off." />
             <Switch on={me.prefs.paused} label="Pause all notifications" onFlip={() => setPrefs({ ...me.prefs, paused: !me.prefs.paused })} />
           </div>
         </div>
-      </div>
     </>
   );
 
   const data = (
     <>
       <h2 className={H}>Your data</h2>
-      <div className="flex flex-col gap-3.5">
-        <div className={CARD}>
-          <div className={ROW}>
+        <div className={GROUP}>
+          <div className={GROUP_ROW}>
             <Text t="Download your data" d={
               exp === 'ready' ? 'Ready. Everything as JSON, and your library as CSV.'
               : exp === 'busy' ? 'We’re packing it up.'
               : 'A copy of your ratings, reviews, shelves, diary and friends.'} />
-            {exp === 'idle' && <button type="button" className={BTN} onClick={() => void startExport()}>Request download</button>}
+            {exp === 'idle' && <button type="button" className={EDGE} onClick={() => void startExport()}>Request download</button>}
             {exp === 'busy' && (
               <span className={`${RD} flex items-center gap-2`}>
                 <span aria-hidden className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white/70 border-r-transparent motion-reduce:animate-none" /> Preparing…
@@ -466,50 +407,41 @@ export default function SettingsPage() {
             )}
             {exp === 'ready' && exported.current && (
               <span className="flex gap-2">
-                <button type="button" className={MAIN} onClick={() => download(`rateanything-${me?.username}.json`, JSON.stringify(exported.current, null, 2), 'application/json')}>Download .json</button>
-                <button type="button" className={BTN} onClick={() => download(`rateanything-${me?.username}-library.csv`, toCsv(exported.current!.library), 'text/csv')}>.csv</button>
+                <button type="button" className={CORAL} onClick={() => download(`rateanything-${me?.username}.json`, JSON.stringify(exported.current, null, 2), 'application/json')}>Download .json</button>
+                <button type="button" className={EDGE} onClick={() => download(`rateanything-${me?.username}-library.csv`, toCsv(exported.current!.library), 'text/csv')}>.csv</button>
               </span>
             )}
           </div>
         </div>
-        <div className={CARD}>
-          <div className={ROW}>
+        <div className={GROUP}>
+          <div className={GROUP_ROW}>
             <Text t="Delete your account" d="Deletes everything straight away: ratings, reviews, shelves, diary and friends. This can’t be undone." />
-            <button type="button" className={`${BTN} text-coral-soft`} onClick={() => ask({ kind: 'delete' })}>Delete account…</button>
+            <button type="button" className={`${EDGE} text-coral-soft`} onClick={() => ask({ kind: 'delete' })}>Delete account…</button>
           </div>
         </div>
-      </div>
     </>
   );
 
   const doc = sub && sub in DOCS ? (sub as DocKey) : null;
   const about = doc ? (
     <div className={IN_ANIM} key={doc}>
-      <Crumb to={() => go('about')}>About</Crumb>
+      <button type="button" onClick={() => go('about')} className={`${LINK} mb-4.5`}>‹ About</button>
       <LegalDoc which={doc} onLink={to => (to === 'data' ? go('data') : go('about', to))} />
     </div>
   ) : (
     <>
       <h2 className={H}>About</h2>
-      <div className="flex flex-col gap-3.5">
-        <div className={CARD}>
-          {ABOUT.map(([k, icon, meta]) => (
-            <button key={k} type="button" onClick={() => go('about', k)}
-                    className={`${ROW} cursor-pointer transition-colors hover:bg-white/3.5`}>
-              <span aria-hidden className="flex h-9 w-9 shrink-0 items-center justify-center rounded-card bg-white/6 text-white/80"><I d={icon} /></span>
-              <span className={`${RT} flex-1`}>{DOCS[k].title}</span>
+        <div className={GROUP}>
+          {ABOUT.map(([k, meta]) => (
+            <button key={k} type="button" onClick={() => go('about', k)} className={`${GROUP_ROW} group min-h-16.5! cursor-pointer`}>
+              <b className="flex-1 text-[16px] underline-offset-4 group-hover:underline">{DOCS[k].title}</b>
               <span className={RD}>{meta || DOCS[k].meta.replace('Last updated', 'Updated')}</span>
-              <Chevron />
+              <span aria-hidden className="text-[22px] text-ink/60">›</span>
             </button>
           ))}
         </div>
-        <div className="flex items-center justify-between gap-3 px-1 pt-1">
-          <div className="flex flex-col gap-0.5">
-            <span className={RD}>RateAnything {pkg.version}</span>
-            {updMsg && (
-              <span className={`text-micro ${upd === 'error' ? 'text-coral-soft' : 'text-white/55'}`}>{updMsg}</span>
-            )}
-          </div>
+        <div className={HEAD}>
+          <span role="status" className={`text-[15px] ${upd === 'error' ? 'text-coral-soft' : 'text-ink/62'}`}>{updMsg || `RateAnything ${pkg.version}`}</span>
           <button
             type="button"
             disabled={upd === 'checking'}
@@ -528,19 +460,18 @@ export default function SettingsPage() {
                 setUpdMsg(res.message);
               }
             }}
-            className="cursor-pointer rounded-control border border-white/14 bg-white/4 px-3 py-1.5 text-micro font-bold text-white/85 transition-colors hover:bg-white/10 disabled:opacity-50"
+            className={EDGE}
           >
             {upd === 'checking' ? 'Checking…' : 'Check for updates'}
           </button>
         </div>
-      </div>
     </>
   );
 
-  const body = loadErr ? <p className="text-body text-coral-soft">{loadErr}</p>
+  const body = loadErr ? <p className="text-[16px] text-coral-soft">{loadErr}</p>
     : sec === 'account' ? account
     : !me ? <p className={RD}>Loading…</p>
-    : sec === 'privacy' ? (sub === 'blocked' ? blocked : privacy)
+    : sec === 'privacy' ? privacy
     : sec === 'notifications' ? notifications
     : sec === 'data' ? data
     : about;
@@ -548,19 +479,21 @@ export default function SettingsPage() {
   return (
     <>
       <HiddenRail label="Back to profile" onBack={() => (opener === 'profile' ? navigate(-1) : navigate('/profile'))} />
-      <div className="grid h-full grid-cols-[240px_minmax(0,1fr)] overflow-y-auto bg-ground text-white scrollbar-thin">
-        <nav aria-label="Settings sections" className="sticky top-0 flex h-full flex-col gap-0.5 self-start border-r border-white/7 py-10 pl-8.5 pr-4">
-          <span className="px-3 pb-4.5 text-title font-extrabold">Settings</span>
-          {SECS.map(([k, l, icon]) => (
-            <button key={k} type="button" aria-current={sec === k ? 'page' : undefined} onClick={() => go(k)}
-                    className={`flex h-10.5 cursor-pointer items-center gap-3 rounded-card px-3 text-left text-meta font-bold transition-colors ${
-                      sec === k ? 'bg-white/8 text-ink shadow-[inset_3px_0_0_var(--color-coral)]' : 'text-white/65 hover:bg-white/4 hover:text-ink'}`}>
-              <I d={icon} /> {l}
-            </button>
-          ))}
-        </nav>
-        <main className="px-14 pb-30 pt-10">
-          <div key={`${sec}/${sub ?? ''}`} className={`max-w-170 ${IN_ANIM}`}>{body}</div>
+      <div className="grid h-full grid-cols-[270px_minmax(0,1fr)] overflow-y-auto bg-ground text-ink scrollbar-thin max-[1180px]:grid-cols-[216px_minmax(0,1fr)]">
+        <aside className="sticky top-0 h-full border-r border-ink/9 pb-6 pl-11.5 pr-5.5 pt-9 max-[1180px]:pl-9 max-[1180px]:pr-2 max-[1180px]:pt-7 [&_svg]:shrink-0">
+          <h1 className="mb-6 text-[27px] font-bold leading-tight tracking-[-0.02em]">Settings</h1>
+          <nav aria-label="Settings" className="-ml-3.5 flex flex-col gap-0.75">
+            {SECS.map(([k, l, icon]) => (
+              <button key={k} type="button" aria-current={sec === k ? 'page' : undefined} onClick={() => go(k)}
+                      className={`flex h-11 cursor-pointer items-center gap-[13px] whitespace-nowrap rounded-card px-3.5 text-left text-[15px] font-bold transition-colors ${
+                        sec === k ? 'bg-[#221d1e] text-ink [&_svg]:text-coral' : 'text-ink/66 hover:text-ink'}`}>
+                <I d={icon} size={19} /> {l}
+              </button>
+            ))}
+          </nav>
+        </aside>
+        <main className="min-w-0 px-14 pb-20 pt-10 max-[1180px]:px-7">
+          <div key={`${sec}/${sub ?? ''}`} className={`max-w-190 ${IN_ANIM}`}>{body}</div>
         </main>
       </div>
 
@@ -600,29 +533,28 @@ function Confirm({ modal, email, newEmail, others, username, delName, setDelName
   const blocked = busy || (modal.kind === 'delete' && (delName.trim().toLowerCase() !== username || !delPw));
 
   return (
-    <div className="fixed inset-0 z-60 flex items-center justify-center p-4">
-      <div aria-hidden className="absolute inset-0 animate-[stFade_.15s_ease-out_both] bg-scrim/70 motion-reduce:animate-none" onClick={onClose} />
+    <div className="fixed inset-x-0 bottom-0 top-7 z-60 flex items-center justify-center p-4">
+      <div aria-hidden className="absolute inset-0 animate-[stFade_.15s_ease-out_both] bg-[rgba(9,7,8,.78)] motion-reduce:animate-none" onClick={onClose} />
       <div ref={panel} role="alertdialog" aria-modal="true" aria-labelledby="st-mt"
-           className="relative flex w-full flex-col gap-3.5 rounded-panel border border-white/12 bg-raised p-6 text-ink shadow-lifted animate-[stIn_.18s_ease-out_both] motion-reduce:animate-none"
-           style={{ maxWidth: c.l.length ? 460 : 420 }}>
-        <h3 id="st-mt" className="m-0 text-title font-extrabold">{c.t}</h3>
+           className={PANEL} style={{ width: 520 }}>
+        <h3 id="st-mt" className="text-[26px] font-bold leading-[1.15] tracking-[-0.02em] [overflow-wrap:anywhere]">{c.t}</h3>
         {c.l.length > 0 && (
-          <ul className="m-0 flex list-none flex-col gap-2 p-0 text-meta leading-[1.45] text-white/75">
-            {c.l.map(t => <li key={t} className="flex gap-2.5"><span aria-hidden className="mt-2 h-1.25 w-1.25 shrink-0 rounded-[1px] bg-white/40" />{t}</li>)}
+          <ul className="flex flex-col gap-2 text-[16px] leading-[1.45] text-ink/78">
+            {c.l.map(t => <li key={t} className="flex gap-2.5"><span aria-hidden className="mt-2.5 h-1 w-1 shrink-0 rounded-full bg-ink/50" />{t}</li>)}
           </ul>
         )}
         {modal.kind === 'delete' && (
           <>
-            <label className={LBL}><span>Type <b className="text-ink">{username}</b> to confirm</span>
+            <label className={`${LBL} max-w-none`}><span>Type <b className="text-ink">{username}</b> to confirm</span>
               <input className={IN} type="text" autoComplete="off" spellCheck={false} value={delName} onChange={e => setDelName(e.target.value)} />
             </label>
-            <label className={LBL}>Password<input className={IN} type="password" autoComplete="current-password" value={delPw} onChange={e => setDelPw(e.target.value)} /></label>
+            <label className={`${LBL} max-w-none`}>Password<input className={IN} type="password" autoComplete="current-password" value={delPw} onChange={e => setDelPw(e.target.value)} /></label>
           </>
         )}
-        {error && <p role="alert" className="m-0 text-meta font-bold text-coral-soft">{error}</p>}
-        <div className="mt-1 flex justify-end gap-2">
-          <button type="button" className={BTN} onClick={onClose}>{c.no ?? 'Cancel'}</button>
-          <button type="button" aria-disabled={blocked} className={`${MAIN} ${blocked ? OFF : ''}`} onClick={() => !blocked && onConfirm()}>
+        {error && <p role="alert" className="text-[14px] font-bold text-coral-soft">{error}</p>}
+        <div className="flex justify-end gap-2.5">
+          <button type="button" className={EDGE} onClick={onClose}>{c.no ?? 'Cancel'}</button>
+          <button type="button" aria-disabled={blocked} className={`${CORAL} ${blocked ? OFF : ''}`} onClick={() => !blocked && onConfirm()}>
             {busy ? 'Working…' : c.a}
           </button>
         </div>

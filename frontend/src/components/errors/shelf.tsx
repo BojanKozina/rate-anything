@@ -1,50 +1,109 @@
 /**
- * The "living books" every error page stands on: four books, a gap, three books, a
- * shelf bar. Each page decides what goes in the gap and how the books behave.
+ * The living shelf every error page stands on: spines packed out from a gap to both
+ * edges of the window. Each page picks its scene and its phase; how the books behave
+ * in each lives in index.css under `.es`.
  */
 import { useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
+import { cachedLibrary } from '@/features/library/api';
 
-export type Side = 'L' | 'R';
-/** One book as drawn. `i` counts out from the far end on the left (L3 sits by the gap)
- *  and out from the gap on the right (R0 sits by it). */
-export type Base = { key: string; side: Side; i: number; w: number; h: number; bg: string };
-export type Face = 'open' | 'half' | 'x' | 'shut' | 'blind' | null;
-export type Pose = {
-  face?: Face;
-  sweat?: boolean;
-  zzz?: boolean;
-  /** For the z's, so the books don't snore in unison. */
-  zDelay?: number;
-  style?: CSSProperties;
-};
+export type Scene = '404' | '500' | '429' | '503' | 'private' | 'offline' | 'update' | 'suspended';
+/** Width of the gap in the middle, where the scene plays. */
+const GAP: Record<Scene, number> = { 404: 560, 500: 560, 429: 380, 503: 340, private: 440, offline: 370, update: 164, suspended: 460 };
 
-const HUE = [220, 24, 275]; // games, movies, books
-const rnd = (n: number) => Math.floor(Math.random() * n);
-const colour = () => `hsl(${HUE[rnd(3)] + rnd(30)} ${26 + rnd(16)}% ${24 + rnd(12)}%)`;
-const make = (side: Side, n: number): Base[] =>
-  Array.from({ length: n }, (_, i) => ({ key: side + i, side, i, w: 22 + rnd(13), h: 140 + rnd(35), bg: colour() }));
+type Kind = 'game' | 'movie' | 'book';
+/** Signed out or a new account: there is no library to take titles from. */
+const STOCK: [string, Kind][] = [
+  ...['Hades', 'Portal 2', 'Celeste', 'Hollow Knight', 'Outer Wilds', 'Prey', 'Soma', 'Factorio', 'Dishonored 2', 'Pentiment', 'Subnautica', 'Darkwood', 'Dying Light', 'The Witness'].map(t => [t, 'game'] as [string, Kind]),
+  ...['Arrival', 'Parasite', 'Drive', 'Her', 'Interstellar', 'Tenet', 'Stalker', 'Knives Out', 'The Prestige', 'Isle of Dogs', 'Children of Men', 'Seven Samurai', 'Snowpiercer'].map(t => [t, 'movie'] as [string, Kind]),
+  ...['Dune', 'The Road', 'Piranesi', 'Hyperion', 'Neuromancer', 'Solaris', 'Red Rising', 'Mistborn', 'House of Leaves', 'Swan Song', 'Station Eleven', 'Project Hail Mary', 'The Stranger'].map(t => [t, 'book'] as [string, Kind])
+];
+const TINTS = ['#24485a', '#5a2d1c', '#3c2a52', '#264a30', '#561f26', '#2b3a52', '#57492f', '#38363b', '#1f4f4c', '#5c3a1b', '#26335a', '#5a5a50'];
 
-/** The books with faces. */
-export const EYED: Record<string, boolean> = { L1: true, L3: true, R0: true, R2: true };
-/** Distance from the gap: 0 for the two books either side of it. */
-export const near = (b: Base) => (b.side === 'L' ? 3 - b.i : b.i);
+type Spine = { title: string; kind: Kind | 'bouncer'; face: 'eyes' | 'blind' | 'brow' | null; lean: '' | 'true' | 'two' | 'bnc'; style: CSSProperties };
 
-/** Pupils follow the pointer across the whole window, at most ±2px by ±1.6px. Written
- *  to CSS variables on the shelf, so moving the mouse re-renders nothing. */
+const hash = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7);
+const SIN = Math.sin((17 * Math.PI) / 180), COS = Math.cos((17 * Math.PI) / 180);
+
+function pack(k: Scene): Spine[] {
+  const mine = cachedLibrary().filter(i => i.title.length < 26).map(i => [i.title, i.type] as [string, Kind]);
+  const pool = [...new Map([...mine, ...STOCK])].map(t => [Math.random(), t] as const).sort((a, b) => a[0] - b[0]).slice(0, 90).map(x => x[1]);
+  // out to the edge of the screen, so making the window bigger never shows a bare board
+  const reach = Math.max(screen.width, innerWidth) / 2 / 0.7;
+  const out: Spine[] = [];
+  let next = 0;
+
+  const book = () => {
+    const [title, kind] = pool[next++ % pool.length];
+    const h = hash(title);
+    const w = kind === 'book' ? 38 + (h % 20) : kind === 'movie' ? 38 : 52 + (h % 8);
+    const height = kind === 'book' ? 246 + ((h >>> 5) % 66) : kind === 'movie' ? 278 : 300 + ((h >>> 5) % 22);
+    return { title, kind, w, height, bg: TINTS[h % TINTS.length] };
+  };
+  const face = (i: number): Spine['face'] =>
+    k === '404' && i < 3 ? (i === 1 ? null : 'blind')
+    : (i * 7 + Math.floor(Math.random() * 3)) % 5 < 2 ? (k === '404' ? 'blind' : 'eyes') : null;
+  const put = (b: ReturnType<typeof book> | { title: ''; kind: 'bouncer'; w: number; height: number; bg: string }, left: number, side: number, i: number, lean: Spine['lean'], f: Spine['face'], tx = 0) =>
+    out.push({
+      title: b.title, kind: b.kind, face: f, lean,
+      style: {
+        left: `calc(50% + ${left.toFixed(1)}px)`, width: b.w, height: b.height, background: b.bg,
+        '--ac': 'rgba(255,255,255,.4)', '--i': i, '--s': side, '--w': b.w, '--r': Math.random().toFixed(2), '--tx': tx.toFixed(1),
+        '--po': (k === '404' ? side > 0 : side < 0) ? '0%' : '100%'
+      } as CSSProperties
+    });
+
+  for (const side of [-1, 1]) {
+    let x = (side * GAP[k]) / 2;
+    let i = 0;
+    if (side > 0 && k === 'private') {
+      put({ title: '', kind: 'bouncer', w: 92, height: 384, bg: '#2a2326' }, x, 1, 0, 'bnc', 'brow');
+      x += 96;
+      i = 1;
+    }
+    // the five either side of a 500 fall like dominoes, so they need room to lie in
+    const falling = k === '500' ? 5 : 0;
+    const run: [ReturnType<typeof book>, number, number][] = [];
+    while (Math.abs(x) < reach) {
+      const b = book();
+      if (falling && i === falling) b.height = 324;
+      const left = side > 0 ? x : x - b.w;
+      if (i < falling) run.push([b, left, i]);
+      else put(b, left, side, i, k === '404' && i === 0 ? 'true' : k === '404' && i === 1 ? 'two' : '', face(i));
+      x += side * (b.w + 2);
+      i++;
+      if (falling && i === falling) {
+        x += side * (b.height * SIN + 6);
+        let shift = 0;
+        for (const [fb, at, n] of run.reverse()) {
+          put(fb, at, side, n, 'true', n % 2 ? null : 'eyes', -side * shift);
+          shift += fb.w / COS - fb.w;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+export const Mug = ({ face }: { face: 'eyes' | 'blind' | 'brow' }) => (
+  <span className="es-mug" data-f={face}><i><b /></i><i><b /></i></span>
+);
+
+/** Every pupil follows the pointer. Written straight to the elements: moving the mouse re-renders nothing. */
 function useGaze() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     let frame = 0;
     const move = (e: PointerEvent) => {
-      cancelAnimationFrame(frame);
+      if (frame) return;
       frame = requestAnimationFrame(() => {
-        const el = ref.current;
-        if (!el) return;
-        const x = (e.clientX / innerWidth) * 2 - 1;
-        const y = (e.clientY / innerHeight) * 2 - 1;
-        el.style.setProperty('--px', `${Math.max(-2, Math.min(2, x * 2.4))}px`);
-        el.style.setProperty('--py', `${Math.max(-1.6, Math.min(1.6, y * 1.8))}px`);
+        frame = 0;
+        const eyes = [...(ref.current?.querySelectorAll<HTMLElement>('.es-mug i') ?? [])].map(el => [el, el.getBoundingClientRect()] as const);
+        for (const [el, r] of eyes) {
+          const dx = e.clientX - r.left - r.width / 2, dy = e.clientY - r.top - r.height / 2;
+          const d = Math.hypot(dx, dy) || 1, m = Math.min(3.2, d / 20);
+          (el.firstElementChild as HTMLElement).style.transform = `translate(${((dx / d) * m).toFixed(1)}px,${((dy / d) * m).toFixed(1)}px)`;
+        }
       });
     };
     addEventListener('pointermove', move);
@@ -56,88 +115,63 @@ function useGaze() {
   return ref;
 }
 
-export function Eyes({ face, h = 8, blink = 0 }: { face: Face; h?: number; blink?: number }) {
-  if (!face) return null;
-  if (face === 'blind') return <span className="es-blind" />;
-  if (face === 'x') return <span className="es-eyes es-xx"><span>×</span><span>×</span></span>;
-  if (face === 'shut') return <span className="es-eyes"><span className="es-shut" /><span className="es-shut" /></span>;
-  const eye = (
-    <span className="es-eye" style={{ height: face === 'half' ? 3 : h, animationDelay: `${blink}s` }}>
-      <span className="es-pupil" />
-    </span>
-  );
-  return <span className="es-eyes">{eye}{eye}</span>;
-}
-
-function Book({ b, pose }: { b: Base; pose: Pose }) {
-  return (
-    <span className="es-book" style={{ width: b.w, height: b.h, background: b.bg, transformOrigin: 'bottom center', ...pose.style }}>
-      {/* a per-book delay, fixed for the life of the page */}
-      <Eyes face={pose.face ?? null} blink={((b.key.charCodeAt(1) * 7 + b.w) % 40) / 10} />
-      {pose.sweat && <span className="es-sweat" />}
-      {pose.zzz && (
-        <>
-          <span className="es-z" style={{ animationDelay: `${pose.zDelay ?? 0}s` }}>z</span>
-          <span className="es-z es-z2" style={{ animationDelay: `${(pose.zDelay ?? 0) + 1.3}s` }}>z</span>
-        </>
-      )}
-    </span>
-  );
-}
-
-export function Shelf({ gap, pose, spacing = 9, after, className = '' }: {
-  gap: ReactNode;
-  pose: (b: Base, eyed: boolean) => Pose;
-  spacing?: number;
-  /** Something standing right of the gap, before the books (the bouncer). */
-  after?: ReactNode;
-  className?: string;
-}) {
-  // new colours on every visit, picked once per mount
-  const [books] = useState(() => ({ left: make('L', 4), right: make('R', 3) }));
+export function Shelf({ scene, phase = '', children }: { scene: Scene; phase?: '' | 'down' | 'ok' | 'wake' | 'open'; /** What stands in the gap. */ children?: ReactNode }) {
+  const [books] = useState(() => pack(scene));
   const ref = useGaze();
-  const draw = (b: Base) => <Book key={b.key} b={b} pose={pose(b, !!EYED[b.key])} />;
   return (
-    <div ref={ref} aria-hidden="true" className={`es-shelf relative flex flex-col items-center ${className}`}>
-      <div className="flex items-end px-4" style={{ gap: spacing }}>
-        {books.left.map(draw)}
-        {gap}
-        {after}
-        {books.right.map(draw)}
+    <div ref={ref} aria-hidden className="es" data-k={scene} data-p={phase}>
+      <div className="es-row">
+        {books.map((b, n) => (
+          <div key={n} className="es-bk" data-l={b.lean} data-m={b.kind} style={b.style}>
+            {b.face && <Mug face={b.face} />}
+            <span className="es-t text-white" style={{ top: b.face ? 56 : 24, lineHeight: `${b.style.width}px`, fontSize: Number(b.style.width) > 44 ? 18 : 15 }}>{b.title}</span>
+          </div>
+        ))}
+        <div className="es-gap" style={{ left: `calc(50% - ${GAP[scene] / 2}px)`, width: GAP[scene] }}>{children}</div>
       </div>
-      <span className="block h-2.25 w-[calc(100%+24px)] rounded-[3px] bg-[#221B1D]" />
+      <div className="es-board" />
     </div>
   );
 }
 
-/** The near-black doorman of the 403. */
-export function Bouncer({ aside }: { aside: boolean }) {
-  return (
-    <span
-      className="es-book es-bouncer"
-      style={{
-        width: 58, height: 176, background: '#171314', zIndex: 3, transformOrigin: 'bottom center',
-        transform: aside ? 'translateX(12px) rotate(6deg)' : 'none',
-        transition: 'transform .5s cubic-bezier(.34,1.3,.64,1)'
-      }}
-    >
-      <span className="es-brows"><span style={{ transform: 'rotate(22deg)' }} /><span style={{ transform: 'rotate(-22deg)' }} /></span>
-      <Eyes face="open" h={7} blink={1.7} />
-    </span>
-  );
-}
+export const Digits = ({ n }: { n: string }) => <span className="es-num">{[...n].map((d, i) => <b key={i}>{d}</b>)}</span>;
 
 /** Red velvet rope between two brass posts, across the bottom of the gap. */
-export function Rope({ open }: { open: boolean }) {
+export const Rope = () => (
+  <svg className="es-rope" viewBox="0 0 400 170" preserveAspectRatio="none">
+    <path className="es-cord" d="M22 34Q200 150 378 34" fill="none" stroke="#C94A4A" strokeWidth="9" strokeLinecap="round" />
+    <path d="M16 30h12v140H16zM372 30h12v140h-12z" fill="#C9A26B" />
+    <circle cx="22" cy="24" r="13" fill="#E2C48A" /><circle cx="378" cy="24" r="13" fill="#E2C48A" />
+  </svg>
+);
+
+/** The old set that has lost its signal. */
+export function Snow({ ok }: { ok: boolean }) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const c = canvas.current?.getContext('2d');
+    if (!c || ok) return;
+    const img = c.createImageData(130, 84);
+    const draw = () => {
+      for (let i = 0; i < img.data.length; i += 4) {
+        const v = Math.random() < 0.5 ? 10 : 40 + Math.random() * 190;
+        img.data[i] = img.data[i + 1] = img.data[i + 2] = v;
+        img.data[i + 3] = 255;
+      }
+      c.putImageData(img, 0, 0);
+    };
+    draw();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const t = setInterval(draw, 70);
+    return () => clearInterval(t);
+  }, [ok]);
   return (
-    <svg width="92" height="44" viewBox="0 0 92 44" aria-hidden="true" className="absolute -left-[1.5px] bottom-0.5 overflow-visible">
-      <g style={{ transformBox: 'view-box', transformOrigin: '8px 12px', transform: `rotate(${open ? 62 : 0}deg)`, transition: 'transform .45s cubic-bezier(.34,1.4,.64,1)' }}>
-        <path d="M8 12 Q46 34 84 12" fill="none" stroke="#C94A4A" strokeWidth="3.5" strokeLinecap="round" />
-      </g>
-      <rect x="5" y="10" width="5" height="34" rx="1.5" fill="#C9A26B" />
-      <circle cx="7.5" cy="9" r="4" fill="#E2C48A" />
-      <rect x="82" y="10" width="5" height="34" rx="1.5" fill="#C9A26B" />
-      <circle cx="84.5" cy="9" r="4" fill="#E2C48A" />
-    </svg>
+    <div className="es-tv">
+      <svg viewBox="0 0 250 90">
+        <path d="M125 88L62 8M125 88L196 18" stroke="#8E857C" strokeWidth="5" strokeLinecap="round" />
+        <circle cx="62" cy="8" r="7" fill="#FF7171" /><circle cx="196" cy="18" r="7" fill="#FF7171" />
+      </svg>
+      <div><span><canvas ref={canvas} width="130" height="84" /><b className="font-mono">{ok ? 'SIGNAL' : 'NO SIGNAL'}</b></span><i /><i /></div>
+    </div>
   );
 }

@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router';
 import { useScrollMemory } from '@/components/scrollMemory';
 import OfflineBanner from '@/components/errors/OfflineBanner';
-import { Maintenance, Suspended, TooMany, UpdateRequired } from '@/components/errors/pages';
+import { Maintenance, NoConnection, Suspended, TooMany, UpdateRequired } from '@/components/errors/pages';
 import { useSession } from '@/features/auth/useSession';
 import { CONTACT } from '@/features/settings/docs';
 import { refreshStatus, useAppStatus } from '@/lib/appStatus';
@@ -41,9 +41,11 @@ export default function AppLayout() {
   const [round, setRound] = useState(0);
 
   // the home switches the bar off while its widgets are being moved
-  const [barOff, setBarOff] = useState(false);
 
   const outdated = Boolean(status?.min_version && isOlder(APP_VERSION, status.min_version));
+
+  // opened with no internet: there is no page behind the banner to read
+  const nothing = net.offline && !net.reached && Boolean(signedIn) && !open;
 
   const blocked = net.down ? (
     <Maintenance until={net.down.until} onCheck={reachable} />
@@ -55,6 +57,8 @@ export default function AppLayout() {
     <UpdateRequired current={APP_VERSION} minVersion={status!.min_version} releaseUrl={RELEASE_URL} />
   ) : status?.maintenance && !status.dev && signedIn && !open ? (
     <Maintenance until={null} message={status.message} onCheck={async () => !(await refreshStatus())?.maintenance} />
+  ) : nothing ? (
+    <NoConnection />
   ) : net.limited != null ? (
     <TooMany seconds={net.limited} onRetry={() => { clearLimited(); setRound(r => r + 1); }} />
   ) : null;
@@ -66,19 +70,19 @@ export default function AppLayout() {
       <TitleBar />
       {bar && (
         <Suspense fallback={<div className="h-(--bar-h) shrink-0 border-b border-white/9" />}>
-          <TopBar inert={barOff} />
+          <TopBar />
         </Suspense>
       )}
 
-      <main className="relative flex-1 overflow-hidden">
+      <main className="group/main relative flex-1 overflow-hidden">
         <OfflineBanner />
         <div
           ref={scroller}
           // dimmed, not blocked: what's on screen can still be read while offline
-          className="h-full overflow-y-auto overscroll-contain transition-opacity [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin"
-          style={{ opacity: net.offline ? 0.55 : 1 }}
+          className="h-full has-[[data-k=offline]]:opacity-100! overflow-y-auto overscroll-contain transition-opacity [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin"
+          style={{ opacity: net.offline ? 0.5 : 1 }}
         >
-          {blocked ?? <Outlet key={round} context={setBarOff} />}
+          {blocked ?? <Outlet key={round} />}
         </div>
       </main>
     </div>

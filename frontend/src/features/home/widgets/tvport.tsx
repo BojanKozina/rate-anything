@@ -170,7 +170,7 @@ export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPor
 
   return (
     <section
-      className="flex h-full w-full flex-col gap-2.5 bg-[#241c19] px-4 py-3.5"
+      className={`flex h-full w-full flex-col ${empty ? 'gap-3.5 px-5.5 py-5' : 'gap-2.5 bg-[#241c19] px-4 py-3.5'}`}
       aria-label={empty ? 'Taste TV, no signal' : 'Taste TV, Portable'}
     >
       {empty ? (
@@ -179,10 +179,10 @@ export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPor
             <canvas ref={snow} width={130} height={80} aria-hidden className="tv-static" />
             <span className="absolute left-3.5 top-3 font-mono text-[13px] font-bold tracking-[0.06em] text-coral">NO SIGNAL</span>
           </div>
-          <div className="flex shrink-0 flex-col items-start gap-1">
-            <b className="text-[17px]">Nothing to tune from yet</b>
-            <span className="text-meta text-ink/62">Rate something and the dials set themselves.</span>
-            <button type="button" onClick={() => openAdd()} className={`${KEY} mt-2`}>Rate something</button>
+          <div className="flex shrink-0 flex-col items-start gap-1.5">
+            <b className="text-2xl leading-[1.1] tracking-[-0.025em]">Nothing to tune from yet</b>
+            <span className="text-[15px] leading-[1.45] text-ink/68">Give one title 5 stars and the dials set themselves.</span>
+            <button type="button" onClick={() => openAdd()} className="no-drag mt-2 h-8 cursor-pointer rounded-[7px] bg-coral px-[13px] text-[13px] font-bold text-ink-inverse transition-colors hover:bg-coral-hover">Rate something</button>
           </div>
         </>
       ) : (

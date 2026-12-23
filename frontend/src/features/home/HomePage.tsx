@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate, useOutletContext } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { supabase } from '@/lib/supabaseClient';
 import PatternWaves from '@/components/PatternWaves';
-import { Lock } from '@/components/icons';
 import { useReducedMotion } from '@/components/motion';
 import { useScrollMemory } from '@/components/scrollMemory';
 import { openAdd } from '@/app/layout/openAdd';
 import { cachedLibrary, errText, fetchLibrary, libraryOwner, onLibraryChange } from '@/features/library/api';
-import type { LibraryItem, MediaType } from '@/features/library/api';
+import type { LibraryItem } from '@/features/library/api';
 import CategoryPage from './CategoryPage';
 import AppLoader from './AppLoader';
 import { CATS, DISCOVER_AT, greeting, typeOf } from './homeData';
 import { Banner } from './Banner';
-import { QuickAdd, SectionHeading } from './cards';
 import WidgetGrid from './widgets/WidgetGrid';
 
 const PAGES = ['Home', 'Games', 'Movies', 'Books'] as const;
@@ -42,13 +40,8 @@ export default function HomePage() {
   // round trip answers — everything cached for this page is stamped with the user id,
   // and an empty one matches none of it.
   const [uid, setUid] = useState(libraryOwner);
-  // lives here, not in the grid: it also switches off the top bar and the arrow keys
+  // lives here, not in the grid: it also switches off the arrow keys
   const [editing, setEditing] = useState(false);
-  const setBarOff = useOutletContext<((off: boolean) => void) | null>();
-  useEffect(() => {
-    setBarOff?.(editing);
-    return () => setBarOff?.(false);
-  }, [editing, setBarOff]);
   const [items, setItems] = useState<LibraryItem[]>(cachedLibrary());
   const [loadError, setLoadError] = useState('');
 
@@ -115,6 +108,7 @@ export default function HomePage() {
   function goTo(next: number, direction: number) {
     if (busy.current || next === page) return;
     busy.current = true;
+    setEditing(false);
     setPrev(page);
     setDir(direction);
     setPage(next);
@@ -201,8 +195,6 @@ export default function HomePage() {
     };
   }
 
-  const openSheet = (preset: MediaType | null = null) => openAdd(preset);
-
   return (
     <div className="relative h-full w-full overflow-hidden bg-ground text-white">
       {loading && (
@@ -228,7 +220,6 @@ export default function HomePage() {
                 loadError={loadError}
                 editing={editing}
                 onEditing={setEditing}
-                onAdd={openSheet}
               />
             ) : (
               <CategoryPage
@@ -238,7 +229,7 @@ export default function HomePage() {
                 ready={shelvesReady}
                 loadError={loadError}
                 onRetry={async () => { if (session.current) await reload(session.current); }}
-                onAdd={() => openSheet(typeOf(CATS[i - 1]))}
+                onAdd={() => openAdd(typeOf(CATS[i - 1]))}
               />
             )}
           </div>
@@ -257,16 +248,14 @@ type HomeProps = {
   loadError: string;
   editing: boolean;
   onEditing: (editing: boolean) => void;
-  onAdd: (preset?: MediaType | null) => void;
   onDiscover: () => void;
 };
 
 function HomeContent({
-  live, username, userId, items, ready, loadError, editing, onEditing, onAdd, onDiscover
+  live, username, userId, items, ready, loadError, editing, onEditing, onDiscover
 }: HomeProps & { live: boolean }) {
   // a warm start already holds the shelves; a cold one must not flash the welcome
   const known = ready || items.length > 0;
-  const empty = known && items.length === 0;
   const unlocked = items.length >= DISCOVER_AT;
   // the home scrolls in here, not in the app shell, so this is the box to put back
   const scroller = useScrollMemory<HTMLDivElement>('home');
@@ -285,27 +274,19 @@ function HomeContent({
       >
         <div className="mx-auto flex max-w-[1320px] flex-col gap-7.5 px-8 pb-24 pt-9 min-[1180px]:px-10">
 
-          {/* The greeting steps aside while editing: the toolbar needs the width,
-              and a "Good evening" over a grid being rearranged is just noise. */}
-          {!editing && <Banner />}
-          {!editing && (
-            <header className="py-3 text-center">
-              <h1 className="break-words text-[min(64px,7.4cqw)] font-bold leading-[1.05] tracking-[-0.035em]">
-                {greeting()}{username && `, ${username}`}
-              </h1>
-              <p className="mt-2.5 text-lead text-white/65">
-                {!known
-                  ? '\u00A0'
-                  : empty
-                    ? 'Let’s build your shelves.'
-                    : items.some(i => i.status === 'in_progress')
-                      ? `${items.filter(i => i.status === 'in_progress').length} in progress right now. What are we rating today?`
-                      : unlocked
-                        ? `${items.length} titles logged so far. What’s next?`
-                        : 'Nice start. Keep going.'}
-              </p>
-            </header>
-          )}
+          <Banner />
+          <header className="py-3 text-center">
+            <h1 className="break-words text-[min(64px,7.4cqw)] font-bold leading-[1.05] tracking-[-0.035em]">
+              {greeting()}{username && `, ${username}`}
+            </h1>
+            <p className="mt-2.5 text-lead text-white/65">
+              {!known
+                ? '\u00A0'
+                : items.length
+                  ? `${items.length} ${items.length === 1 ? 'title' : 'titles'} logged so far. What’s next?`
+                  : 'Nothing logged yet. What did you finish last?'}
+            </p>
+          </header>
 
           {loadError && (
             <p className="rounded-panel border border-coral-soft/40 bg-coral-soft/10 p-4 text-body text-coral-soft">
@@ -314,18 +295,7 @@ function HomeContent({
           )}
 
           {/* Discover leads the page now, above the widgets. */}
-          {!editing && known && (unlocked ? <DiscoverRow onOpen={onDiscover} /> : <DiscoverLocked count={items.length} />)}
-
-          {/* Nothing on any shelf yet: ten empty widgets would be a dead end, so the
-              three add tiles stay until there is something to count. */}
-          {empty && !editing && (
-            <section>
-              <SectionHeading title="Start with something you loved" />
-              <div className="grid gap-5 [grid-template-columns:repeat(auto-fit,minmax(260px,1fr))]">
-                {CATS.map(c => <QuickAdd key={c} category={c} onAdd={() => onAdd(typeOf(c))} />)}
-              </div>
-            </section>
-          )}
+          {known && <DiscoverRow locked={!unlocked} onOpen={onDiscover} />}
 
           {userId && (
             <WidgetGrid items={items} userId={userId} editing={editing} onEditing={onEditing} />
@@ -349,7 +319,7 @@ const Threads = () => (
   </svg>
 );
 
-function DiscoverRow({ onOpen }: { onOpen: () => void }) {
+function DiscoverRow({ locked, onOpen }: { locked: boolean; onOpen: () => void }) {
   return (
     <button
       type="button"
@@ -359,41 +329,15 @@ function DiscoverRow({ onOpen }: { onOpen: () => void }) {
       <span className="min-w-0 flex-1 py-2">
         <span className="block text-[26px] font-bold tracking-[-0.015em]">Discover</span>
         <span className="mt-1 block max-w-105 text-body leading-snug text-white/65">
-          Suggestions grown from what you’ve rated. Follow the threads to your next game, movie or book.
+          {locked
+            ? 'Pick three things you love and this turns into a map of what to play, watch and read next.'
+            : 'Suggestions grown from what you’ve rated. Follow the threads to your next game, movie or book.'}
         </span>
       </span>
       <Threads />
       <span className="flex h-10 shrink-0 items-center rounded-control bg-coral px-5 text-meta font-bold text-ink-inverse transition-colors group-hover:bg-coral-hover">
-        Explore
+        {locked ? 'Unlock' : 'Explore'}
       </span>
     </button>
-  );
-}
-
-function DiscoverLocked({ count }: { count: number }) {
-  const left = Math.max(0, DISCOVER_AT - count);
-  return (
-    <div
-      className="flex items-center justify-between gap-8 rounded-panel border-[1.5px] border-dashed border-white/16 bg-panel px-8 py-5"
-    >
-      <div className="min-w-0">
-        <p className="flex items-center gap-2.5 text-title font-extrabold text-white/80">
-          <Lock size={22} className="shrink-0 text-white/60" />
-          Discover
-        </p>
-        <p className="mt-1 max-w-150 text-body leading-relaxed text-white/65">
-          Add {left} more thing{left === 1 ? '' : 's'} to your shelves and we’ll start suggesting what to play, watch and read next.
-        </p>
-      </div>
-      <div className="shrink-0 text-right">
-        <p className="text-section font-extrabold">{count} / {DISCOVER_AT}</p>
-        <div className="mt-2 h-1.5 w-50 overflow-hidden rounded-full bg-white/12">
-          <div
-            className="h-full origin-left rounded-full bg-coral transition-transform duration-300"
-            style={{ transform: `scaleX(${Math.min(1, count / DISCOVER_AT)})` }}
-          />
-        </div>
-      </div>
-    </div>
   );
 }

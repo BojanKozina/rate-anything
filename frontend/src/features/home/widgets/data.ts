@@ -348,7 +348,7 @@ export type Pick = {
   title: string;
   type: Logged['type'];
   cover: string | null;
-  /** 0-100. Scaled against the best match in the same answer, not an absolute score. */
+  /** 0-100, on the same scale as Discover. */
   match: number;
   reason: string;
   year?: string;

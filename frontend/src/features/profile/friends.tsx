@@ -4,61 +4,58 @@
  * else is searched on the server (find_people), which leaves out friends, you and
  * anyone blocked either way.
  */
+import { LINK, SMALL } from '@/components/controls';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { Check, Close, Plus } from '@/components/icons';
+import { Close } from '@/components/icons';
 import { useDialog, useMenu } from '@/components/overlay';
 import { Skeleton } from '@/components/Skeleton';
 import { errText } from '@/features/library/api';
-import { askFriend, dismissSuggestion, dropFriend, fetchAllFriends, fetchSuggestions, findPeople, SEARCH_MAX, SEARCH_MIN } from './api';
+import { acceptFriend, askFriend, dismissSuggestion, dropFriend, fetchAllFriends, fetchSuggestions, findPeople, SEARCH_MAX, SEARCH_MIN } from './api';
 import type { Person } from './api';
 import { initialOf, swatchOf } from './data';
 import { mute, undoBlock, unmute } from './safety';
-import { BlockDialog, MUTE_ICON, NO_ENTRY_ICON } from './safetyUi';
-import { profileUrl } from './share';
+import { BlockDialog } from './safetyUi';
+import { copyProfile, profileUrl } from './share';
+import { STAT } from './sidebar';
+import { DROP, EDGE } from '@/features/media/parts';
+import { MENU_ROW } from '@/features/library/StatusOptions';
+import { clearFeedCache, fetchFeed } from '@/features/notifications/api';
+import type { Note } from '@/features/notifications/data';
+import { fetchFriendFeed, fetchTwins } from '@/features/home/widgets/data';
+import type { FriendEvent } from '@/features/home/widgets/data';
 
 const reduced = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 // ------------------------------------------------------------------- the stats row
 
-export function FriendsRow({ faces, total, open, onOpen, trigger }: {
+export function FriendsRow({ faces, total, news, open, onOpen, trigger }: {
   faces: Person[];
   total: number;
+  /** Someone is waiting for an answer. */
+  news: boolean;
   open: boolean;
   onOpen: () => void;
   trigger: React.Ref<HTMLButtonElement>;
 }) {
   return (
-    <button
-      ref={trigger}
-      type="button"
-      onClick={onOpen}
-      aria-haspopup="dialog"
-      aria-expanded={open}
-      className="group flex w-full cursor-pointer items-center justify-between border-t border-white/7 py-2.75 text-left focus-visible:outline-2 focus-visible:outline-white"
-    >
-      <span className="text-[14px] text-white/60 transition-colors group-hover:text-white">Friends</span>
-      <span className="flex items-center">
-        <span aria-hidden className="mr-1 flex">
-          {faces.slice(0, 4).map((p, i) => (
-            <span key={p.id} className={`fd-face rounded-full ring-2 ring-ground ${i ? '-ml-2 group-hover:-ml-0.5' : ''}`}>
-              <Face p={p} size={22} round />
-            </span>
-          ))}
-        </span>
-        <span className="w-16 text-center text-[16px] font-extrabold tabular-nums">{total.toLocaleString('en-US')}</span>
-        <span aria-hidden className="w-3 text-[13px] text-white/50 transition-transform group-hover:translate-x-0.75 motion-reduce:transition-none">›</span>
+    <button ref={trigger} type="button" onClick={onOpen} aria-haspopup="dialog" aria-expanded={open} className={`${STAT} cursor-pointer hover:text-ink`}>
+      Friends
+      <span aria-hidden className="ml-auto flex">
+        {faces.slice(0, 3).map(p => <span key={p.id} className="-ml-2 rounded-full ring-2 ring-ground"><Face p={p} size={23} /></span>)}
       </span>
+      <b className="ml-1!">{total.toLocaleString('en-US')}</b>
+      {news && <i role="img" aria-label="New requests" className="h-2 w-2 rounded-full bg-coral" />}
     </button>
   );
 }
 
-function Face({ p, size, round }: { p: Pick<Person, 'username' | 'colour' | 'photo'>; size: number; round?: boolean }) {
+function Face({ p, size }: { p: Pick<Person, 'username' | 'colour' | 'photo'>; size: number }) {
   return (
     <span
-      className="flex shrink-0 items-center justify-center font-extrabold text-ink-inverse"
+      className="flex shrink-0 items-center justify-center rounded-full font-bold text-[#151213]"
       style={{
-        width: size, height: size, fontSize: Math.round(size * 0.42), borderRadius: round ? '50%' : 11,
+        width: size, height: size, fontSize: Math.round(size * 0.4),
         background: p.photo ? `url(${p.photo}) center/cover no-repeat, var(--color-raised)` : swatchOf(p.username, p.colour)[2]
       }}
     >
@@ -67,9 +64,29 @@ function Face({ p, size, round }: { p: Pick<Person, 'username' | 'colour' | 'pho
   );
 }
 
+/** Friend requests waiting on you, off the same feed the bell reads. */
+export function useRequests(on: boolean) {
+  const [waiting, setWaiting] = useState<Note[]>([]);
+  useEffect(() => {
+    if (!on) return;
+    let live = true;
+    const read = () => void fetchFeed().then(f => live && setWaiting(f.notes.filter(n => n.kind === 'request' && n.who))).catch(() => {});
+    read();
+    window.addEventListener('ra-friends-changed', read);
+    return () => {
+      live = false;
+      window.removeEventListener('ra-friends-changed', read);
+    };
+  }, [on]);
+  return waiting;
+}
+
+/** "gave Hades 4 stars", "finished Annihilation" */
+const did = (e: FriendEvent) => (e.verb === 'rated' ? `gave ${e.title} ${e.rating} star${e.rating === 1 ? '' : 's'}` : `${e.verb} ${e.title}`);
+
 // ------------------------------------------------------------------- the drawer
 
-export function FriendsDrawer({ owner, mine, me, myName, first, total, onClose, onChanged, say }: {
+export function FriendsDrawer({ owner, mine, me, myName, first, total, requests, onClose, onChanged, say }: {
   owner: { id: string; username: string };
   mine: boolean;
   me: string;
@@ -77,6 +94,7 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, onClose, 
   /** The first page, already loaded with the profile. */
   first: Person[];
   total: number;
+  requests: Note[];
   onClose: () => void;
   /** The friend list changed: the profile should refresh its row. */
   onChanged: () => void;
@@ -108,7 +126,6 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, onClose, 
   const [searching, setSearching] = useState(false);
   const [searchErr, setSearchErr] = useState('');
   const [suggest, setSuggest] = useState<Person[]>([]);
-  const [copied, setCopied] = useState(false);
 
   const needle = q.trim().toLowerCase();
   const fetchingAll = useRef(false);
@@ -118,9 +135,17 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, onClose, 
     fetchAllFriends(owner.id).then(list => { setFriends(list); setAll(true); }).catch(() => {}).finally(() => { fetchingAll.current = false; });
   };
 
+  /** How alike you rate, and the last thing they did. Extras: a list without them still works. */
+  const [more, setMore] = useState<Record<string, { match?: number; did?: string }>>({});
   useEffect(() => {
-    if (mine) fetchSuggestions().then(setSuggest).catch(() => setSuggest([]));
-  }, [mine]);
+    if (!mine) return;
+    fetchSuggestions().then(setSuggest).catch(() => setSuggest([]));
+    const add = (rows: [string, { match?: number; did?: string }][]) =>
+      setMore(m => rows.reduce((all, [id, v]) => ({ ...all, [id]: { ...all[id], ...v } }), m));
+    fetchTwins('all').then(t => add(t.map(x => [x.id, { match: x.match }]))).catch(() => {});
+    // newest first, so reversed leaves the newest standing
+    fetchFriendFeed(me).then(f => add([...f].reverse().map(e => [e.userId, { did: did(e) }]))).catch(() => {});
+  }, [mine, me]);
 
   // the server half of search, debounced; a newer query wins
   useEffect(() => {
@@ -193,6 +218,29 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, onClose, 
     setTimeout(after, 300);
   };
 
+  const [answered, setAnswered] = useState<ReadonlySet<string>>(new Set());
+  const waiting = requests.filter(r => !answered.has(r.key));
+  const answer = (r: Note, on: boolean) => setAnswered(a => new Set(on ? [...a, r.key] : [...a].filter(k => k !== r.key)));
+  const accept = async (r: Note) => {
+    answer(r, true);
+    try {
+      await acceptFriend(me, r.who!.id);
+      clearFeedCache();
+      say(`You and ${r.who!.username} are friends`);
+      onChanged();
+      setFriends(f => [...f, { ...r.who!, photo: r.who!.avatar, mutual: 0, tie: 'friends' }]);
+    } catch (e) {
+      answer(r, false);
+      say(errText(e, 'Could not accept that.'));
+    }
+  };
+  /** Nothing is written until the Undo has gone. */
+  const ignore = (r: Note) => {
+    answer(r, true);
+    const t = setTimeout(() => void dropFriend(me, r.who!.id).then(clearFeedCache).catch(() => answer(r, false)), 4000);
+    say(`Request from ${r.who!.username} ignored`, () => { clearTimeout(t); answer(r, false); });
+  };
+
   const muteThem = async (p: Person) => {
     setMenuOpen(null);
     try {
@@ -203,17 +251,11 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, onClose, 
     }
   };
 
-  const copy = async () => {
-    await navigator.clipboard?.writeText(profileUrl(myName)).catch(() => {});
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
-  };
-
   // ----- pieces
 
   const action = (p: Person) => {
     const tie = tieOf(p);
-    if (tie === 'me') return <span className="text-[13px] font-bold text-white/45">You</span>;
+    if (tie === 'me') return <span className={TAG}>You</span>;
     if (mine && tie === 'friends') {
       return (
         <RowMenu
@@ -227,8 +269,8 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, onClose, 
         />
       );
     }
-    if (tie === 'friends') return <span className="text-[13px] font-bold text-white/55">Friends</span>;
-    if (tie === 'received') return <span className="text-[13px] font-bold text-white/55">Asked you</span>;
+    if (tie === 'friends') return <span className={TAG}>Friends</span>;
+    if (tie === 'received') return <span className={TAG}>Asked you</span>;
     const sent = tie === 'sent';
     return (
       <button
@@ -236,11 +278,9 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, onClose, 
         onClick={() => void toggleRequest(p)}
         aria-pressed={sent}
         aria-label={sent ? `Cancel request to ${p.username}` : `Add ${p.username} as a friend`}
-        className={`flex h-8.5 min-w-26 cursor-pointer items-center justify-center gap-1.5 rounded-[9px] border px-3 text-[14px] font-bold transition-transform active:scale-94 motion-reduce:transition-none ${
-          sent ? 'border-white/20 text-white/80 hover:border-white/35' : 'border-[rgba(255,113,113,.45)] bg-[rgba(255,113,113,.08)] text-[#FF9A9A] hover:bg-[rgba(255,113,113,.14)]'
-        }`}
+        className={sent ? SMALL : `${SMALL} border-coral bg-coral text-ink-inverse hover:border-coral-hover hover:bg-coral-hover`}
       >
-        {sent ? <><span className="fd-pop flex"><Check size={12} /></span> Request sent</> : <><Plus size={12} /> Add friend</>}
+        {sent ? 'Request sent' : 'Add friend'}
       </button>
     );
   };
@@ -248,156 +288,109 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, onClose, 
   const sub = (p: Person) =>
     tieOf(p) === 'me' ? 'That’s you'
     : !mine && tieOf(p) === 'friends' ? 'Your friend too'
-    : p.mutual ? `${p.mutual} mutual friend${p.mutual === 1 ? '' : 's'}` : '';
+    : more[p.id]?.did ?? (p.mutual ? `${p.mutual} friend${p.mutual === 1 ? '' : 's'} in common` : '');
 
-  const row = (p: Person, i: number, extra?: React.ReactNode) => (
-    <li
-      key={p.id}
-      className={`fd-row group relative flex items-center gap-3.5 rounded-[12px] px-2.5 py-2.5 hover:bg-white/4.5 ${folding === p.id ? 'gone' : ''} ${menuOpen === p.id ? 'z-20' : ''}`}
-      style={{ animationDelay: folding === p.id ? '0s' : `${Math.min(i, 10) * 0.035}s` }}
-    >
-      <button type="button" onClick={() => { onClose(); navigate(`/@${p.username}`, { state: { from: 'profile' } }); }} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3 text-left">
-        <span className="transition-transform duration-200 group-hover:-rotate-3 group-hover:scale-106 motion-reduce:transition-none">
-          <Face p={p} size={46} />
-        </span>
-        <span className="flex min-w-0 flex-col">
-          <span className="truncate text-[16px] font-bold">{p.username}</span>
-          {sub(p) && <span className="mt-0.5 text-[14px] text-white/55">{sub(p)}</span>}
+  const goTo = (username: string) => { onClose(); navigate(`/@${username}`, { state: { from: 'profile' } }); };
+  /** One person: face and name open their profile, `end` is what you can do about them. */
+  const line = (p: Pick<Person, 'id' | 'username' | 'colour' | 'photo'>, i: number, under: string, end: React.ReactNode, cls = '') => (
+    <li key={p.id} className={`fd-row relative flex items-center gap-2 rounded-card p-2.5 hover:bg-ink/5 ${cls}`} style={{ animationDelay: cls.includes('gone') ? '0s' : `${Math.min(i, 10) * 0.03}s` }}>
+      <button type="button" onClick={() => goTo(p.username)} className="flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 text-left leading-[1.35]">
+        <Face p={p} size={48} />
+        <span className="min-w-0 flex-1">
+          <span className="flex items-baseline gap-1.5"><b className="truncate text-[16px]">{p.username}</b>{more[p.id]?.match !== undefined && <span className={TAG}>{more[p.id].match}% match</span>}</span>
+          {under && <span className="mt-0.5 block truncate text-[14px] text-ink/58">{under}</span>}
         </span>
       </button>
-      {extra}
-      {action(p)}
+      {end}
     </li>
   );
-
-  const Head = ({ children, n }: { children: React.ReactNode; n?: number }) => (
-    <h3 className="m-0 mb-1 flex items-center gap-2 px-2 text-[13px] font-extrabold uppercase tracking-[.06em] text-white/45">
-      {children}
-      {n !== undefined && <span className="rounded-md bg-white/8 px-1.5 py-px text-[11px] tabular-nums text-white/65">{n}</span>}
-    </h3>
-  );
+  const row = (p: Person, i: number) => line(p, i, sub(p), action(p), folding === p.id ? 'gone' : menuOpen === p.id ? 'z-20' : '');
+  const list = (rows: React.ReactNode) => <ul className="flex flex-col">{rows}</ul>;
 
   const title = mine ? 'Friends' : `${owner.username}’s friends`;
+  const hint = mine ? 'Search friends or find people' : `Search ${owner.username}’s friends or find people`;
   const count = total - (friends.length - listed.length);
 
   return (
-    <div className="fixed inset-0 z-60">
-      <div aria-hidden className={`fd-back ${leaving ? 'out' : ''} absolute inset-0 bg-[rgba(5,4,4,.62)]`} onClick={close} />
+    <div className="fixed inset-x-0 bottom-0 top-7 z-60">
+      <div aria-hidden className={`fd-back ${leaving ? 'out' : ''} absolute inset-0 bg-[rgba(9,7,8,.7)]`} onClick={close} />
       <div
         ref={panel}
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`fd-panel ${leaving ? 'out' : ''} absolute bottom-0 right-0 top-0 flex w-full max-w-110 flex-col border-l border-white/10 bg-[#141012] text-white shadow-[-30px_0_80px_rgba(0,0,0,.5)]`}
+        className={`fd-panel ${leaving ? 'out' : ''} absolute inset-y-0 right-0 flex w-[min(440px,calc(100vw-60px))] flex-col border-l border-ink/12 bg-[#161213] text-ink`}
       >
-        <header className="flex items-center gap-3 px-7 pb-5 pt-7">
-          <h2 className="m-0 flex-1 text-[24px] font-extrabold">
-            {title} <span className="text-[17px] font-bold text-white/45 tabular-nums">{count.toLocaleString('en-US')}</span>
-          </h2>
-          <button type="button" onClick={close} aria-label="Close"
-                  className="flex h-9 w-9 cursor-pointer items-center justify-center rounded-full text-white/70 transition-transform duration-200 hover:rotate-90 hover:bg-white/8 hover:text-white motion-reduce:transition-none">
-            <Close size={15} />
-          </button>
+        <header className="flex items-center justify-between gap-3 pb-4 pl-6 pr-4.5 pt-4.5">
+          <h2 className="truncate text-[26px] font-bold tracking-[-0.02em]">{title} <span className="text-ink/62 tabular-nums">{count.toLocaleString('en-US')}</span></h2>
+          <button type="button" onClick={close} aria-label="Close friends" className={EDGE}>Close</button>
         </header>
 
-        <div className="px-7 pb-5">
-          <label className="relative block">
-            <span className="sr-only">{mine ? 'Search friends or find people' : `Search ${owner.username}’s friends or find people`}</span>
-            <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round"
-                 className="pointer-events-none absolute left-3.5 top-1/2 -translate-y-1/2 text-white/45">
-              <circle cx="11" cy="11" r="7" /><path d="M20 20l-4-4" />
-            </svg>
-            <input
-              ref={input}
-              value={q}
-              maxLength={SEARCH_MAX}
-              onChange={e => setQ(e.target.value)}
-              placeholder={mine ? 'Search friends or find people' : `Search ${owner.username}’s friends or find people`}
-              className="h-12 w-full rounded-[11px] border border-white/14 bg-white/4 pl-10 pr-10 text-[15px] text-white outline-none transition-[border-color,box-shadow] focus:border-[rgba(255,113,113,.6)] focus:shadow-[0_0_0_4px_rgba(255,113,113,.12)]"
-            />
-            {q && (
-              <button type="button" aria-label="Clear search" onClick={() => { setQ(''); input.current?.focus(); }}
-                      className="fd-pop absolute right-2.5 top-1/2 flex h-6 w-6 -translate-y-1/2 cursor-pointer items-center justify-center rounded-full bg-white/12 hover:bg-white/20">
-                <Close size={10} />
-              </button>
-            )}
-          </label>
-        </div>
+        <label className="mx-5.5 flex h-12 shrink-0 items-center gap-3 rounded-[11px] border border-ink/20 bg-[#1d1819] px-4 focus-within:border-coral">
+          <svg aria-hidden width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" className="shrink-0"><circle cx="8.5" cy="8.5" r="6" /><path d="M13 13l5 5" /></svg>
+          <input ref={input} value={q} maxLength={SEARCH_MAX} onChange={e => setQ(e.target.value)}
+                 aria-label={hint} placeholder={hint}
+                 className="min-w-0 flex-1 bg-transparent text-[16px] font-semibold outline-none! placeholder:text-ink/50" />
+        </label>
 
-        <div className="flex min-h-0 flex-1 flex-col gap-8 overflow-y-auto px-5 pb-8 pt-1 scrollbar-thin">
+        <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2 [scrollbar-width:none]!">
           {needle ? (
             <>
-              <section className="flex flex-col gap-1.5">
-                <Head n={matching.length}>{mine ? 'Your friends' : `${owner.username}’s friends`}</Head>
-                {matching.length ? <ul className="m-0 flex list-none flex-col p-0">{matching.map((p, i) => row(p, i))}</ul>
-                  : <p className="m-0 px-2 py-1.5 text-[15px] leading-relaxed text-white/55">None of {mine ? 'your' : 'their'} friends match “{q.trim()}”.</p>}
-              </section>
-              <section className="flex flex-col gap-1.5">
-                <Head n={people ? strangers.length : undefined}>People</Head>
-                {needle.length < SEARCH_MIN ? (
-                  <p className="m-0 px-2 py-1.5 text-[15px] leading-relaxed text-white/55">Type one more letter to search everyone.</p>
-                ) : searching ? (
-                  [0, 1].map(i => (
-                    <div key={i} className="flex items-center gap-3.5 px-2.5 py-2.5">
-                      <Skeleton w={46} h={46} r={11} delay={i * 0.08} />
-                      <div className="flex flex-1 flex-col gap-2"><Skeleton variant="text" w="40%" delay={i * 0.08} /><Skeleton variant="text" w="25%" delay={i * 0.08 + 0.04} /></div>
-                    </div>
-                  ))
-                ) : searchErr ? (
-                  <p className="m-0 px-2 py-1.5 text-[15px] text-[#FF9A9A]">{searchErr}</p>
-                ) : strangers.length ? (
-                  <ul className="m-0 flex list-none flex-col p-0">{strangers.map((p, i) => row(p, i))}</ul>
-                ) : (
-                  <p className="m-0 px-2 py-1.5 text-[15px] leading-relaxed text-white/55">{matching.some(p => p.username === needle) ? <>Nobody else called “{q.trim()}”. They’re already in your friends above.</> : <>No one called “{q.trim()}” yet. <span aria-hidden>¯\_(ツ)_/¯</span></>}</p>
-                )}
-              </section>
+              {matching.length > 0 && <><Head>{mine ? 'All friends' : title}</Head>{list(matching.map(row))}</>}
+              {needle.length < SEARCH_MIN ? (
+                <Note1 title="Keep typing">Type at least {SEARCH_MIN} letters to search everyone.</Note1>
+              ) : searching ? (
+                <><Head>People</Head>{[0, 1].map(i => (
+                  <div key={i} className="flex items-center gap-3.5 p-2.5">
+                    <Skeleton variant="circle" w={48} delay={i * 0.08} />
+                    <div className="flex flex-1 flex-col gap-2"><Skeleton variant="text" w="40%" delay={i * 0.08} /><Skeleton variant="text" w="25%" delay={i * 0.08 + 0.04} /></div>
+                  </div>
+                ))}</>
+              ) : searchErr ? (
+                <p role="alert" className="p-2.5 text-[15px] text-coral-soft">{searchErr}</p>
+              ) : strangers.length ? (
+                <><Head>People</Head>{list(strangers.map(row))}</>
+              ) : !matching.length && <Note1 title="Nobody by that name">Check the spelling, or send them your link.</Note1>}
             </>
           ) : (
             <>
-              {mine && suggest.length > 0 && (
-                <section className="flex flex-col gap-1.5">
-                  <Head>People you may know</Head>
-                  <ul className="m-0 flex list-none flex-col p-0">
-                    {suggest.map((p, i) =>
-                      row(p, i, (
-                        <button type="button" aria-label={`Hide ${p.username} from suggestions`}
-                                onClick={() => { setSuggest(s => s.filter(x => x.id !== p.id)); void dismissSuggestion(p.id).catch(() => {}); }}
-                                className="flex h-7 w-7 cursor-pointer items-center justify-center rounded-full text-white/50 opacity-0 hover:bg-white/8 hover:text-white focus-visible:opacity-100 group-hover:opacity-100">
-                          <Close size={11} />
-                        </button>
-                      ))
-                    )}
-                  </ul>
-                </section>
+              {waiting.length > 0 && (
+                <><Head>Wants to be friends</Head>{list(waiting.map((r, i) => line({ ...r.who!, photo: r.who!.avatar }, i, r.meta ?? '', (
+                  <span className="flex shrink-0 gap-1.5">
+                    <button type="button" aria-label={`Accept ${r.who!.username}`} onClick={() => void accept(r)} className={`${SMALL} border-coral bg-coral text-ink-inverse hover:border-coral-hover hover:bg-coral-hover`}>Accept</button>
+                    <button type="button" aria-label={`Ignore ${r.who!.username}`} onClick={() => ignore(r)} className={SMALL}>Ignore</button>
+                  </span>
+                ))))}</>
               )}
-              <section className="flex flex-col gap-1.5">
-                <Head>{mine ? 'All friends' : `${owner.username}’s friends`}</Head>
-                {listed.length ? (
-                  <ul className="m-0 flex list-none flex-col p-0">{shown.map((p, i) => row(p, i))}</ul>
-                ) : (
-                  <p className="m-0 px-2 py-1.5 text-[15px] leading-relaxed text-white/55">{mine ? 'No friends yet. Search above to find people.' : 'No friends to show.'}</p>
-                )}
-                {!showAll && count > 8 && (
-                  <button type="button" onClick={() => { setShowAll(true); loadAll(); }}
-                          className="mx-2 w-fit cursor-pointer text-[14px] font-bold text-white/70 hover:text-white">
-                    Show all {count.toLocaleString('en-US')} ⌄
-                  </button>
-                )}
-              </section>
+              {listed.length > 0 ? (
+                <><Head>{mine ? 'All friends' : title}</Head>{list(shown.map(row))}</>
+              ) : (
+                <Note1 title={mine ? 'No friends yet' : 'No friends to show'}>{mine && 'Search for someone above, or send them your link.'}</Note1>
+              )}
+              {!showAll && count > 8 && (
+                <button type="button" onClick={() => { setShowAll(true); loadAll(); }} className={`${LINK} m-2.5`}>Show all {count.toLocaleString('en-US')}</button>
+              )}
+              {mine && suggest.length > 0 && (
+                <><Head>People you may know</Head>{list(suggest.map((p, i) => line(p, i, sub(p), (
+                  <>
+                    {action(p)}
+                    <button type="button" aria-label={`Hide ${p.username} from suggestions`}
+                            onClick={() => { setSuggest(s => s.filter(x => x.id !== p.id)); void dismissSuggestion(p.id).catch(() => {}); }}
+                            className={DOTS}><Close size={11} /></button>
+                  </>
+                ))))}</>
+              )}
             </>
           )}
         </div>
 
         {mine && (
-          <footer className="flex items-center gap-3 border-t border-white/8 px-7 py-5">
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="text-[16px] font-bold">Invite a friend</span>
-              <span className="truncate text-[14px] text-white/55">{profileUrl(myName).replace(/^https:\/\//, '')}</span>
+          <footer className="flex items-center justify-between gap-4 border-t border-ink/10 px-5.5 py-4.5">
+            <span className="min-w-0 text-[15px]">
+              <b>Invite a friend</b>
+              <span className="mt-0.5 block truncate text-[14px] text-ink/60">{profileUrl(myName).replace(/^https:\/\//, '')}</span>
             </span>
-            <button type="button" onClick={() => void copy()}
-                    className={`h-9 cursor-pointer rounded-[9px] border px-3.5 text-[13px] font-bold ${copied ? 'border-transparent bg-[#16231C] text-[#BFF0D2]' : 'border-white/18 hover:border-white/35'}`}>
-              {copied ? '✓ Copied' : 'Copy link'}
-            </button>
+            <button type="button" onClick={() => void copyProfile(myName, say)} className={EDGE}>Copy link</button>
           </footer>
         )}
       </div>
@@ -420,6 +413,15 @@ export function FriendsDrawer({ owner, mine, me, myName, first, total, onClose, 
   );
 }
 
+const TAG = 'shrink-0 text-[14px] font-semibold text-ink/55';
+const DOTS = 'flex h-7.5 w-7.5 shrink-0 cursor-pointer items-center justify-center rounded-lg text-ink/60 hover:bg-ink/12 hover:text-ink';
+const Head = ({ children }: { children: React.ReactNode }) => <h3 className="mx-2.5 mb-1.5 mt-3.5 text-[14px] font-bold text-ink/60">{children}</h3>;
+const Note1 = ({ title, children }: { title: string; children: React.ReactNode }) => (
+  <div className="mx-auto flex max-w-82.5 flex-col items-center gap-2 px-5 py-15 text-center text-[15px] leading-normal text-ink/70">
+    <b className="text-[20px] text-ink">{title}</b>{children}
+  </div>
+);
+
 function RowMenu({ p, open, setOpen, onView, onRemove, onMute, onBlock }: {
   p: Person;
   open: boolean;
@@ -430,23 +432,17 @@ function RowMenu({ p, open, setOpen, onView, onRemove, onMute, onBlock }: {
   onBlock: () => void;
 }) {
   const m = useMenu(open, () => setOpen(false));
-  const ITEM = 'flex h-9 w-full cursor-pointer items-center gap-2.5 rounded-control px-2.5 text-left text-meta font-bold hover:bg-white/8 focus-visible:bg-white/8';
-  const I = ({ d }: { d: string }) => (
-    <svg aria-hidden width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
-  );
+  const items: [string, () => void, string?][] = [
+    ['View profile', onView], ['Remove friend', onRemove], [`Mute ${p.username}`, onMute], [`Block ${p.username}`, onBlock, 'text-coral-soft']
+  ];
   return (
     <span className="relative">
-      <button ref={m.trigger} type="button" aria-label={`More for ${p.username}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}
-              className="flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-white opacity-60 hover:bg-white/8 hover:opacity-100">
-        <svg aria-hidden width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><circle cx="5" cy="12" r="1.8" /><circle cx="12" cy="12" r="1.8" /><circle cx="19" cy="12" r="1.8" /></svg>
+      <button ref={m.trigger} type="button" aria-label={`More for ${p.username}`} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} className={`${DOTS} text-[13px] tracking-[1px]`}>
+        •••
       </button>
       {open && (
-        <div ref={m.menu} role="menu" onKeyDown={m.onKeyDown}
-             className="fd-menu absolute right-0 top-full z-30 mt-1 flex w-52 flex-col rounded-[10px] border border-white/14 bg-raised p-1.5 shadow-panel">
-          <button type="button" role="menuitem" onClick={onView} className={ITEM}><I d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 15a3 3 0 100-6 3 3 0 000 6z" /> View profile</button>
-          <button type="button" role="menuitem" onClick={onRemove} className={ITEM}><I d="M16 21v-2a4 4 0 00-4-4H6a4 4 0 00-4 4v2M9 11a4 4 0 100-8 4 4 0 000 8zM17 11h6" /> Remove friend</button>
-          <button type="button" role="menuitem" onClick={onMute} className={ITEM}><I d={MUTE_ICON} /> Mute {p.username}</button>
-          <button type="button" role="menuitem" onClick={onBlock} className={`${ITEM} text-[#FF9A9A]`}><I d={NO_ENTRY_ICON} /> Block {p.username}</button>
+        <div ref={m.menu} role="menu" onKeyDown={m.onKeyDown} className={`${DROP} right-0 top-9!`}>
+          {items.map(([label, run, cls]) => <button key={label} type="button" role="menuitem" onClick={run} className={`${MENU_ROW} ${cls ?? ''}`}>{label}</button>)}
         </div>
       )}
     </span>
