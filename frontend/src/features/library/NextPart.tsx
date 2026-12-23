@@ -1,10 +1,9 @@
 import { useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router';
 import { Cover } from '@/components/controls';
-import { Toast } from '@/features/notifications/parts';
+import { useSay } from '@/features/left/parts';
 import {
-  STATUS, errText, libraryOwner, removeFromLibrary, saveCatalogItem, setShelfState, shelveMedia, statusLabel
+  STATUS, cachedLibrary, errText, libraryOwner, removeFromLibrary, restoreShelf, saveCatalogItem, setShelfState, shelveMedia, statusLabel, takeOffShelf
 } from './api';
 import type { Finish } from './api';
 import type { LooseEnd } from './loose';
@@ -18,7 +17,7 @@ export const QUIET_LINK = 'no-drag cursor-pointer text-[14px] font-bold text-ink
 export function useNext(state?: object) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState<number | null>(null);
-  const [note, setNote] = useState<{ text: string; undo?: () => void } | null>(null);
+  const { say: setNote, toast } = useSay();
 
   const run = async (z: LooseEnd, fallback: string, work: () => Promise<void>) => {
     if (busy !== null) return;
@@ -36,8 +35,14 @@ export function useNext(state?: object) {
   const idOf = async (z: LooseEnd, p = z.next) => {
     if (p.mediaId) return p.mediaId;
     const id = await saveCatalogItem(z.type, p.externalId);
-    partSaved(z.id, p.externalId, id);
+    partSaved(z.type, p.externalId, id);
     return id;
+  };
+
+  /** What takes this title back to how it is right now. */
+  const backTo = (uid: string, id: number, status: LooseEnd['next']['status']) => {
+    const was = cachedLibrary().find(i => i.mediaId === id);
+    return () => (was ? restoreShelf(uid, was) : status ? setShelfState(uid, id, { status }) : removeFromLibrary(uid, id));
   };
 
   const open = (z: LooseEnd, p = z.next) =>
@@ -54,15 +59,13 @@ export function useNext(state?: object) {
         void work().catch(e => setNote({ text: errText(e, 'Could not undo that.') }));
       };
       if (status === STATUS.notStarted) {
-        await removeFromLibrary(uid, id);
-        setNote({ text: `${title} is off your list`, undo: undo(() => shelveMedia(uid, id)) });
+        const restore = await takeOffShelf(uid, id);
+        setNote({ text: `${title} is off your list`, undo: undo(restore) });
       } else {
+        const back = backTo(uid, id, status);
         // a shelved one keeps its row, so Undo can put it back on the shelf
         await (status ? setShelfState(uid, id, { status: STATUS.notStarted }) : shelveMedia(uid, id));
-        setNote({
-          text: `${title} is on your list`,
-          undo: undo(() => (status ? setShelfState(uid, id, { status }) : removeFromLibrary(uid, id)))
-        });
+        setNote({ text: `${title} is on your list`, undo: undo(back) });
       }
     });
   };
@@ -73,14 +76,13 @@ export function useNext(state?: object) {
     return run(z, 'Could not save that. Try again.', async () => {
       const uid = libraryOwner();
       const id = await idOf(z);
+      const back = backTo(uid, id, status);
       await setShelfState(uid, id, { status: STATUS.finished, finished, ...(stars && { rating: stars }) });
       setNote({
         text: `${title} marked as ${statusLabel(STATUS.finished, z.type).toLowerCase()}`,
         undo: () => {
           setNote(null);
-          void (status ? setShelfState(uid, id, { status }) : removeFromLibrary(uid, id)).catch(e =>
-            setNote({ text: errText(e, 'Could not undo that.') })
-          );
+          void back().catch(e => setNote({ text: errText(e, 'Could not undo that.') }));
         }
       });
     });
@@ -88,7 +90,7 @@ export function useNext(state?: object) {
 
   return {
     open, want, finish, idOf, run, busy, say: setNote,
-    toast: note && createPortal(<Toast text={note.text} onUndo={note.undo} onClose={() => setNote(null)} />, document.body)
+    toast
   };
 }
 type Next = ReturnType<typeof useNext>;

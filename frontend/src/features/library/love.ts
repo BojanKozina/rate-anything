@@ -1,4 +1,5 @@
-import { cachedLibrary, fetchLibrary, libraryOwner, removeFromLibrary, setShelfState } from './api';
+import { supabase } from '@/lib/supabaseClient';
+import { cachedLibrary, fetchLibrary, libraryOwner, removeFromLibrary, restoreShelf, setShelfState } from './api';
 import type { LibraryItem } from './api';
 import { STATUS } from './shelf';
 
@@ -22,13 +23,23 @@ export async function love(id: number) {
       ? { rating: 5 }
       : { status: STATUS.finished, finished: { at: null, precision: null }, rating: 5 }
   );
-  before.set(key(id), was);
+  // a second press before the page caught up must not remember the loved row as the old one
+  if (!before.has(key(id)) || was?.rating !== 5) before.set(key(id), was);
 }
 
 export async function unlove(id: number) {
   const was = before.get(key(id));
   if (was === undefined) return;
-  if (was) await setShelfState(libraryOwner(), id, { ...(was.status === STATUS.finished ? {} : { status: was.status }), rating: was.rating || null });
-  else await removeFromLibrary(libraryOwner(), id);
+  const uid = libraryOwner();
+  const now = cachedLibrary().find(i => i.mediaId === id);
+  // anything added since is the person's own work: then it stays, and is changed on its own page
+  const untouched = now?.status === STATUS.finished && now.rating === 5 && now.favourited === (was?.favourited ?? false)
+    && now.finishedAt === (was?.status === STATUS.finished ? was.finishedAt : null);
+  if (untouched && was) await restoreShelf(uid, was);
+  else if (untouched) {
+    const { data, error } = await supabase.from('reviews').select('id').eq('user_id', uid).eq('media_id', id).maybeSingle();
+    if (error) throw error;
+    if (!data) await removeFromLibrary(uid, id);
+  }
   before.delete(key(id));
 }

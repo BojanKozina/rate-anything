@@ -7,7 +7,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import {
-  FRESH_MS, STATUS, cachedLibrary, errText, fetchLibrary, libraryOwner, onLibraryChange, removeFromLibrary, setShelfState, shelveMedia, statusLabel
+  FRESH_MS, STATUS, cachedLibrary, errText, fetchLibrary, libraryOwner, onLibraryChange, removeFromLibrary, restoreShelf, setShelfState, shelveMedia, statusLabel
 } from '@/features/library/api';
 import type { MediaType } from '@/features/library/labels';
 import type { LibraryItem } from '@/features/library/api';
@@ -188,7 +188,7 @@ export async function answerLeft(z: Left, how: Answer, say: Say, after: () => vo
   // a title already on the list, or being played, only needs the answer
   const shelve = how === 'kept' && (!item || item.status === STATUS.shelved || item.status === STATUS.gaveUp);
   const back = () =>
-    item ? setShelfState(uid, z.media.id, { status: item.status }) : removeFromLibrary(uid, z.media.id);
+    item ? restoreShelf(uid, item) : removeFromLibrary(uid, z.media.id);
 
   put(how === 'kept' ? 'kept' : null);
   try {

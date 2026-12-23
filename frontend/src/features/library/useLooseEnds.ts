@@ -16,7 +16,8 @@ type Answer = { parts: Row[]; away: number[]; due: { id: number; type: 'game' | 
 /** One copy for the widget, the library pages, the details page and the page itself. */
 let held: { who: string; series: SeriesParts[]; away: number[] } | null = null;
 let failed = false;
-let inFlight: Promise<void> | null = null;
+let inFlight: { who: string; run: Promise<void> } | null = null;
+let later: ReturnType<typeof setTimeout> | undefined;
 /** What was finished when the server was last asked. */
 let askedWith = '';
 let stamp = 0;
@@ -59,6 +60,8 @@ async function ask(who: string): Promise<Answer> {
   const { data, error } = await supabase.rpc('my_series');
   if (error) throw error;
   const answer = data as Answer;
+  // someone else signed in meanwhile
+  if (libraryOwner() !== who) return answer;
   const series = new Map<number, SeriesParts>();
   for (const r of answer.parts) {
     const s = series.get(r.series_id) ?? { id: r.series_id, type: r.media_type, name: r.name ?? 'Series', parts: [] };
@@ -79,8 +82,12 @@ const finishedIds = () =>
   cachedLibrary().filter(i => i.status === STATUS.finished).map(i => i.mediaId).sort((a, b) => a - b).join();
 
 export function loadSeries(who: string): Promise<void> {
-  inFlight ??= (async () => {
+  if (inFlight?.who === who) return inFlight.run;
+  const job = { who, run: Promise.resolve() };
+  inFlight = job;
+  job.run = (async () => {
     askedWith = finishedIds();
+    let more = false;
     try {
       const { due, parts } = await ask(who);
       const gaps = [...new Set(parts.filter(p => p.media_type === 'book' && !p.media_id).map(p => p.series_id))];
@@ -90,15 +97,25 @@ export function loadSeries(who: string): Promise<void> {
         findSeries('book', gaps)
       ]);
       if (found.some(Boolean)) await ask(who);
+      more = due.some(d => !asked.has(`${d.type}:${d.id}`));
     } catch (e) {
       console.error('[RateAnything] series lookup failed', e);
-      failed = held?.who !== who;
-      publish();
-    } finally {
-      inFlight = null;
+      if (libraryOwner() === who) {
+        failed = held?.who !== who;
+        publish();
+      }
+    }
+    if (inFlight === job) inFlight = null;
+    if (libraryOwner() !== who) return;
+    // finished something while this was running: the answer may be from before it
+    if (finishedIds() !== askedWith) void loadSeries(who);
+    // a big library goes fifty titles a minute, so searching still fits in the same limit
+    else if (more) {
+      clearTimeout(later);
+      later = setTimeout(() => void (libraryOwner() === who && loadSeries(who)), 60_000);
     }
   })();
-  return inFlight;
+  return job.run;
 }
 
 export async function putAway(id: number, on: boolean) {
@@ -107,7 +124,7 @@ export async function putAway(id: number, on: boolean) {
   held = { ...was, away: on ? [...was.away, id] : was.away.filter(x => x !== id) };
   publish();
   const { error } = on
-    ? await supabase.from('series_put_away').upsert({ user_id: was.who, series_id: id })
+    ? await supabase.from('series_put_away').upsert({ user_id: was.who, series_id: id }, { onConflict: 'user_id,series_id', ignoreDuplicates: true })
     : await supabase.from('series_put_away').delete().eq('user_id', was.who).eq('series_id', id);
   if (!error) return;
   held = was;
@@ -116,12 +133,12 @@ export async function putAway(id: number, on: boolean) {
 }
 
 /** A part that was only a name now has a page of its own. */
-export function partSaved(seriesId: number, externalId: string, mediaId: number) {
+export function partSaved(type: MediaType, externalId: string, mediaId: number) {
   if (!held) return;
   held = {
     ...held,
     series: held.series.map(s =>
-      s.id === seriesId ? { ...s, parts: s.parts.map(p => (p.externalId === externalId ? { ...p, mediaId } : p)) } : s
+      s.type === type ? { ...s, parts: s.parts.map(p => (p.externalId === externalId ? { ...p, mediaId } : p)) } : s
     )
   };
   publish();

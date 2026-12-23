@@ -25,6 +25,7 @@ vi.mock('@/features/library/api', async () => ({
   fetchLibrary: async () => h.shelf,
   onLibraryChange: () => () => {},
   shelveMedia: async (_u: string, id: number) => h.calls.push(['shelve', id]),
+  restoreShelf: async (_u: string, was: { mediaId: number; status: string; rating: number }) => h.calls.push(['restore', was.mediaId, was.status, was.rating]),
   removeFromLibrary: async (_u: string, id: number) => h.calls.push(['remove', id]),
   setShelfState: async (_u: string, id: number, p: { status: string }) => h.calls.push(['set', id, p.status])
 }));
@@ -88,10 +89,10 @@ describe('answering one', () => {
     note!.undo!();
     await vi.waitFor(() => expect(h.calls).toEqual([['answer_left', 'kept'], ['answer_left', null]]));
     h.calls = [];
-    h.shelf = [mine('gave_up')];
+    h.shelf = [mine('gave_up', 2)];
     const [again] = await run('kept');
     again!.undo!();
-    await vi.waitFor(() => expect(h.calls).toEqual([['set', 7, 'not_started'], ['answer_left', 'kept'], ['answer_left', null], ['set', 7, 'gave_up']]));
+    await vi.waitFor(() => expect(h.calls).toEqual([['set', 7, 'not_started'], ['answer_left', 'kept'], ['answer_left', null], ['restore', 7, 'gave_up', 2]]));
   });
   it('leaves the shelf alone for the other two', async () => {
     await run('known');

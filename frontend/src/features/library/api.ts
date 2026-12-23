@@ -377,6 +377,61 @@ export async function removeFromLibrary(userId: string, mediaId: number) {
   published();
 }
 
+/** Puts back what a title was before a change: its stars and their date too, which a new status can clear. */
+export const restoreShelf = (userId: string, was: LibraryItem) =>
+  setShelfState(userId, was.mediaId, {
+    status: was.status,
+    finished: { at: was.finishedAt, precision: was.finishedPrecision },
+    rating: was.rating || null,
+    ratedAt: was.ratedAt
+  });
+
+/** The person's own shelves with what stands on them, in order. */
+async function ownShelves(userId: string) {
+  const { data, error } = await supabase
+    .from('shelves').select('id, name, description, private, shelf_items(media_id, position)').eq('user_id', userId);
+  if (error) throw error;
+  return (data ?? []).map(s => ({
+    ...s, items: [...(s.shelf_items ?? [])].sort((a, b) => a.position - b.position).map(i => i.media_id as number)
+  }));
+}
+
+/** Removes a title that may have been there for months, and hands back an Undo that returns all of it. */
+export async function takeOffShelf(userId: string, mediaId: number): Promise<() => Promise<void>> {
+  const [[row, review], shelves] = await Promise.all([
+    Promise.all((['user_media', 'reviews'] as const).map(t =>
+      supabase.from(t).select('*').eq('user_id', userId).eq('media_id', mediaId).maybeSingle())),
+    ownShelves(userId)
+  ]);
+  if (row.error || review.error) throw row.error ?? review.error;
+  // the database takes it off the person's own shelves along with the library
+  const stood = new Map(shelves.filter(s => s.items.includes(mediaId)).map(s => [s.id, s.items.indexOf(mediaId)]));
+  await removeFromLibrary(userId, mediaId);
+  return async () => {
+    if (row.data) {
+      // the database works this one out itself and refuses to be told
+      const { last_event_at: _, ...mine } = row.data;
+      const { error } = await supabase.from('user_media').upsert(mine, { onConflict: 'user_id,media_id' });
+      if (error) throw error;
+    }
+    if (review.data) {
+      const { error } = await supabase.from('reviews').insert(review.data);
+      if (error) throw error;
+    }
+    // read again: a shelf is written back whole, and it may have changed since
+    if (stood.size)
+      for (const s of await ownShelves(userId)) {
+        const at = stood.get(s.id);
+        if (at === undefined || s.items.includes(mediaId)) continue;
+        const { error } = await supabase.rpc('save_shelf', {
+          shelf: s.id, name: s.name, description: s.description ?? '', is_private: s.private, items: s.items.toSpliced(at, 0, mediaId)
+        });
+        if (error) throw error;
+      }
+    await refreshAfterNewRow(userId);
+  };
+}
+
 // ---------------------------------------------------------------- details page
 
 export type Asset = { id: number; asset_type: string; path: string; position: number; name: string | null };
