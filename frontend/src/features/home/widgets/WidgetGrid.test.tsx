@@ -2244,14 +2244,16 @@ describe('the activity heatmap year', () => {
     const big = () => act_().querySelector('[data-says]')!;
     const says = () => `${big().textContent} · ${big().nextElementSibling!.textContent}`;
 
+    // written the way this computer writes dates
+    const on = (m: number, d: number) => new Date(year, m, d).toLocaleDateString(undefined, { day: 'numeric', month: 'short' });
     await hover(dayOf(`${year}-03-04`));
-    expect(says()).toBe('4 Mar · 2 things'); // the filter is All, so they are things
+    expect(says()).toBe(`${on(2, 4)} · 2 things`); // the filter is All, so they are things
 
     await hover(dayOf(`${year}-05-05`));
-    expect(says()).toBe('5 May · 1 thing'); // singular at one
+    expect(says()).toBe(`${on(4, 5)} · 1 thing`); // singular at one
 
     await hover(dayOf(`${year}-03-05`));
-    expect(says()).toBe('5 Mar · nothing');
+    expect(says()).toBe(`${on(2, 5)} · nothing`);
 
     // leaving the grid puts the streak back
     const area = act_().querySelector('.grid')!.parentElement!.parentElement!;
