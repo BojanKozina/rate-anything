@@ -10,7 +10,7 @@ describe('version', () => {
 
   it('matches the version in package.json', () => {
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toBe('0.3.0');
+    expect(APP_VERSION).toBe('0.4.0');
   });
 
   it('compares semver versions accurately', () => {
