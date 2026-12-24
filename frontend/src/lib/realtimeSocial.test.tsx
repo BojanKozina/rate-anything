@@ -15,6 +15,7 @@ const removeChannel = vi.fn(async (_ch: unknown) => 'ok');
 const clearProfileCache = vi.fn();
 const forgetFriends = vi.fn();
 const forgetCommunity = vi.fn();
+const forgetTwins = vi.fn();
 
 const mockChannel = {
   on: (_type: string, filter: { table: string }, cb: Handler) => {
@@ -39,7 +40,8 @@ vi.mock('./supabaseClient', () => ({
 vi.mock('@/features/profile/api', () => ({ clearProfileCache: () => clearProfileCache() }));
 vi.mock('@/features/home/widgets/data', () => ({
   forgetFriends: (u: string) => forgetFriends(u),
-  forgetCommunity: () => forgetCommunity()
+  forgetCommunity: () => forgetCommunity(),
+  forgetTwins: () => forgetTwins()
 }));
 
 const { useRealtimeSocial } = await import('./realtimeSocial');
@@ -89,6 +91,7 @@ describe('useRealtimeSocial', () => {
     listeners.get('follows')!({ new: { follower_id: 'other1', followee_id: 'me' } });
     expect(clearProfileCache).toHaveBeenCalledTimes(1);
     expect(forgetFriends).toHaveBeenCalledWith('me');
+    expect(forgetTwins).toHaveBeenCalledTimes(1);
     expect(feedEvents).toHaveBeenCalledTimes(1);
     expect(friendsEvents).toHaveBeenCalledTimes(1);
 
@@ -104,6 +107,8 @@ describe('useRealtimeSocial', () => {
     expect(activityEvents).toHaveBeenCalledTimes(1);
     expect(feedEvents).toHaveBeenCalledTimes(1);
     expect(forgetFriends).toHaveBeenCalledTimes(1);
+    // a friend rating something does not make them less of a twin
+    expect(forgetTwins).toHaveBeenCalledTimes(1);
     listeners.get('user_media')!({ new: { user_id: 'stranger', media_id: 2 } });
     vi.advanceTimersByTime(250);
     expect(activityEvents).toHaveBeenCalledTimes(1);

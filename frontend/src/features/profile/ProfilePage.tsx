@@ -412,7 +412,7 @@ export default function ProfilePage() {
   const dropReview = (r: OwnReview) => {
     const show = (list: OwnReview[]) => setProfile(p => (p ? { ...p, reviews: list } : p));
     show(reviews.filter(x => x !== r));
-    later(`Your review of ${r.title} was deleted`, () => void deleteReview(profile.me, r.mediaId).catch(e => { fail(e); void load(true); }), () => show(reviews));
+    later(`Your review of ${r.title} was deleted`, () => void deleteReview(profile.me, r.mediaId).then(gone => { if (!gone) void load(true); }).catch(e => { fail(e); void load(true); }), () => show(reviews));
   };
 
   // ------------------------------------------------------------------ shelves

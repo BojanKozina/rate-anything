@@ -4,7 +4,7 @@
  * slow or broken service never holds up the other two.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { Cover, GHOST, MENU, Spinner } from '@/components/controls';
 import { Check, ChevronDown } from '@/components/icons';
 import { closeOnFocusOut, useDialog, useMenu } from '@/components/overlay';
@@ -25,7 +25,7 @@ import { DISCOVER_AT } from '@/features/home/homeData';
 import { retryAfter, useNet } from '@/lib/netStatus';
 import { supabase } from '@/lib/supabaseClient';
 import type { OpenSearch } from './openAdd';
-import { MENU_SAVED, titled } from '@/features/library/menuTag';
+import { MENU_SAVED, openedHere, titled } from '@/features/library/menuTag';
 import type { MenuSaved } from '@/features/library/menuTag';
 
 const KINDS: MediaType[] = ['game', 'movie', 'book'];
@@ -57,6 +57,7 @@ type Save = { s: 'saving' | 'saved' | 'fail'; go?: () => void };
 
 export default function SearchScreen({ start, onClose }: { start: OpenSearch; onClose: () => void }) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const { offline } = useNet();
   const [text, setText] = useState(start.query.slice(0, 100));
   const [f, setF] = useState<Filters>({ ...NO_FILTERS, type: start.type });
@@ -179,7 +180,8 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
     try {
       const id = await row.mediaId();
       if (!alive.current) return;
-      navigate(`/${row.type}s/${id}`);
+      const to = `/${row.type}s/${id}`;
+      if (to !== pathname) navigate(to, { state: openedHere() });
       onClose();
     } catch {
       setSave(row.key, { s: 'fail', go: () => void open(row) });

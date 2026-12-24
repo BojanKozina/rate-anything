@@ -842,15 +842,15 @@ function Limit({ id, value, max, what }: { id: string; value: string; max: numbe
   );
 }
 
-/** The whole series as one strip of covers, in reading order, with the book you are
- *  on marked. Stored in Postgres the first time somebody needed the series, so drawing
- *  this costs the source nothing; only opening a part nobody has added yet does. */
 /** A request that came with the link is read once: coming back to this page is not asking again. */
 const forget = (key: 'repost' | 'write') => {
   const h = window.history.state as { usr?: object } | null;
   window.history.replaceState({ ...h, usr: { ...h?.usr, [key]: undefined } }, '');
 };
 
+/** The whole series as one strip of covers, in reading order, with the book you are
+ *  on marked. Stored in Postgres the first time somebody needed the series, so drawing
+ *  this costs the source nothing; only opening a part nobody has added yet does. */
 function Series({ mediaId, from, type, list, name, here, at }: {
   mediaId: number;
   /** This title's name, for the way back from the next one. */

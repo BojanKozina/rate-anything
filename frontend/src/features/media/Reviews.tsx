@@ -294,7 +294,7 @@ function useReviewSafety(all: Review[], userId: string, mediaId: number, onChang
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const [deleting, setDeleting] = useState(false);
   const [dialog, setDialog] = useState<{ kind: 'block' | 'report'; who: Who; review: number } | null>(null);
-  const [toast, setToast] = useState<{ text: string; undo: () => void } | null>(null);
+  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const pending = useRef<(() => void) | null>(null);
 
@@ -342,7 +342,13 @@ function useReviewSafety(all: Review[], userId: string, mediaId: number, onChang
               onPick: () => {
                 setDeleting(true);
                 offer('Review deleted', () => setDeleting(false), 4500, () =>
-                  void deleteReview(userId, mediaId).then(onChanged).catch(() => setDeleting(false)));
+                  void deleteReview(userId, mediaId).then(gone => {
+                    if (!gone) {
+                      setDeleting(false);
+                      setToast({ text: 'A removed review can’t be deleted. You can edit it instead.' });
+                    }
+                    onChanged();
+                  }).catch(() => setDeleting(false)));
               }
             }
           ]}

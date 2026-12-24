@@ -80,7 +80,8 @@ function useRemote<T>(load: () => Promise<T>, deps: unknown[], fallback: T, key?
         setData(d);
         setError('');
       })
-      .catch(e => alive && setError(errText(e, 'Could not load this.')))
+      // an answer already on screen beats an error over it
+      .catch(e => alive && known === null && setError(errText(e, 'Could not load this.')))
       .finally(() => alive && setBusy(false));
 
     return () => {
@@ -412,15 +413,16 @@ export function TasteTwin({ ctx, media, onMedia, w, h }: WidgetProps) {
   const open = useOpenItem();
   const navigate = useNavigate();
   const [added, setAdded] = useState(false);
-  const { data, busy, error } = useRemote<Twin[]>(() => fetchTwins(media), [media], [], twinsKey(media));
+  // only your ratings can change who agrees with you; shelving the pick must not swap it under the button
+  const rated = ctx.items.filter(i => i.rating).map(i => `${i.mediaId}:${i.rating}`).sort().join();
+  const { data, busy, error } = useRemote<Twin[]>(() => fetchTwins(media), [media, rated], [], twinsKey(media));
 
   const index = data.length ? at % data.length : 0;
   const twin = data[index];
   const friends = useFriends(!busy && !twin);
-  useEffect(() => {
-    setAt(0);
-    setAdded(false);
-  }, [media]);
+  useEffect(() => setAt(0), [media]);
+  const pickId = twin?.pick?.mediaId;
+  useEffect(() => setAdded(false), [pickId]); // the button belongs to the pick
 
   if (error) throw new Error(error); // the tile's boundary shows it, with Retry
 
@@ -447,14 +449,12 @@ export function TasteTwin({ ctx, media, onMedia, w, h }: WidgetProps) {
   const own = swatchOf(twin.username, null);
   const swatch = own[0] === 'coral' ? SWATCHES[2][2] : own[2];
   // the more you agree, the more the two circles cover each other
-  const apart = Math.min(64, Math.max(8, 60 - (twin.match - 65) * 1.5));
+  // up to half apart: the number has to fit in what they share
+  const apart = Math.min(42, 8 + (100 - twin.match) * 0.9);
 
   const both = w < 6 ? [] : twin.both.flatMap(id => ctx.items.find(i => i.mediaId === id) ?? []).slice(0, w === 8 ? 4 : w === 6 && h === 1 ? 2 : 3);
   const shows = both.length > 1;
-  const turn = () => {
-    setAt(a => (a + 1) % data.length);
-    setAdded(false); // the button belongs to the pick, and the pick just changed
-  };
+  const turn = () => setAt(a => (a + 1) % data.length);
 
   const covers = (look: string) => (
     <Covers items={both} says={i => `Open ${i.title}`} onPick={i => open(i.type, i.mediaId)} look={look} />

@@ -188,7 +188,7 @@ export default function TitleMenu() {
 
   /** One thing at a time, with its trouble said in the message at the bottom. */
   const run = async (work: () => Promise<void>) => {
-    if (busy.current) return;
+    if (busy.current) return say({ text: 'Still saving the last one. Try again in a moment.' });
     busy.current = true;
     try {
       await work();

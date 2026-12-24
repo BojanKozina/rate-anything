@@ -415,7 +415,8 @@ export async function takeOffShelf(userId: string, mediaId: number): Promise<() 
       if (error) throw error;
     }
     if (review.data) {
-      const { error } = await supabase.from('reviews').insert(review.data);
+      // one that was taken down was never deleted, so it may still be there
+      const { error } = await supabase.from('reviews').upsert(review.data, { onConflict: 'user_id,media_id', ignoreDuplicates: true });
       if (error) throw error;
     }
     // read again: a shelf is written back whole, and it may have changed since
@@ -750,7 +751,9 @@ export async function saveReview(
   if (error) throw error;
 }
 
+/** False when nothing was deleted: the database keeps a review a moderator took down. */
 export async function deleteReview(userId: string, mediaId: number) {
-  const { error } = await supabase.from('reviews').delete().eq('user_id', userId).eq('media_id', mediaId);
+  const { data, error } = await supabase.from('reviews').delete().eq('user_id', userId).eq('media_id', mediaId).select('id');
   if (error) throw error;
+  return !!data?.length;
 }

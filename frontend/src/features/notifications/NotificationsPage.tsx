@@ -8,7 +8,8 @@
  */
 import { LINK, SMALL } from '@/components/controls';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
+import { openedHere } from '@/features/library/menuTag';
 import { useDialog } from '@/components/overlay';
 import { Gear } from '@/components/icons';
 import { EDGE } from '@/features/media/parts';
@@ -32,6 +33,7 @@ const DISMISS_MS = 4500;
  */
 export default function NotificationsPage({ onClose = () => {} }: { onClose?: () => void }) {
   const navigate = useNavigate();
+  const { pathname } = useLocation();
   const panel = useDialog(true, onClose);
   const [feed, setFeed] = useState<Feed | null>(cachedFeed);
   const [state, setState] = useState<'loading' | 'ready' | 'error'>(feed ? 'ready' : 'loading');
@@ -124,7 +126,11 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
     if (!note.read && note.kind !== 'request') touch([note.key]);
     if ((note.kind === 'accepted' || note.kind === 'request') && note.who) return (navigate(`/@${note.who.username}`), onClose());
     if (note.kind === 'left') return (navigate('/left', { state: { media: note.media?.id } }), onClose());
-    if (note.media) return (navigate(`/${note.media.type}s/${note.media.id}`), onClose());
+    if (note.media) {
+      const to = `/${note.media.type}s/${note.media.id}`;
+      if (to !== pathname) navigate(to, { state: openedHere() });
+      return onClose();
+    }
     onClose();
     openAdd();
   };
@@ -229,7 +235,7 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
                      onAccept={() => void accept(n)} onIgnore={() => ignore(n)}
                      onRepost={() => {
                        if (!n.read) touch([n.key]);
-                       if (n.media) navigate(`/${n.media.type}s/${n.media.id}`, { state: { repost: true } });
+                       if (n.media) navigate(`/${n.media.type}s/${n.media.id}`, { state: { ...openedHere(), repost: true } });
                        onClose();
                      }} />
               ))}

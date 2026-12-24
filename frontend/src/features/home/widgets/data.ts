@@ -6,7 +6,7 @@
  * Each returns plain data and leaves failure to the caller — a widget that cannot load
  * says so in its own tile rather than taking the page down with it.
  */
-import { FRESH_MS, allRows } from '@/features/library/api';
+import { FRESH_MS, allRows, libraryOwner } from '@/features/library/api';
 import { supabase } from '@/lib/supabaseClient';
 import { mutedIds } from '@/features/profile/safety';
 import { validate } from './layout';
@@ -47,15 +47,51 @@ export const cachedLayout = (userId: string) => remembered<Widget[]>(layoutKey(u
 export const cachedFriends = (userId: string) => remembered<FriendEvent[]>(friendsKey(userId));
 export const cachedThemes = (mediaIds: readonly number[]) =>
   remembered<Map<number, string[]>>(themesKey(mediaIds));
-/** For the tiles that fetch through useRemote, which seeds itself by key. */
-export const cachedRemote = remembered;
+/**
+ * The last twins and picks, kept between starts: the first question on a sleeping database
+ * takes seconds, and these answers hardly move. Signing out drops them.
+ */
+const KEPT = 'ra:kept';
+const stored = (): Record<string, unknown> => {
+  try {
+    const kept = JSON.parse(localStorage.getItem(KEPT) ?? 'null');
+    return kept?.who && kept.who === libraryOwner() ? kept.by : {};
+  } catch {
+    return {};
+  }
+};
+const store = (by: Record<string, unknown>) => {
+  try { localStorage.setItem(KEPT, JSON.stringify({ who: libraryOwner(), by })); } catch {}
+};
+/** `who` asked: an answer that comes in after someone else signed in is not kept for them. */
+const keep = <T>(who: string, key: string, value: T): T => {
+  if (who !== libraryOwner()) return value;
+  if (who) store({ ...stored(), [key]: value });
+  return remember(key, value);
+};
+const drop = (kind: 'twins' | 'picks') => {
+  const mine = (key: string) => key.startsWith(`${kind}:`);
+  for (const key of [...recent.keys()]) if (mine(key)) recent.delete(key);
+  const was = stored();
+  if (Object.keys(was).some(mine)) store(Object.fromEntries(Object.entries(was).filter(([key]) => !mine(key))));
+};
+/** Someone may have been unfriended or blocked. */
+export const forgetTwins = () => drop('twins');
 
-export const clearWidgetCache = () => recent.clear();
+/** For the tiles that fetch through useRemote, which seeds itself by key. */
+export const cachedRemote = <T>(key: string): T | null =>
+  remembered<T>(key) ?? (stored()[key] as T | undefined) ?? null;
+
+export const clearWidgetCache = () => {
+  recent.clear();
+  try { localStorage.removeItem(KEPT); } catch {}
+};
 
 /**
- * Drops the answers that depend on the user's own ratings and shelf: Hot takes,
- * the picks and Taste twin. Called after every write from the home, or a title
- * rated or shelved a moment ago comes back from the cache as if nothing happened.
+ * Drops the answers that depend on the user's own ratings and shelf: Hot takes and
+ * the picks. Taste twin is only marked old, so it stays up while it is asked again.
+ * Called after every write from the home, or a title rated or shelved a moment ago
+ * comes back from the cache as if nothing happened.
  */
 export const forgetFriends = (userId: string) => {
   recent.delete(friendsKey(userId));
@@ -63,8 +99,10 @@ export const forgetFriends = (userId: string) => {
 
 export const forgetCommunity = () => {
   for (const key of [...recent.keys()]) {
-    if (/^(takes|twins|picks):/.test(key)) recent.delete(key);
+    if (key.startsWith('takes:')) recent.delete(key);
+    else if (key.startsWith('twins:')) recent.get(key)!.at = 0;
   }
+  drop('picks');
 };
 
 // ------------------------------------------------------------------ the layout
@@ -358,6 +396,7 @@ export type Pick = {
 export async function fetchPicks(seedId: number, media: string): Promise<Pick[]> {
   const held = fresh<Pick[]>(picksKey(seedId, media));
   if (held) return held;
+  const who = libraryOwner();
   const { data, error } = await supabase.rpc('recommendations_for', {
     seed_id: seedId,
     media,
@@ -374,7 +413,7 @@ export async function fetchPicks(seedId: number, media: string): Promise<Pick[]>
     reason: String(r.reason ?? '')
   }));
 
-  if (!base.length) return remember(picksKey(seedId, media), base);
+  if (!base.length) return keep(who, picksKey(seedId, media), base);
 
   // Best-effort enrichment for Height 3 featured year & theme chips without altering RPC schema.
   const ids = base.map(p => p.mediaId);
@@ -407,7 +446,8 @@ export async function fetchPicks(seedId: number, media: string): Promise<Pick[]>
     }
   }
 
-  return remember(
+  return keep(
+    who,
     picksKey(seedId, media),
     base.map(p => ({
       ...p,
@@ -451,9 +491,10 @@ export type Twin = {
 export async function fetchTwins(media: string): Promise<Twin[]> {
   const held = fresh<Twin[]>(twinsKey(media));
   if (held) return held;
+  const who = libraryOwner();
   const { data, error } = await supabase.rpc('taste_twins', { media });
   if (error) throw error;
-  return remember(twinsKey(media), (data ?? []).map((r: Record<string, unknown>) => ({
+  return keep(who, twinsKey(media), (data ?? []).map((r: Record<string, unknown>) => ({
     id: String(r.friend_id),
     username: String(r.username),
     avatar: (r.profile_image_url as string) ?? null,

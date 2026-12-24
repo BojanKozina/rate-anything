@@ -1,6 +1,6 @@
 import { useEffect } from 'react';
 import type { RealtimeChannel } from '@supabase/supabase-js';
-import { forgetCommunity, forgetFriends } from '@/features/home/widgets/data';
+import { forgetCommunity, forgetFriends, forgetTwins } from '@/features/home/widgets/data';
 import { FEED_CHANGED } from '@/features/notifications/api';
 import { clearProfileCache } from '@/features/profile/api';
 import { supabase } from './supabaseClient';
@@ -77,6 +77,7 @@ export function useRealtimeSocial(signedIn: boolean) {
           loadFriends();
           clearProfileCache();
           forgetFriends(userId);
+          forgetTwins();
           forgetCommunity();
           notifyFeed();
           notifyFriends();

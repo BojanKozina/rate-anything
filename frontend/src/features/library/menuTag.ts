@@ -26,6 +26,10 @@ export const titled = (t: {
 /** Where a details page opened from in here should lead back to, as that page's own links say it. */
 export const opensWith = (state: object) => ({ 'data-opens-with': JSON.stringify(state) });
 
+/** The same for something opened over the page (search, notifications): Back returns to that page. */
+export const openedHere = (): object | undefined =>
+  JSON.parse(document.querySelector('[data-opens-with]')?.getAttribute('data-opens-with') ?? 'null') ?? undefined;
+
 /** No menu in here: something is being arranged or picked. */
 export const NO_MENU = { 'data-no-menu': '' };
 

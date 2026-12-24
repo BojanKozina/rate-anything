@@ -2612,7 +2612,7 @@ describe('the four newest widgets', () => {
     const { fetchTwins } = await import('./data');
     vi.mocked(fetchTwins).mockResolvedValue([
       twin(),
-      twin({ id: 'u3', username: 'sam', match: 71 })
+      twin({ id: 'u3', username: 'sam', match: 71, pick: { mediaId: 22, title: 'Outer Wilds', type: 'game', cover: null, rating: 5 } })
     ] as never);
     await only('twin', 8, 2);
     await mount(grid({ items: [] }));

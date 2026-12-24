@@ -62,7 +62,7 @@ vi.mock('./api', () => ({
 }));
 
 // Both boot a Supabase client at import time, which needs a browser it has not got.
-const deleteReview = vi.fn(async () => {});
+const deleteReview = vi.fn(async () => true);
 const fetchLibrary = vi.fn(async (): Promise<LibraryItem[]> => []);
 vi.mock('@/features/notifications/api', () => ({ fetchFeed: async () => ({ notes: [] }), clearFeedCache: () => {} }));
 vi.mock('@/features/home/widgets/data', () => ({ fetchTwins: async () => [], fetchFriendFeed: async () => [] }));

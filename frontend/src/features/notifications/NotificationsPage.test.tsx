@@ -9,7 +9,8 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { Root } from 'react-dom/client';
-import { MemoryRouter, Route, Routes } from 'react-router';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router';
+import { opensWith } from '@/features/library/menuTag';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Feed } from './api';
 import type { Note } from './data';
@@ -49,7 +50,7 @@ vi.mock('@/features/library/api', async importOriginal => ({
 
 const { default: NotificationsPage } = await import('./NotificationsPage');
 
-const note = (over: Partial<Note>): Note => ({
+const note = (over: Partial<Note> = {}): Note => ({
   key: 'k1',
   kind: 'rated',
   tab: 'activity',
@@ -70,6 +71,7 @@ const feed = (notes: Note[]): Feed => ({ me: 'me', notes, prefs: { requests: tru
 let host: HTMLDivElement;
 let root: Root;
 
+const Elsewhere = () => <p>elsewhere {JSON.stringify(useLocation().state)}</p>;
 const show = async (f: Feed) => {
   fetchFeed.mockResolvedValue(f);
   await act(async () => {
@@ -77,8 +79,8 @@ const show = async (f: Feed) => {
     root.render(
       <MemoryRouter initialEntries={['/notifications']}>
         <Routes>
-          <Route path="/notifications" element={<NotificationsPage />} />
-          <Route path="*" element={<p>elsewhere</p>} />
+          <Route path="/notifications" element={<div {...opensWith({ title: 'Hades' })}><NotificationsPage /></div>} />
+          <Route path="*" element={<Elsewhere />} />
         </Routes>
       </MemoryRouter>
     );
@@ -105,6 +107,12 @@ beforeEach(() => {
 afterEach(() => {
   act(() => root.unmount());
   host.remove();
+});
+
+it('a title opened over another one leads back to it', async () => {
+  await show(feed([note()]));
+  await click(button(/Dishonored 2/));
+  expect(text()).toContain('elsewhere {"title":"Hades"}');
 });
 
 describe('friend requests', () => {
