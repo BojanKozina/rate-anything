@@ -54,6 +54,8 @@ describe('what an add-on sends', () => {
     }, cars);
     const [{ rows }] = cleanPage({ title: 'x', lists: [{ rows: [{ title: 'a', find: ' Pack:\n a ' }, { title: 'b' }] }] }, cars).lists;
     expect(rows.map(r => r.find)).toEqual(['Pack: a', '']);
+    const tiles = cleanPage({ title: 'x', lists: [{ rows: [{ title: 'Mk1', id: '7~mk1', picture: 'https://api.example.com/a.jpg' }, { title: 'Mk2', id: 'own:1', picture: 'https://elsewhere.com/a.jpg' }] }] }, cars).lists[0].rows;
+    expect(tiles.map(r => [r.id, r.picture])).toEqual([['7~mk1', 'https://api.example.com/a.jpg'], ['', null]]);
     const [list] = cleanPage({ title: 'x', lists: [{ versions: 'Driven', rows: [{ title: 'a', shine: 'gold' }, { title: 'b', shine: 'url(x)' }] }] }, cars).lists;
     expect([list.versions, ...list.rows.map(r => r.shine)]).toEqual([1, 'gold', null]);
     expect(p).toMatchObject({ title: 'Golf', facts: [{ label: 'Level', value: '7' }], tags: ['a'], url: null, sections: [{ title: 'About', text: 'one\n\ntwo' }], lists: [], gallery: [] });

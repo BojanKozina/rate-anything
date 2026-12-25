@@ -11,14 +11,17 @@ const LAYERS: Record<Shine, string[]> = {
   gold: ['art shimmer', 'frame']
 };
 
-/** A picture with the light of a shiny card on it, which follows the mouse. */
-export function Foil({ addon, shine, tilt, children }: { addon: Addon; shine: Shine | null | undefined; tilt?: boolean; children: React.ReactNode }) {
-  if (!shine) return children;
+/**
+ * A card that turns towards the mouse, with the light of its shine on it. One without a
+ * shine turns too, with a plain glare, when its add-on is about cards (it says where the art is).
+ */
+export function Foil({ addon, picture, shine, children }: { addon: Addon; picture: string | null; shine?: Shine | null; children: React.ReactNode }) {
+  if (!picture || (!shine && !addon.art)) return children;
   const [x, y, w, h] = addon.art ?? [0, 0, 100, 100];
-  const style = { '--al': `${x}%`, '--at': `${y}%`, '--ar': `${100 - x - w}%`, '--ab': `${100 - y - h}%`, '--tilt': tilt ? '26deg' : '0deg' } as React.CSSProperties;
-  const layers = LAYERS[shine].filter(l => addon.art || !l.startsWith('name'));
+  const style = { '--al': `${x}%`, '--at': `${y}%`, '--ar': `${100 - x - w}%`, '--ab': `${100 - y - h}%` } as React.CSSProperties;
+  const layers = (shine ? LAYERS[shine] : []).filter(l => addon.art || !l.startsWith('name'));
   return (
-    <span className="foil" data-shine={shine} style={style}
+    <span className="foil" data-shine={shine ?? 'none'} style={style}
           onPointerMove={e => {
             const box = e.currentTarget.getBoundingClientRect();
             const at = (v: number) => Math.min(1, Math.max(0, v)).toFixed(3);

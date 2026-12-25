@@ -67,8 +67,8 @@ export type Page = Omit<Hit, 'id'> & {
     title: string;
     /** Its rows are versions of this title: having one of them gives it this status. */
     versions: number | null;
-    /** `find`: what a click on the row searches for. */
-    rows: { title: string; meta: string; text: string; find: string; shine: Shine | null }[];
+    /** `find`: what a click on the row searches for. `id`: the title of this add-on it opens instead. */
+    rows: { title: string; meta: string; text: string; find: string; shine: Shine | null; id: string; picture: string | null }[];
   }[];
   gallery: { picture: string; caption: string }[];
   credit: string;
@@ -217,7 +217,8 @@ export function cleanPage(raw: unknown, addon: Addon): Page {
     lists: list(raw.lists, 8, l => {
       const rows = list(l.rows, 200, r => {
         const t = line(r.title, 200);
-        return t ? { title: t, meta: line(r.meta, 80), text: prose(r.text, 1500), find: addon.hosts.length ? line(r.find, 100) : '', shine: shineOf(r.shine) } : null;
+        const id = String(r.id ?? '');
+        return t ? { title: t, meta: line(r.meta, 80), text: prose(r.text, 1500), find: addon.hosts.length ? line(r.find, 100) : '', shine: shineOf(r.shine), id: ID.test(id) && !isTyped(id) ? id : '', picture: picture(r.picture, addon.hosts) } : null;
       });
       const has = addon.statuses.indexOf(String(l.versions ?? ''));
       return rows.length ? { title: line(l.title, 60) || 'More', versions: has < 0 ? null : has, rows } : null;

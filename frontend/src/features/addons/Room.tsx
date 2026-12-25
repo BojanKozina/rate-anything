@@ -28,7 +28,7 @@ export function Tile({ addon, item, side, onOpen }: { addon: Addon; item: Item; 
   return (
     <button type="button" onClick={() => onOpen(item)} title={item.title}
             className={`group w-full min-w-0 cursor-pointer text-left ${side ? 'grid grid-cols-[var(--w)_minmax(0,1fr)] items-center gap-3.5 min-[1101px]:gap-5' : 'block'}`}>
-      <span className="block transition-transform duration-200 motion-safe:group-hover:-translate-y-1"><Foil addon={addon} shine={item.picture ? item.version?.shine : null}><Picture addon={addon} src={item.picture} name={item.title} /></Foil></span>
+      <span className="block transition-transform duration-200 motion-safe:group-hover:-translate-y-1"><Foil addon={addon} picture={item.picture} shine={item.version?.shine}><Picture addon={addon} src={item.picture} name={item.title} /></Foil></span>
       <span className="block min-w-0">
         <b className={side ? 'line-clamp-3 text-[18px] leading-[1.15] tracking-[-0.015em] [overflow-wrap:anywhere] min-[1101px]:text-[22px]' : 'mt-2.5 block truncate text-body leading-[1.3]'}>{item.title}</b>
         {line && <span className={`text-meta text-ink/72 ${side ? 'mt-1.5 line-clamp-3' : 'block truncate'}`}>{line}</span>}

@@ -69,7 +69,12 @@ export default function AddonsPage() {
 
   return (
     <div className="min-h-full bg-ground text-ink">
-      <HiddenRail label="Back" onBack={() => (getPreviousRoute() ? navigate(-1) : navigate('/home'))} />
+      <HiddenRail label="Back" onBack={() => {
+        // an add-on's Back leads here, so going back into it would be a circle
+        const from = getPreviousRoute();
+        if (from && !from.startsWith('/addons')) navigate(-1);
+        else navigate('/home');
+      }} />
       <div className="px-12 pt-6.5 min-[1180px]:px-[max(64px,calc((100vw-1500px)/2))] min-[1180px]:pt-11">
         <h1 className="text-[40px] font-bold leading-[1.05] tracking-[-0.035em] min-[1180px]:text-[54px]">Add-ons</h1>
         <p className="mb-7 mt-3 max-w-[62ch] text-lead text-ink/72">

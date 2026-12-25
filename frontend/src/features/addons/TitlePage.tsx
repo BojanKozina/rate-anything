@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { MENU } from '@/components/controls';
 import { ChevronDown, Heart } from '@/components/icons';
-import { closeOnFocusOut, useDialog, useMenu } from '@/components/overlay';
+import { closeOnFocusOut, useMenu } from '@/components/overlay';
 import { StarPicker } from '@/components/stars';
 import { CORAL, EDGE, Expandable, Fact, HEAD, Shell, titleSize } from '@/features/media/parts';
 import { Toast } from '@/features/notifications/parts';
 import { getPreviousRoute } from '@/lib/lastRoute';
 import { NOTE_MAX, NOTHING, SHINES, TITLE_MAX, isTyped, worthSaving } from './contract';
 import type { Addon, Hit, Item, Mine, Page, Version } from './contract';
+import { DayPicker } from './DayPicker';
 import { Foil } from './Foil';
+import { Gallery } from './Gallery';
 import { figuresOf } from './home';
+import { Rated } from './Room';
 import { WithAddon, tintOf, useSaying } from './parts';
 import { Picture, kept } from './pictures';
 import { openTitle, trouble } from './runner';
@@ -30,7 +32,7 @@ const EMPTY: Omit<Page, 'title'> = { subtitle: '', picture: null, url: null, fac
 function Title({ row, id }: { row: Installed; id: string }) {
   const { addon } = row;
   const navigate = useNavigate();
-  const { state } = useLocation() as { state: { hit?: Hit } | null };
+  const { state } = useLocation() as { state: { hit?: Hit; from?: string } | null };
   const { data: items } = useStored(() => itemsOf(row), addon.id);
   const saved = items?.find(i => i.id === id);
   const [page, setPage] = useState<Page | null>(null);
@@ -105,7 +107,7 @@ function Title({ row, id }: { row: Installed; id: string }) {
   const wide = addon.shape === 'wide';
   const { figures, rest: facts } = figuresOf(now?.facts ?? []);
   return (
-    <Shell cover={now ? kept(addon, now.picture) : undefined} tint={tintOf(addon)} dot={addon.color ?? 'var(--color-coral)'} to={addon.name} onBack={back}
+    <Shell cover={now ? kept(addon, now.picture) : undefined} tint={tintOf(addon)} dot={addon.color ?? 'var(--color-coral)'} to={state?.from ?? addon.name} onBack={back}
            className={wide ? '[--col:min(36vw,480px)]! max-[1180px]:[--col:300px]!' : ''}>
       {!now ? (
         <div className="flex min-h-75 flex-col items-start justify-center gap-4">
@@ -119,7 +121,7 @@ function Title({ row, id }: { row: Installed; id: string }) {
       ) : (
         <div className="flex flex-col gap-[var(--gap)]">
           <div className="md-cols relative z-20">
-            <div><Foil key={looks?.shine} addon={addon} shine={now.picture ? looks?.shine : null} tilt><Picture big addon={addon} src={now.picture} className="ring-1 ring-ink/13" /></Foil></div>
+            <div><Foil key={looks?.shine} addon={addon} picture={now.picture} shine={looks?.shine}><Picture big addon={addon} src={now.picture} className="ring-1 ring-ink/13" /></Foil></div>
             <div className="flex min-w-0 flex-col">
               <div className="flex h-[calc(var(--band)-var(--top))] flex-col justify-end gap-3.5 pb-8.5 max-[1180px]:pb-6.5">
                 <span className="text-[16px] font-bold text-ink/85">{addon.name}{typed ? ', typed in by you' : ''}</span>
@@ -139,7 +141,7 @@ function Title({ row, id }: { row: Installed; id: string }) {
                   <Heart size={18} on={mine.fav} className={mine.fav ? 'text-coral' : ''} />
                   {mine.fav ? 'Favourite' : 'Add to favourites'}
                 </button>
-                <Day value={mine.day} onPick={day => void change({ day })} />
+                <DayPicker value={mine.day} onPick={day => void change({ day })} />
               </div>
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[14px] font-bold">
                 {now.url && <a href={now.url} target="_blank" rel="noopener noreferrer" className="underline decoration-ink/35 underline-offset-4 hover:decoration-ink">See it on {new URL(now.url).hostname.replace(/^www\./, '')}</a>}
@@ -166,6 +168,10 @@ function Title({ row, id }: { row: Installed; id: string }) {
           </div>
 
           {figures.length > 0 && <Figures list={figures} />}
+          {now.lists.filter(isTiles).map((l, i) => (
+            <Tiles key={i} addon={addon} {...l} saved={items ?? []}
+                   onOpen={r => navigate(`/addons/${addon.id}/t/${encodeURIComponent(r.id)}`, { state: { from: now.title, hit: { id: r.id, title: r.title, subtitle: r.meta, picture: r.picture } } })} />
+          ))}
           {now.gallery.length > 0 && <Gallery addon={addon} list={now.gallery} />}
 
           <div className={facts.length || now.sections.length ? 'grid grid-cols-[minmax(0,1fr)_minmax(280px,400px)] gap-[var(--gap)]' : 'max-w-170'}>
@@ -178,7 +184,7 @@ function Title({ row, id }: { row: Installed; id: string }) {
               ))}
               {!page && !error && !typed && <div aria-busy="true" aria-label="Loading the rest" className="md-lines h-45" />}
               {(typed || !now.sections.length) && facts.length > 0 && <Facts list={facts} />}
-              {now.lists.map((l, i) => <Rows key={i} {...l} mine={mine.version?.name} onOwn={r => own(versionOf(r), l.versions)} onFind={find => navigate(`/addons/${addon.id}`, { state: { find } })} />)}
+              {now.lists.filter(l => !isTiles(l)).map((l, i) => <Rows key={i} {...l} mine={mine.version?.name} onOwn={r => own(versionOf(r), l.versions)} onFind={find => navigate(`/addons/${addon.id}`, { state: { find } })} onOpen={r => navigate(`/addons/${addon.id}/t/${encodeURIComponent(r.id)}`, { state: { from: now.title } })} />)}
             </div>
             <div className="flex min-w-0 flex-col gap-9">
               <Note key={saved ? 'saved' : 'new'} value={mine.note} onSave={async note => { await change({ note }); }} />
@@ -232,7 +238,32 @@ const FEW = 8;
 type Row = Page['lists'][number]['rows'][number];
 const versionOf = (r: Row): Version => ({ name: [r.title, r.meta, r.text].filter(Boolean).join(', '), shine: r.shine });
 
-function Rows({ title, rows, versions, mine, onOwn, onFind }: Page['lists'][number] & { mine?: string; onOwn: (r: Row) => void; onFind: (find: string) => void }) {
+/** Rows that lead to pages of their own and have a picture are shown by it. */
+const isTiles = (l: Page['lists'][number]) => l.versions === null && l.rows.some(r => r.picture) && l.rows.every(r => r.id);
+
+/** Other titles that belong with this one, each with what you made of it. */
+function Tiles({ addon, title, rows, saved, onOpen }: Page['lists'][number] & { addon: Addon; saved: Item[]; onOpen: (r: Row) => void }) {
+  return (
+    <section>
+      <h2 className={`${HEAD} mb-3.5`}>{title} <span className="text-ink/62">{rows.length}</span></h2>
+      <div className={`grid gap-x-3.5 gap-y-6 ${addon.shape === 'wide' ? 'grid-cols-[repeat(auto-fill,minmax(230px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(150px,1fr))]'}`}>
+        {rows.map((r, i) => {
+          const own = saved.find(s => s.id === r.id);
+          return (
+            <button key={i} type="button" onClick={() => onOpen(r)} title={r.title} className="group min-w-0 cursor-pointer text-left">
+              <span className="block transition-transform duration-200 motion-safe:group-hover:-translate-y-1"><Foil addon={addon} picture={r.picture} shine={r.shine}><Picture addon={addon} src={r.picture} name={r.title} /></Foil></span>
+              <b className="mt-2.5 block truncate text-[17px] leading-[1.3]">{r.title}</b>
+              <span className="block truncate text-[15px] text-ink/72">{[r.meta, r.text].filter(Boolean).join(', ')}</span>
+              {own && <span className="mt-1.5 flex items-center gap-2.5"><Rated item={own} />{own.status !== null && <span className="truncate text-meta text-ink/72">{addon.statuses[own.status]}</span>}</span>}
+            </button>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+function Rows({ title, rows, versions, mine, onOwn, onFind, onOpen }: Page['lists'][number] & { mine?: string; onOwn: (r: Row) => void; onFind: (find: string) => void; onOpen: (r: Row) => void }) {
   const [all, setAll] = useState(false);
   return (
     <section>
@@ -241,8 +272,8 @@ function Rows({ title, rows, versions, mine, onOwn, onFind }: Page['lists'][numb
         {(all ? rows : rows.slice(0, FEW)).map((r, i) => (
           <li key={i} className="border-t border-ink/10 py-3.5 [overflow-wrap:anywhere]">
             <span className="flex items-baseline justify-between gap-5">
-              {r.find ? (
-                <button type="button" onClick={() => onFind(r.find)} className="cursor-pointer text-left text-[16px] font-bold underline decoration-ink/35 underline-offset-4 hover:decoration-ink">{r.title}</button>
+              {r.id || r.find ? (
+                <button type="button" onClick={() => (r.id ? onOpen(r) : onFind(r.find))} className="cursor-pointer text-left text-[16px] font-bold underline decoration-ink/35 underline-offset-4 hover:decoration-ink">{r.title}</button>
               ) : <b className="text-[16px]">{r.title}</b>}
               {r.meta && <span className="shrink-0 text-[14px] text-ink/62">{r.meta}</span>}
             </span>
@@ -288,24 +319,6 @@ function StatusMenu({ addon, value, onPick }: { addon: Addon; value: number | nu
   );
 }
 
-/** Saved when it is a whole date: the field also reports every half-typed one. */
-function Day({ value, onPick }: { value: string | null; onPick: (v: string | null) => void }) {
-  const [draft, setDraft] = useState(value ?? '');
-  useEffect(() => setDraft(value ?? ''), [value]);
-  const done = () => {
-    if (draft === (value ?? '')) return;
-    if (draft && (draft < '1900' || draft > '2200')) return setDraft(value ?? '');
-    onPick(draft || null);
-  };
-  return (
-    <label className="flex items-center gap-2.5 text-[14px] font-bold text-ink/72">
-      Date
-      <input type="date" value={draft} min="1900-01-01" max="2199-12-31" onChange={e => setDraft(e.target.value)} onBlur={done} onKeyDown={e => { if (e.key === 'Enter') done(); }}
-             className="h-10 rounded-control border border-ink/20 bg-transparent px-3 text-[14px] font-bold text-ink [color-scheme:dark] outline-none! transition-colors hover:border-ink/50 focus:border-coral" />
-    </label>
-  );
-}
-
 function Note({ value, onSave }: { value: string; onSave: (v: string) => Promise<void> }) {
   const [text, setText] = useState(value);
   const changed = text.trim() !== value;
@@ -319,41 +332,5 @@ function Note({ value, onSave }: { value: string; onSave: (v: string) => Promise
         {changed && <button type="button" onClick={() => void onSave(text.trim())} className={CORAL}>Save note</button>}
       </div>
     </section>
-  );
-}
-
-function Gallery({ addon, list }: { addon: Addon; list: Page['gallery'] }) {
-  const [at, setAt] = useState<number | null>(null);
-  return (
-    <section>
-      <h2 className={`${HEAD} mb-3.5`}>Pictures</h2>
-      <div className="-mx-1 grid auto-cols-[calc((100%-56px)/5)] grid-flow-col gap-3.5 overflow-x-auto p-1">
-        {list.map((g, i) => (
-          <button key={i} type="button" aria-label={g.caption || `Picture ${i + 1}`} onClick={() => setAt(i)} className="cursor-pointer rounded-control transition-opacity hover:opacity-85">
-            <Picture addon={addon} src={g.picture} />
-          </button>
-        ))}
-      </div>
-      {at !== null && <Large addon={addon} list={list} at={at} go={setAt} onClose={() => setAt(null)} />}
-    </section>
-  );
-}
-
-function Large({ addon, list, at, go, onClose }: { addon: Addon; list: Page['gallery']; at: number; go: (i: number) => void; onClose: () => void }) {
-  const panel = useDialog(true, onClose);
-  const step = (by: number) => go((at + by + list.length) % list.length);
-  const { picture, caption } = list[at];
-  return createPortal(
-    <div ref={panel} role="dialog" aria-modal="true" aria-label="Pictures" tabIndex={-1} onKeyDown={e => { if (e.key === 'ArrowRight') step(1); if (e.key === 'ArrowLeft') step(-1); }}
-         className="fixed inset-x-0 bottom-0 top-7 z-70 flex flex-col items-center justify-center gap-4 bg-[rgba(9,7,8,.94)] p-6 text-ink outline-none!">
-      <img src={kept(addon, picture)!} alt={caption} referrerPolicy="no-referrer" className="min-h-0 max-w-full flex-1 rounded-control object-contain" />
-      <p className="max-w-[70ch] shrink-0 text-center text-[15px] text-ink/82">{caption || `Picture ${at + 1} of ${list.length}`}</p>
-      <div className="flex shrink-0 gap-2.5">
-        {list.length > 1 && <button type="button" onClick={() => step(-1)} className={EDGE}>Previous</button>}
-        <button type="button" onClick={onClose} className={EDGE}>Close</button>
-        {list.length > 1 && <button type="button" onClick={() => step(1)} className={EDGE}>Next</button>}
-      </div>
-    </div>,
-    document.body
   );
 }

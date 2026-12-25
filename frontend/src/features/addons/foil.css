@@ -1,10 +1,16 @@
 /* Light on a shiny card. --mx and --my (0 to 1) say where the light is; the art window comes in as --a*. */
-.foil { position: relative; display: block; isolation: isolate; border-radius: var(--radius-control); --mx: 0.32; --my: 0.28; transform: perspective(900px) rotateX(calc((0.5 - var(--my)) * var(--tilt, 0deg))) rotateY(calc((var(--mx) - 0.5) * var(--tilt, 0deg))); transition: transform 0.35s ease-out; }
+.foil { position: relative; display: block; isolation: isolate; border-radius: var(--radius-control); --mx: 0.32; --my: 0.28; transform: perspective(var(--far, 900px)) rotateX(calc((0.5 - var(--my)) * var(--tilt, 26deg))) rotateY(calc((var(--mx) - 0.5) * var(--tilt, 26deg))); transition: transform 0.35s ease-out; }
 .foil > i { position: absolute; inset: 0; pointer-events: none; border-radius: inherit; }
 .foil > .art { inset: var(--at) var(--ar) var(--ab) var(--al); border-radius: 0; }
 
 /* the soft spot of light every shiny has */
 .foil > .glare { mix-blend-mode: soft-light; background: radial-gradient(circle at calc(var(--mx) * 100%) calc(var(--my) * 100%), rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 55%); }
+/* flat until the mouse comes; a shiny one always catches some light */
+.foil[data-shine='none'] { --mx: 0.5; --my: 0.5; }
+/* as tall as the window: a full turn would cover what is around it */
+[role='dialog'] .foil { --far: 2400px; --tilt: 16deg; }
+.foil[data-shine='none'] > .glare { opacity: 0; transition: opacity 0.25s; }
+.foil[data-shine='none']:hover > .glare { opacity: 1; }
 
 .foil .shimmer { mix-blend-mode: color-dodge; opacity: 0.55; background: linear-gradient(115deg, transparent 20%, #3d6f8f 36%, #8a5a9a 46%, #9a8a4a 54%, #3f8a6a 64%, transparent 80%); background-size: 260% 260%; background-position: calc(var(--mx) * 100%) calc(var(--my) * 100%); }
 .foil .prism { mix-blend-mode: color-dodge; opacity: 0.62;

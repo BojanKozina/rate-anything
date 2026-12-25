@@ -151,7 +151,8 @@ function Shelf({ row }: { row: Installed }) {
   return (
     <div className={`relative isolate flex min-h-full flex-col bg-ground text-ink *:shrink-0 [--gap:18px] [--x:44px] min-[1101px]:[--gap:24px] min-[1101px]:[--x:max(64px,calc((100vw-1500px)/2))] ${SIZES[addon.shape]}`}>
       <Backdrop addon={addon} />
-      <HiddenRail label="Back" onBack={() => (getPreviousRoute() ? navigate(-1) : navigate('/addons'))} />
+      {/* opened from a row of a title's page it goes back there */}
+      <HiddenRail label={state?.find && getPreviousRoute() ? 'Back' : 'Back to Add-ons'} onBack={() => (state?.find && getPreviousRoute() ? navigate(-1) : navigate('/addons'))} />
 
       <header className="px-(--x) pb-4.5 pt-4 min-[1101px]:pb-6.5 min-[1101px]:pt-6">
         <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,440px)] items-start gap-6 min-[1101px]:grid-cols-[minmax(0,1fr)_minmax(0,560px)] min-[1101px]:gap-10">
@@ -200,7 +201,7 @@ function Shelf({ row }: { row: Installed }) {
           <div className={`mt-4.5 grid items-center gap-7 min-[1101px]:mt-7 min-[1101px]:gap-12 ${others.length > 1 ? 'grid-cols-[minmax(0,1fr)_auto]' : ''}`}>
             <div className="grid min-w-0 grid-cols-[var(--lead)_minmax(0,1fr)] items-center gap-5.5 min-[1101px]:gap-8">
               <button type="button" onClick={() => open(lead)} aria-label={`Open ${lead.title}`} className="cursor-pointer text-left">
-                <Foil addon={addon} shine={lead.picture ? lead.version?.shine : null} tilt><Picture addon={addon} src={lead.picture} name={lead.title} big /></Foil>
+                <Foil addon={addon} picture={lead.picture} shine={lead.version?.shine}><Picture addon={addon} src={lead.picture} name={lead.title} big /></Foil>
               </button>
               <div className="min-w-0">
                 <h2 className="line-clamp-2 pb-0.5 text-[28px] font-extrabold leading-[1.04] tracking-[-0.025em] [overflow-wrap:anywhere] min-[1101px]:text-[44px]">{lead.title}</h2>
@@ -218,7 +219,7 @@ function Shelf({ row }: { row: Installed }) {
                 <div className="mt-2.5 flex items-start gap-3 min-[1101px]:mt-3.5 min-[1101px]:gap-4">
                   {others.map(i => (
                     <button key={i.id} type="button" onClick={() => open(i)} className="group w-(--fav) cursor-pointer text-left">
-                      <span className="block transition-transform duration-200 motion-safe:group-hover:-translate-y-1"><Foil addon={addon} shine={i.picture ? i.version?.shine : null}><Picture addon={addon} src={i.picture} name={i.title} /></Foil></span>
+                      <span className="block transition-transform duration-200 motion-safe:group-hover:-translate-y-1"><Foil addon={addon} picture={i.picture} shine={i.version?.shine}><Picture addon={addon} src={i.picture} name={i.title} /></Foil></span>
                       <b className="mt-2 line-clamp-2 text-[14px] font-semibold leading-[1.25] [overflow-wrap:anywhere]">{i.title}</b>
                     </button>
                   ))}
