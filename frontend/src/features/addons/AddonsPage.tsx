@@ -6,6 +6,7 @@ import { ServerError } from '@/components/errors/pages';
 import { errText } from '@/features/library/api';
 import { CORAL, EDGE } from '@/features/media/parts';
 import { Toast } from '@/features/notifications/parts';
+import { Modal, TITLE } from '@/features/profile/safetyUi';
 import { download } from '@/features/settings/api';
 import { getPreviousRoute } from '@/lib/lastRoute';
 import { toFile } from './contract';
@@ -33,6 +34,7 @@ export default function AddonsPage() {
   /** The one whose ratings are about to be deleted, and the one being installed. */
   const [asking, setAsking] = useState('');
   const [busy, setBusy] = useState('');
+  const [removing, setRemoving] = useState<{ o: Offer; count: number } | null>(null);
   const { data: mine, failed, retry } = useStored(async () => {
     const rows = await installed();
     return Promise.all(rows.map(async r => {
@@ -114,7 +116,7 @@ export default function AddonsPage() {
                   {has?.on ? (
                     <>
                       {opens && <button type="button" aria-label={`Open ${a.name}`} onClick={() => navigate(`/addons/${a.id}`)} className={CORAL}>Open</button>}
-                      <button type="button" aria-label={`Remove ${a.name}`} onClick={() => void uninstall(a.id).then(() => setSay({ text: count ? `${a.name} removed. Your ratings are kept.` : `${a.name} removed` }), fail)} className={EDGE}>Remove</button>
+                      <button type="button" aria-label={`Remove ${a.name}`} onClick={() => setRemoving({ o, count })} className={EDGE}>Remove</button>
                     </>
                   ) : has?.off == null && (
                     <button type="button" disabled={!mine || !!busy} aria-label={`Install ${a.name}`} onClick={() => void add(o)} className={CORAL}>{busy === a.id ? 'Installing…' : 'Install'}</button>
@@ -171,6 +173,24 @@ export default function AddonsPage() {
           <InstallFrom onDone={o => setSay({ text: `${o.addon.name} is under More in the top bar` })} />
         </section>
       </div>
+      {removing && (
+        <Modal label={`Remove ${removing.o.addon.name}?`} alert width={480} onClose={() => setRemoving(null)}>
+          <h2 className={TITLE}>Remove {removing.o.addon.name}?</h2>
+          <p className="text-[16px] leading-[1.5] text-ink/78">
+            It leaves the More menu and its pages stop opening.
+            {removing.count > 0 && ` ${removing.count === 1 ? 'Your saved title is' : `Your ${removing.count} saved titles are`} kept for when you install it again.`}
+            {removing.o.badge === 'link' && ' It isn’t on the list, so for that you need its link or its files.'}
+          </p>
+          <div className="flex justify-end gap-2.5">
+            <button type="button" onClick={() => setRemoving(null)} className={EDGE}>Keep it</button>
+            <button type="button" className={CORAL} onClick={() => {
+              const { o: { addon: a }, count } = removing;
+              setRemoving(null);
+              void uninstall(a.id).then(() => setSay({ text: count ? `${a.name} removed. Your ratings are kept.` : `${a.name} removed` }), fail);
+            }}>Remove</button>
+          </div>
+        </Modal>
+      )}
       {say && <Toast key={say.text} text={say.text} onClose={() => setSay(null)} />}
     </div>
   );

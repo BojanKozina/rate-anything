@@ -142,6 +142,20 @@ function Shelf({ row }: { row: Installed }) {
   const group = addon.groups.find(g => g.find === (found.query ?? q.trim()));
   const z = addon.name.length > 17 ? 0.8 : 1;
   const holder = search && !found.down ? `Search ${addon.word ? `for ${one(addon)}` : addon.name}` : 'Find on your shelf';
+  // they stay until each one is on the shelf
+  const starters = items ? addon.starters.filter(t => !shelf.some(i => i.title.toLowerCase().includes(t.toLowerCase()))) : [];
+  const tries = starters.length > 0 ? (
+    <div>
+      <h2 className="text-[22px] font-bold leading-[1.1] tracking-[-0.02em] min-[1101px]:text-[28px]">Try one of these</h2>
+      <div className="mt-2 flex flex-wrap gap-x-8.5 gap-y-1 min-[1101px]:mt-3">
+        {starters.map(t => (
+          <button key={t} type="button" aria-label={`${search ? 'Search for' : 'Add'} ${t}`} onClick={() => (search ? setQ(t) : setTyping(t))}
+                  className="min-h-11 cursor-pointer text-left text-[22px] font-bold leading-[1.2] tracking-[-0.02em] decoration-2 underline-offset-6 hover:underline min-[1101px]:text-[28px]">{t}</button>
+        ))}
+      </div>
+    </div>
+  ) : null;
+  const icon = <span aria-hidden className="mr-10 shrink-0 text-ink/62 *:size-[150px] min-[1101px]:*:size-[210px]"><HugeiconsIcon icon={ICON[addon.icon]} strokeWidth={0.8} /></span>;
   const tabs: [string, string, number][] = [
     ['all', 'All', shelf.length],
     ...rooms.map(r => [r.key, r.name, r.all] as [string, string, number]),
@@ -198,7 +212,7 @@ function Shelf({ row }: { row: Installed }) {
         </div>
 
         {!results && lead && (
-          <div className={`mt-4.5 grid items-center gap-7 min-[1101px]:mt-7 min-[1101px]:gap-12 ${others.length > 1 ? 'grid-cols-[minmax(0,1fr)_auto]' : ''}`}>
+          <div className={`mt-4.5 grid items-center gap-7 min-[1101px]:mt-7 min-[1101px]:gap-12 grid-cols-[minmax(0,1fr)_auto]`}>
             <div className="grid min-w-0 grid-cols-[var(--lead)_minmax(0,1fr)] items-center gap-5.5 min-[1101px]:gap-8">
               <button type="button" onClick={() => open(lead)} aria-label={`Open ${lead.title}`} className="cursor-pointer text-left">
                 <Foil addon={addon} picture={lead.picture} shine={lead.version?.shine}><Picture addon={addon} src={lead.picture} name={lead.title} big /></Foil>
@@ -213,7 +227,7 @@ function Shelf({ row }: { row: Installed }) {
                 <Rated item={lead} className="mt-2.5 min-[1101px]:mt-3.5" />
               </div>
             </div>
-            {others.length > 1 && (
+            {others.length > 1 ? (
               <section aria-label="Your favourites">
                 <h2 className="text-[16px] font-bold leading-[1.2] min-[1101px]:text-[18px]">Your favourites</h2>
                 <div className="mt-2.5 flex items-start gap-3 min-[1101px]:mt-3.5 min-[1101px]:gap-4">
@@ -225,28 +239,19 @@ function Shelf({ row }: { row: Installed }) {
                   ))}
                 </div>
               </section>
-            )}
+            ) : icon}
           </div>
         )}
+        {!results && lead && tries && <div className="mt-5 min-[1101px]:mt-8">{tries}</div>}
         {!results && items && !shelf.length && (
           <div className="mt-5 flex items-center justify-between gap-10">
-            {addon.starters.length ? (
-              <div>
-                <h2 className="text-[22px] font-bold leading-[1.1] tracking-[-0.02em] min-[1101px]:text-[28px]">Try one of these</h2>
-                <div className="mt-3 flex flex-wrap gap-x-8.5 gap-y-1">
-                  {addon.starters.map(t => (
-                    <button key={t} type="button" aria-label={`${search ? 'Search for' : 'Add'} ${t}`} onClick={() => (search ? setQ(t) : setTyping(t))}
-                            className="min-h-11 cursor-pointer text-left text-[22px] font-bold leading-[1.2] tracking-[-0.02em] decoration-2 underline-offset-6 hover:underline min-[1101px]:text-[28px]">{t}</button>
-                  ))}
-                </div>
-              </div>
-            ) : (
+            {tries ?? (
               <div>
                 <h2 className="text-[22px] font-bold leading-[1.1] tracking-[-0.02em] min-[1101px]:text-[28px]">Your shelf is empty</h2>
                 <p className="mt-2 text-body text-ink/85 min-[1101px]:text-[17px]">Each room below fills up as you go.</p>
               </div>
             )}
-            <span aria-hidden className="mr-10 shrink-0 text-ink/62 *:size-[150px] min-[1101px]:*:size-[210px]"><HugeiconsIcon icon={ICON[addon.icon]} strokeWidth={0.8} /></span>
+            {icon}
           </div>
         )}
       </header>

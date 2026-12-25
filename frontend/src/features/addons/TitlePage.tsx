@@ -142,11 +142,11 @@ function Title({ row, id }: { row: Installed; id: string }) {
                   {mine.fav ? 'Favourite' : 'Add to favourites'}
                 </button>
                 <DayPicker value={mine.day} onPick={day => void change({ day })} />
+                {saved && <button type="button" onClick={() => void remove()} className={EDGE}>Remove from shelf</button>}
               </div>
               <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[14px] font-bold">
                 {now.url && <a href={now.url} target="_blank" rel="noopener noreferrer" className="underline decoration-ink/35 underline-offset-4 hover:decoration-ink">See it on {new URL(now.url).hostname.replace(/^www\./, '')}</a>}
                 {typed && saved && <button type="button" onClick={() => setEditing(true)} className="cursor-pointer text-ink/72 hover:text-ink">Edit details</button>}
-                {saved && <button type="button" onClick={() => void remove()} className="cursor-pointer text-ink/72 hover:text-ink">Take off your shelf</button>}
               </div>
               {kinds.some(k => k.shine) && (
                 <div role="group" aria-label="See it as" className="mt-5 flex flex-wrap gap-x-5 gap-y-1.5 text-[15px]">
@@ -295,10 +295,9 @@ function Rows({ title, rows, versions, mine, onOwn, onFind, onOpen }: Page['list
   );
 }
 
-function StatusMenu({ addon, value, onPick }: { addon: Addon; value: number | null; onPick: (v: number | null) => void }) {
+function StatusMenu({ addon, value, onPick }: { addon: Addon; value: number | null; onPick: (v: number) => void }) {
   const [open, setOpen] = useState(false);
   const { trigger, menu, onKeyDown } = useMenu(open, () => setOpen(false));
-  const options: [number | null, string][] = [...addon.statuses.map((s, i) => [i, s] as [number, string]), ...(value === null ? [] : [[null, 'No status'] as [null, string]])];
   return (
     <div className="relative" onBlur={closeOnFocusOut(() => open && setOpen(false))}>
       <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(o => !o)} className={value === null ? CORAL : EDGE}>
@@ -307,9 +306,9 @@ function StatusMenu({ addon, value, onPick }: { addon: Addon; value: number | nu
       </button>
       {open && (
         <div ref={menu} role="menu" aria-label="Status" onKeyDown={onKeyDown} className={`${MENU} left-0 top-11.5 min-w-48`}>
-          {options.map(([v, label]) => (
-            <button key={String(v)} type="button" role="menuitemradio" aria-checked={v === value} data-current={v === value} onClick={() => { setOpen(false); onPick(v); }}
-                    className={`flex h-9.5 cursor-pointer items-center whitespace-nowrap rounded-control px-2.5 text-left text-body font-semibold hover:bg-white/8 ${v === value ? 'bg-white/12' : ''} ${v === null ? 'text-ink/62' : ''}`}>
+          {addon.statuses.map((label, v) => (
+            <button key={v} type="button" role="menuitemradio" aria-checked={v === value} data-current={v === value} onClick={() => { setOpen(false); onPick(v); }}
+                    className={`flex h-9.5 cursor-pointer items-center whitespace-nowrap rounded-control px-2.5 text-left text-body font-semibold hover:bg-white/8 ${v === value ? 'bg-white/12' : ''}`}>
               {label}
             </button>
           ))}

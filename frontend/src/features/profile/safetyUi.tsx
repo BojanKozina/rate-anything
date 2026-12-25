@@ -18,7 +18,7 @@ export type Who = { id: string; username: string; colour: string | null; photo: 
 /** The surface every popup in the app stands on. */
 export const PANEL =
   'relative flex max-h-full max-w-full flex-col gap-5 overflow-y-auto rounded-panel border border-ink/12 bg-raised px-7 pb-6 pt-6.5 text-ink scrollbar-thin motion-safe:animate-[finishIn_.32s_cubic-bezier(.22,.9,.24,1)]';
-const TITLE = 'text-[26px] font-bold leading-[1.15] tracking-[-0.02em] [overflow-wrap:anywhere]';
+export const TITLE = 'text-[26px] font-bold leading-[1.15] tracking-[-0.02em] [overflow-wrap:anywhere]';
 
 // ---------------------------------------------------------------------- icons
 
@@ -115,7 +115,7 @@ export function MoreMenu({ who, muted, review, small, onMute, onReport, onBlock 
 
 // ---------------------------------------------------------------------- dialogs
 
-function Modal({ label, alert, width, onClose, children }: { label: string; alert?: boolean; width: number; onClose: () => void; children: ReactNode }) {
+export function Modal({ label, alert, width, onClose, children }: { label: string; alert?: boolean; width: number; onClose: () => void; children: ReactNode }) {
   const panel = useDialog(true, onClose);
   // portalled: a widget tile's backdrop blur would otherwise trap a fixed overlay inside it
   return createPortal(
