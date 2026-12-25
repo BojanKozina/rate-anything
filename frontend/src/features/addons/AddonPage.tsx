@@ -22,7 +22,7 @@ import { Picture } from './pictures';
 import { install } from './registry';
 import { Browse, Rated, Room, Tile, roomShade } from './Room';
 import { openTitle, searchAddon, trouble } from './runner';
-import { dropItem, importItems, itemsOf, saveItems, sync, useStored } from './store';
+import { dropItem, findPictures, importItems, itemsOf, saveItems, sync, useStored } from './store';
 import type { Installed } from './store';
 import TypedDialog from './TypedDialog';
 
@@ -82,7 +82,7 @@ function Shelf({ row }: { row: Installed }) {
     }
   };
   // on opening the page only: every save mirrors itself
-  useEffect(() => { void even(); }, [addon.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void even().then(() => findPictures(row)).catch(e => console.warn('[RateAnything] pictures', e)); }, [addon.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (enough) void backupOn().then(on => setOffer(on === null)).catch(() => {});
   }, [enough]);

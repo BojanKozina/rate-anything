@@ -199,6 +199,32 @@ export function sync(row: Installed): Promise<number> {
   return work;
 }
 
+const looked = new Set<string>();
+/**
+ * An add-on can change where its pictures come from, which leaves the saved titles without
+ * one. Those are asked for again, once for each version of its script while the app is open.
+ */
+export async function findPictures(row: Installed) {
+  const { addon, code } = row;
+  if (!addon.hosts.length || looked.has(`${addon.id} ${code}`)) return;
+  looked.add(`${addon.id} ${code}`);
+  let failed = 0;
+  // shortcut: 100 at a time, the rest at the next start; keep a mark on titles that have none if shelves get much longer
+  for (const { id } of (await itemsOf(row)).filter(i => !i.picture && !isTyped(i.id)).slice(0, 100)) {
+    try {
+      const { picture } = await openTitle(row, id);
+      // read again: it may have been rated, or taken off, while this was on its way
+      const now = picture && (await itemsOf(row)).find(i => i.id === id);
+      if (now) await keep(addon.id, [{ ...now, picture }]);
+      failed = 0;
+    } catch (e) {
+      console.warn('[RateAnything] no picture yet', id, e);
+      if (++failed === 3) return;
+    }
+    await new Promise(r => setTimeout(r, 250));
+  }
+}
+
 /** Reads again after every change. `data` is null until the first answer. */
 export function useStored<T>(read: () => Promise<T>, key: string) {
   const [data, setData] = useState<{ key: string; value: T } | null>(null);
