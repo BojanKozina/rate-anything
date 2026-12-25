@@ -119,6 +119,7 @@ export function yourSide(item: LibraryItem | undefined, theirs?: number | null):
   if (item.status === STATUS.notStarted) return " It's on your list.";
   if (item.status === STATUS.inProgress) return " You're on it.";
   if (item.status === STATUS.gaveUp) return ' You gave up on it.';
+  if (item.status === STATUS.shelved) return ' You shelved it.';
   return " You've finished it.";
 }
 

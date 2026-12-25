@@ -267,8 +267,8 @@ body {
 .es-board { position: absolute; left: 0; right: 0; bottom: 0; height: 14px; background: #2c2627; }
 .es-bk { position: absolute; bottom: 0; border-radius: 5px 5px 2px 2px; box-shadow: inset 1px 0 rgba(255, 255, 255, 0.14), inset -2px 0 rgba(0, 0, 0, 0.28); }
 .es-bk::before { content: ''; position: absolute; left: 0; right: 0; pointer-events: none; }
-.es-bk[data-m='Game']::before { top: 0; height: 15px; background: var(--ac); border-radius: 5px 5px 0 0; }
-.es-bk[data-m='Book']::before { top: 9px; bottom: 14px; border: solid var(--ac); border-width: 2px 0; }
+.es-bk[data-m='game']::before { top: 0; height: 15px; background: var(--ac); border-radius: 5px 5px 0 0; }
+.es-bk[data-m='book']::before { top: 9px; bottom: 14px; border: solid var(--ac); border-width: 2px 0; }
 .es-t { position: absolute; left: 0; right: 0; bottom: 24px; writing-mode: vertical-rl; text-orientation: sideways; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .es-mug { position: absolute; left: 50%; top: 26px; transform: translateX(-50%); display: flex; gap: 4px; z-index: 1; }
 .es-mug i { width: 13px; height: 13px; border-radius: 50%; background: #f4efea; display: flex; align-items: center; justify-content: center; overflow: hidden; transition: height 0.22s, margin 0.22s; animation: esBlink 5s calc(var(--r, 0) * -5s) infinite; }

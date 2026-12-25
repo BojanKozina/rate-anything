@@ -18,7 +18,7 @@ import { useLooseEnds } from '@/features/library/useLooseEnds';
 import type { LooseEnd } from '@/features/library/loose';
 import { errText, statusLabel } from '@/features/library/labels';
 import type { MediaType } from '@/features/library/labels';
-import { STATUS } from '@/features/library/shelf';
+import { STATUS, onlyWanted } from '@/features/library/shelf';
 import { setUserViewPreview, useAppStatus, useUserViewPreview } from '@/lib/appStatus';
 import { supabase } from '@/lib/supabaseClient';
 import { LatentMapCanvas } from './LatentMapCanvas';
@@ -437,14 +437,18 @@ export default function DiscoverPage() {
     return () => window.removeEventListener('keydown', onEsc, true);
   }, [hub, discoverTab, leaveHub]);
 
+  /** It may have been started or rated since, from its menu or its page: that is no longer this button's to take off. */
+  const held = items?.find(i => i.mediaId === selected?.pickId);
+  const theirs = !!held && !onlyWanted(held);
+  const listed = !!held || (!!selected && shelvedIds.has(selected.pickId));
+
   const handleAddToShelf = async () => {
-    if (!userId || !selected || busyAction) return;
+    if (!userId || !selected || busyAction || theirs) return;
     const { pickId } = selected;
-    const on = shelvedIds.has(pickId);
+    const on = listed;
     setBusyAction(true);
     setError(null);
     try {
-      // only ever takes back what this button put there
       await (on ? removeFromLibrary(userId, pickId) : shelveMedia(userId, pickId, STATUS.notStarted));
       forgetCommunity();
       setShelvedIds(prev => {
@@ -696,14 +700,14 @@ export default function DiscoverPage() {
               >
                 <button
                   type="button"
-                  disabled={busyAction || next.busy !== null}
+                  disabled={busyAction || next.busy !== null || (!nextUp && theirs)}
                   onClick={() => void (nextUp ? next.want(nextUp) : handleAddToShelf())}
-                  className={(nextUp ? wantState(nextUp).on : shelvedIds.has(selected.pickId)) ? `${EDGE} border-ink bg-ink/10` : `${CORAL} h-10 text-[14px]`}
+                  className={(nextUp ? wantState(nextUp).on : listed) ? `${EDGE} border-ink bg-ink/10` : `${CORAL} h-10 text-[14px]`}
                 >
                   {nextUp
                     ? `${wantState(nextUp).on ? '✓ ' : ''}${wantState(nextUp).label}`
-                    : shelvedIds.has(selected.pickId)
-                    ? '✓ On your list'
+                    : listed
+                    ? `✓ ${held && held.status !== STATUS.notStarted ? statusLabel(held.status, selected.pickType) : 'On your list'}`
                     : statusLabel(STATUS.notStarted, selected.pickType)}
                 </button>
                 <div className="flex gap-2.5">

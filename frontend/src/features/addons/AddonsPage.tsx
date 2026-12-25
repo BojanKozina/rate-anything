@@ -54,7 +54,7 @@ export default function AddonsPage() {
     return () => { live = false; };
   }, [round]);
 
-  if (failed) return <ServerError onRetry={async () => { retry(); return true; }} />;
+  if (failed) return <ServerError onRetry={async () => { retry(); return false; }} />;
 
   // one that isn't on the list still shows for whoever has it, or its ratings could not be reached
   const list: Offer[] = [...(offered ?? []), ...(mine ?? []).filter(m => (m.on || m.count > 0) && !offered?.some(o => o.addon.id === m.addon.id))];
@@ -76,8 +76,12 @@ export default function AddonsPage() {
         else navigate('/home');
       }} />
       <div className="px-12 pt-6.5 min-[1180px]:px-[max(64px,calc((100vw-1500px)/2))] min-[1180px]:pt-11">
-        <h1 className="text-[40px] font-bold leading-[1.05] tracking-[-0.035em] min-[1180px]:text-[54px]">Add-ons</h1>
-        <p className="mb-7 mt-3 max-w-[62ch] text-lead text-ink/72">
+        <div className="flex items-start justify-between gap-6">
+          {/* far bigger than the names below, or it reads as one more add-on */}
+          <h1 className="-ml-1 text-[80px] font-extrabold leading-[0.95] tracking-[-0.045em] min-[1180px]:text-[128px]">Add-ons</h1>
+          <button type="button" onClick={() => navigate('/settings/addons')} className={`${EDGE} mt-3 shrink-0`}>Add-on settings</button>
+        </div>
+        <p className="mb-9 mt-5 max-w-[62ch] text-lead text-ink/72">
           More things to rate, made by other people. What you rate there is only for you: friends don’t see it and Discover doesn’t use it.
         </p>
 

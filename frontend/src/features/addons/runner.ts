@@ -13,10 +13,18 @@ const IDLE_MS = 120_000;
 const ANSWER_MAX = 2_000_000;
 
 /** What the script finds around it. It hands its functions over with rateAnything({ search, open }). */
-const AROUND = `(() => {
+const AROUND = `((HOSTS) => {
   let own;
   const send = postMessage.bind(self);
   self.rateAnything = given => { own = given; };
+  // the policy blocks these anyway, but then it only looks like a website that is down
+  const go = fetch;
+  self.fetch = async (address, how) => {
+    let host = '';
+    try { host = new URL(address.url || address).hostname; } catch {}
+    if (host && !HOSTS.includes(host)) throw new Error('it asked ' + host + ', which is not in its "hosts".');
+    return go(address, how);
+  };
   self.getJson = async address => {
     const r = await fetch(address, { credentials: 'omit' });
     if (!r.ok) throw Object.assign(new Error('answered ' + r.status), { status: r.status });
@@ -27,25 +35,30 @@ const AROUND = `(() => {
       if (!own || typeof own[what] !== 'function') throw new Error('The script has no ' + what + '().');
       send({ n, ok: JSON.stringify(await own[what](arg)) });
     } catch (e) {
-      send({ n, error: String(e && e.message || e).slice(0, 300), kind: String(e && e.name || ''), status: Number(e && e.status) || 0 });
+      send({ n, error: String(e && e.message || e).slice(0, 300), kind: String(e && e.name || ''), status: Number(e && e.status) || 0, line: Number(/:(\\d+):\\d+/.exec(e && e.stack)?.[1]) || 0 });
     }
   });
-})();
+})(HOSTS_HERE);
 `;
+/** Which line of the author's own file that was; ours come before theirs. */
+const OURS = AROUND.split('\n').length - 1;
+const at = (line: unknown) => (typeof line === 'number' && line > OURS ? ` (line ${line - OURS} of addon.js)` : '');
 /** All the frame does: start the worker and pass messages along. */
 const FRAME = `let w;
 addEventListener('message', ({ data }) => {
   if (data.code === undefined) return w && w.postMessage(data);
   w = new Worker(URL.createObjectURL(new Blob([data.code], { type: 'text/javascript' })));
   w.onmessage = e => parent.postMessage(e.data, '*');
-  w.onerror = e => parent.postMessage({ dead: String(e.message || 'The script could not start.').slice(0, 300) }, '*');
+  w.onerror = e => parent.postMessage({ dead: String(e.message || 'The script could not start.').slice(0, 300), line: e.lineno }, '*');
 });`;
 
-type Answer = { n?: number; ok?: string; error?: string; kind?: string; status?: number; dead?: string };
+type Answer = { n?: number; ok?: string; error?: string; kind?: string; status?: number; dead?: string; line?: number };
 type Box = {
   frame: HTMLIFrameElement;
   ready: Promise<void>;
   waiting: Map<number, { ok: (v: string | undefined) => void; no: (e: Error) => void }>;
+  /** When it last answered, or was asked something with nothing else waiting. */
+  heard: number;
   idle?: ReturnType<typeof setTimeout>;
 };
 /** What the script's own trouble looks like, apart from a website's. */
@@ -76,8 +89,9 @@ function start(key: string, addon: Addon, code: string): Box {
   const box: Box = {
     frame,
     waiting: new Map(),
+    heard: Date.now(),
     ready: new Promise(ok => frame.addEventListener('load', () => {
-      frame.contentWindow?.postMessage({ code: AROUND + code }, '*');
+      frame.contentWindow?.postMessage({ code: AROUND.replace('HOSTS_HERE', () => JSON.stringify(addon.hosts)) + code }, '*');
       ok();
     }, { once: true }))
   };
@@ -90,8 +104,9 @@ function start(key: string, addon: Addon, code: string): Box {
 function hear(e: MessageEvent<Answer>) {
   const [key, box] = [...boxes].find(([, b]) => b.frame.contentWindow === e.source) ?? [];
   if (!key || !box || !e.data || typeof e.data !== 'object') return;
-  const { n, ok, error, kind, status, dead } = e.data;
-  if (dead !== undefined) return shut(key, new ScriptError(String(dead).slice(0, 300)));
+  const { n, ok, error, kind, status, dead, line } = e.data;
+  if (dead !== undefined) return shut(key, new ScriptError(String(dead).slice(0, 300) + at(line)));
+  box.heard = Date.now();
   const w = box.waiting.get(n as number);
   if (!w) return;
   box.waiting.delete(n as number);
@@ -101,7 +116,7 @@ function hear(e: MessageEvent<Answer>) {
   }
   // fetch() fails with a TypeError when a website can't be reached, or isn't on the list
   const site = status || (kind === 'TypeError' && /fetch/i.test(error)) || kind === 'NetworkError' || kind === 'SyntaxError' && /JSON/.test(error);
-  w.no(site ? Object.assign(new Error(error), { status }) : new ScriptError(error));
+  w.no(site ? Object.assign(new Error(error), { status }) : new ScriptError(error + at(line)));
 }
 
 async function ask(addon: Addon, code: string, what: 'search' | 'open', arg: string): Promise<unknown> {
@@ -114,8 +129,14 @@ async function ask(addon: Addon, code: string, what: 'search' | 'open', arg: str
     await box.ready;
     const answer = await new Promise<string | undefined>((ok, no) => {
       const n = ++count;
+      if (!box.waiting.size) box.heard = Date.now();
       box.waiting.set(n, { ok, no });
-      clock = setTimeout(() => shut(key, new Error(SLOW)), GIVE_UP_MS);
+      clock = setTimeout(() => {
+        box.waiting.delete(n);
+        no(new Error(SLOW));
+        // one slow website is no reason to stop what else is on its way; a script that never answers is
+        if (!box.waiting.size || Date.now() - box.heard > 2 * GIVE_UP_MS) shut(key, new Error(SLOW));
+      }, GIVE_UP_MS);
       if (boxes.get(key) !== box) return no(new Error('It stopped.'));
       box.frame.contentWindow?.postMessage({ n, what, arg }, '*');
     });
@@ -126,9 +147,20 @@ async function ask(addon: Addon, code: string, what: 'search' | 'open', arg: str
   }
 }
 
+/** An answer in the wrong shape is the script's fault, not its website's. */
+const shaped = <T,>(clean: () => T): T => {
+  try { return clean(); } catch (e) { throw new ScriptError((e as Error).message); }
+};
+
 export type Runnable = { addon: Addon; code: string };
-export const searchAddon = async ({ addon, code }: Runnable, q: string): Promise<Hit[]> => cleanHits(await ask(addon, code, 'search', q), addon);
-export const openTitle = async ({ addon, code }: Runnable, id: string): Promise<Page> => cleanPage(await ask(addon, code, 'open', id), addon);
+export const searchAddon = async ({ addon, code }: Runnable, q: string): Promise<Hit[]> => {
+  const raw = await ask(addon, code, 'search', q);
+  return shaped(() => cleanHits(raw, addon));
+};
+export const openTitle = async ({ addon, code }: Runnable, id: string): Promise<Page> => {
+  const raw = await ask(addon, code, 'open', id);
+  return shaped(() => cleanPage(raw, addon));
+};
 
 /** What went wrong, for the person looking at it; the details are the author's and go to the console. */
 export function trouble(e: unknown, addon: Addon): string {

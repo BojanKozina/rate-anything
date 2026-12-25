@@ -306,6 +306,9 @@ function streakFrom(counts: Map<string, number>, now: Date): number {
 
 export type Memory = { item: Logged; verb: 'Finished' | 'Rated' | 'Added'; when: string; years: number };
 
+/** Only a month or a year was given, so the stored day is a stand-in. */
+const dated = (i: Logged) => !i.finishedPrecision || i.finishedPrecision === 'day';
+
 /**
  * Things finished, rated or put on the list on today's date in an earlier year, newest first.
  *
@@ -320,7 +323,7 @@ export function onThisDay(items: readonly Logged[], now = new Date()): Memory[] 
 
   for (const item of items) {
     // one line per title: finishing it is the bigger event, putting it on the list the smallest
-    for (const [iso, verb] of [[item.finishedAt, 'Finished'], [item.ratedAt, 'Rated'], [item.addedAt, 'Added']] as const) {
+    for (const [iso, verb] of [[dated(item) ? item.finishedAt : null, 'Finished'], [item.ratedAt, 'Rated'], [item.addedAt, 'Added']] as const) {
       if (!iso) continue;
       const d = new Date(iso);
       if (d.getMonth() !== month || d.getDate() !== date || d.getFullYear() >= year) continue;

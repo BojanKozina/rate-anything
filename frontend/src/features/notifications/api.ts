@@ -58,6 +58,7 @@ let kept: { who: string; at: number; value: Feed } | null = null;
 export const cachedFeed = () => kept?.value ?? null;
 export const clearFeedCache = () => {
   kept = null;
+  feedInFlight = null;
   // the dock's badge lives outside this page; tell it to ask again
   window.dispatchEvent(new Event(FEED_CHANGED));
 };
@@ -74,7 +75,10 @@ export async function fetchFeed(force = false): Promise<Feed> {
   const feed = askFeed(me);
   feedInFlight = { who: me, feed };
   try {
-    return await feed;
+    const value = await feed;
+    // forgotten while it was on its way (signed out, or something changed): shown, not kept
+    if (feedInFlight?.feed === feed) kept = { who: me, at: Date.now(), value };
+    return value;
   } finally {
     if (feedInFlight?.feed === feed) feedInFlight = null;
   }
@@ -241,7 +245,6 @@ async function askFeed(me: string): Promise<Feed> {
 
   notes.sort((a, b) => b.at.localeCompare(a.at));
   const value: Feed = { me, notes, prefs };
-  kept = { who: me, at: Date.now(), value };
   window.dispatchEvent(new CustomEvent<Feed>(FEED_LOADED, { detail: value }));
   return value;
 }

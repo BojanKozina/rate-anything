@@ -19,7 +19,7 @@ import { inRoom, one, roomsOf, topOf, totalOf, under } from './home';
 import { ICON } from './icons';
 import { BadgeTag, WithAddon, useSaying } from './parts';
 import { Picture } from './pictures';
-import { install } from './registry';
+import { fromComputer, install } from './registry';
 import { Browse, Rated, Room, Tile, roomShade } from './Room';
 import { openTitle, searchAddon, trouble } from './runner';
 import { dropItem, findPictures, importItems, itemsOf, saveItems, sync, useStored } from './store';
@@ -87,7 +87,7 @@ function Shelf({ row }: { row: Installed }) {
     if (enough) void backupOn().then(on => setOffer(on === null)).catch(() => {});
   }, [enough]);
 
-  if (failed) return <ServerError onRetry={async () => { retry(); return true; }} />;
+  if (failed) return <ServerError onRetry={async () => { retry(); return false; }} />;
 
   const needle = q.trim().toLowerCase();
   const shelf = items ?? [];
@@ -164,7 +164,7 @@ function Shelf({ row }: { row: Installed }) {
           </div>
           <div className="min-w-0">
             <div className="-mx-2.5 mb-3 flex justify-end gap-1">
-              {row.badge === 'local' && <button type="button" onClick={() => void install(row).then(() => setSay({ text: 'Loaded again' }), fail)} className={QUIET}>Reload</button>}
+              {row.badge === 'local' && <button type="button" onClick={() => void fromComputer(row.base).then(install).then(() => setSay({ text: 'Loaded again' }), fail)} className={QUIET}>Reload</button>}
               <button type="button" onClick={() => navigate(`/addons/${addon.id}/about`)} className={QUIET}>About</button>
               <button type="button" onClick={() => file.current?.click()} className={QUIET}>Import</button>
               <button type="button" disabled={!shelf.length} onClick={() => download(`rateanything-${addon.id}.json`, toFile(addon, shelf), 'application/json')} className={QUIET}>Export</button>

@@ -881,7 +881,7 @@ const PatternWaves = ({
       pointer.y = spot.y;
       if (spot.inside !== pointer.inside) pointer.placed = false;
       pointer.inside = spot.inside;
-      if (spot.inside) start();
+      if (spot.inside && settingsRef.current?.interactive) start();
     };
 
     const onPointerDown = (e: PointerEvent) => {

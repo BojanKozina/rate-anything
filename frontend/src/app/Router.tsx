@@ -1,6 +1,8 @@
 import { Suspense, lazy } from 'react';
 import { Navigate, createHashRouter } from 'react-router';
+import { Crashed } from '@/components/errors/pages';
 import AppLayout from './layout/AppLayout';
+import TitleBar from './layout/TitleBar';
 import AuthPage from '@/features/auth/AuthPage';
 import RequireAuth from '@/features/auth/RequireAuth';
 
@@ -33,44 +35,51 @@ export const router = createHashRouter([
   {
     path: '/',
     element: <AppLayout />,
+    errorElement: <div className="flex h-screen flex-col"><TitleBar /><main className="min-h-0 flex-1 overflow-y-auto"><Crashed /></main></div>,
     children: [
-      { index: true, element: <AuthPage /> },
-      { path: 'games/:id', element: guarded(<MediaDetailsPage type="game" />) },
-      { path: 'movies/:id', element: guarded(<MediaDetailsPage type="movie" />) },
-      { path: 'books/:id', element: guarded(<MediaDetailsPage type="book" />) },
-      { path: 'home', element: guarded(<HomePage />) },
-      { path: 'discover', element: guarded(<DiscoverPage />) },
-      { path: 'discover/tv', element: <Navigate to="/discover?view=tv" replace /> },
-      { path: 'loose', element: guarded(<LoosePage />) },
-      { path: 'left', element: guarded(<LeftPage />) },
-      { path: 'settings/:section?/:sub?', element: guarded(<SettingsPage />) },
-      { path: 'addons', element: guarded(<AddonsPage />) },
-      { path: 'addons/:addon', element: guarded(<AddonPage />) },
-      { path: 'addons/:addon/about', element: guarded(<AddonAbout />) },
-      { path: 'addons/:addon/t/:item', element: guarded(<AddonTitlePage />) },
-      { path: 'dev', element: guarded(<DevPage />) },
-      // public: the auth screen links here, signed out
-      ...(['terms', 'privacy', 'credits', 'guidelines'] as const).map(path => ({
-        path,
-        element: (
-          <Suspense fallback={<div className="h-full w-full bg-ground" />}>
-            <LegalPage which={path === 'guidelines' ? 'guide' : path} />
-          </Suspense>
-        )
-      })),
-      // A handle, with its @ kept in the param: react-router only turns `:name`
-      // into a parameter when it is a whole path segment, so `@:name` would match
-      // nothing but that literal text. Static routes outrank this one, so /home
-      // and /games/1 are never read as handles.
-      //
-      // /profile is deliberately NOT a route of its own. It resolves here too, and
-      // because it is the same route the redirect to /@name keeps the component
-      // mounted — a static route would unmount it and fetch the profile twice.
-      // notifications are a panel now; an old link opens home with it open
-      { path: 'notifications', element: <Navigate to="/home" replace state={{ notes: true }} /> },
-      { path: ':handle', element: guarded(<ProfilePage />) },
-      // anything deeper than one segment that matched nothing above
-      { path: '*', element: guarded(<NotFound />) }
+      // no path: only so that a page that crashes leaves the title bar and the top bar standing
+      {
+        errorElement: <Crashed />,
+        children: [
+          { index: true, element: <AuthPage /> },
+          { path: 'games/:id', element: guarded(<MediaDetailsPage type="game" />) },
+          { path: 'movies/:id', element: guarded(<MediaDetailsPage type="movie" />) },
+          { path: 'books/:id', element: guarded(<MediaDetailsPage type="book" />) },
+          { path: 'home', element: guarded(<HomePage />) },
+          { path: 'discover', element: guarded(<DiscoverPage />) },
+          { path: 'discover/tv', element: <Navigate to="/discover?view=tv" replace /> },
+          { path: 'loose', element: guarded(<LoosePage />) },
+          { path: 'left', element: guarded(<LeftPage />) },
+          { path: 'settings/:section?/:sub?', element: guarded(<SettingsPage />) },
+          { path: 'addons', element: guarded(<AddonsPage />) },
+          { path: 'addons/:addon', element: guarded(<AddonPage />) },
+          { path: 'addons/:addon/about', element: guarded(<AddonAbout />) },
+          { path: 'addons/:addon/t/:item', element: guarded(<AddonTitlePage />) },
+          { path: 'dev', element: guarded(<DevPage />) },
+          // public: the auth screen links here, signed out
+          ...(['terms', 'privacy', 'credits', 'guidelines'] as const).map(path => ({
+            path,
+            element: (
+              <Suspense fallback={<div className="h-full w-full bg-ground" />}>
+                <LegalPage which={path === 'guidelines' ? 'guide' : path} />
+              </Suspense>
+            )
+          })),
+          // A handle, with its @ kept in the param: react-router only turns `:name`
+          // into a parameter when it is a whole path segment, so `@:name` would match
+          // nothing but that literal text. Static routes outrank this one, so /home
+          // and /games/1 are never read as handles.
+          //
+          // /profile is deliberately NOT a route of its own. It resolves here too, and
+          // because it is the same route the redirect to /@name keeps the component
+          // mounted — a static route would unmount it and fetch the profile twice.
+          // notifications are a panel now; an old link opens home with it open
+          { path: 'notifications', element: <Navigate to="/home" replace state={{ notes: true }} /> },
+          { path: ':handle', element: guarded(<ProfilePage />) },
+          // anything deeper than one segment that matched nothing above
+          { path: '*', element: guarded(<NotFound />) }
+        ]
+      }
     ]
   }
 ]);

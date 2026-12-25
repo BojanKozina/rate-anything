@@ -73,12 +73,12 @@ export async function confirmEmailChange(email: string, token: string): Promise<
   return data.user?.email ?? (await supabase.auth.getUser()).data.user?.email ?? '';
 }
 
-/** Changes it, then signs every other device out. */
-export async function changePassword(current: string, next: string) {
+/** Changes it, then signs every other device out. False when only that last part failed: the new password already counts. */
+export async function changePassword(current: string, next: string): Promise<boolean> {
   await checkPassword(current);
   const { error } = await supabase.auth.updateUser({ password: next });
   if (error) throw error;
-  await signOutOthers();
+  return signOutOthers().then(() => true, () => false);
 }
 
 export async function deleteAccount(me: string, username: string, pw: string) {

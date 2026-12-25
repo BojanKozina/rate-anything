@@ -336,53 +336,6 @@ serve(async req => {
       return json({ hydrated });
     }
 
-    // Only app versions up to 0.3.0 call this; delete it once the minimum version is above that.
-    // Their tag lists are ignored: any signed-in user could have made them up.
-    if (body.action === 'score_and_save_ml') {
-      const mediaId = Number(body.mediaId);
-      if (!Number.isInteger(mediaId) || mediaId <= 0) return json({ error: 'Invalid mediaId' }, 400);
-      const { data: row } = await admin
-        .from('media')
-        .select('id, media_type, name, summary, svd, embedding, media_categories(categories(name))')
-        .eq('id', mediaId)
-        .maybeSingle();
-      if (!row) return json({ error: 'Title not found' }, 404);
-      // Never overwrite catalog ML data another write already settled.
-      if (row.svd && row.embedding) return json({ ok: true, skipped: true });
-
-      const genres = ((row as { media_categories?: { categories?: { name?: string } | null }[] }).media_categories ?? [])
-        .map(c => c.categories?.name)
-        .filter((n): n is string => !!n);
-      const ml = scoreMediaML({
-        title: row.name,
-        summary: row.summary,
-        genres
-      });
-      const embedding =
-        !row.embedding &&
-        hasEmbedSignal({ genres, themes: ml.promptThemes, semanticHint: ml.semanticHint, summary: row.summary })
-          ? await embedText(
-              buildSemanticPrompt({
-                mediaType: row.media_type,
-                title: row.name,
-                genres,
-                themes: ml.promptThemes,
-                semanticHint: ml.semanticHint,
-                summary: row.summary
-              })
-            )
-          : null;
-      const { error: saveErr } = await admin.rpc('save_media_ml', {
-        p_media_id: row.id,
-        p_themes: row.svd ? {} : ml.themeScores,
-        p_svd: !row.svd ? ml.svd : null,
-        p_embedding: !row.embedding ? embedding : null,
-        p_semantic_hint: ml.semanticHint
-      });
-      if (saveErr) throw saveErr;
-      return json({ ok: true });
-    }
-
     // Dev-only catalog growth: one page (20) of TMDB's most-voted films from a year on,
     // driven page by page by ml/seed_recent.py. The imported movie set ends around 2017.
     if (body.action === 'seed_movies') {

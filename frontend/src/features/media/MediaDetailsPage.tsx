@@ -1090,7 +1090,7 @@ function ConfirmRemove({
 
   return (
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center bg-scrim/78 p-6 backdrop-blur-[6px]"
+      className="fixed inset-x-0 bottom-0 top-7 z-[200] flex items-center justify-center bg-scrim/78 p-6 backdrop-blur-[6px]"
       onClick={onCancel}
     >
       <div

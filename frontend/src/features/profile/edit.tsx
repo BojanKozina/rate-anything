@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Cover } from '@/components/controls';
-import { CORAL } from '@/features/media/parts';
+import { CORAL, EDGE } from '@/features/media/parts';
 import { useDialog } from '@/components/overlay';
 import { matches } from '@/features/library/search';
 import { statusLabel } from '@/features/library/labels';
@@ -76,7 +76,7 @@ export function PickPanel({ heading, items, chosen, onPick, onClose }: {
           aria-label="Search your shelves"
           className="min-w-0 flex-1 border-b-2 border-ink/25 bg-transparent py-3 text-[44px] font-bold tracking-[-0.03em] outline-none! placeholder:text-ink/35 focus:border-coral max-[1180px]:text-[32px]"
         />
-        <button type="button" onClick={onClose} className={CORAL}>{chosen ? 'Done' : 'Cancel'}</button>
+        <button type="button" onClick={onClose} className={chosen ? CORAL : EDGE}>{chosen ? 'Done' : 'Cancel'}</button>
       </div>
       {found.length ? (
         <div className="grid grid-cols-[repeat(auto-fill,minmax(120px,1fr))] gap-x-4.5 gap-y-6">

@@ -16,6 +16,8 @@ const used = (n: number) => (n < 1e5 ? 'Nothing kept yet' : n < 1e9 ? `${(n / 10
 export function AddonSettings({ say }: { say: (text: string) => void }) {
   const [on, setOn] = useState<boolean | null>(null);
   const [sure, setSure] = useState(false);
+  /** Asked before the pictures go. */
+  const [clearing, setClearing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [size, setSize] = useState<number | null>(null);
   const [limit, setLimit] = useState<number | null>(null);
@@ -59,9 +61,14 @@ export function AddonSettings({ say }: { say: (text: string) => void }) {
       </div>
       <div className={GROUP}>
         <div className={GROUP_ROW}>
-          <RowText t="Saved pictures" d={!keepsPictures() ? 'The Windows app keeps add-on pictures on this computer. A browser doesn’t.' : size === null ? 'Measuring…' : `${used(size)}. ${limit === 0 ? 'They stay until you clear them.' : 'At the limit, the ones you haven’t seen for longest go first.'}`} />
-          {keepsPictures() && (
-            <button type="button" disabled={!size} className={EDGE} onClick={() => void clearPictures().then(() => { setSize(0); say('Pictures cleared'); }, () => say('Could not clear the pictures.'))}>Clear</button>
+          <RowText t="Saved pictures" d={!keepsPictures() ? 'The Windows app keeps add-on pictures on this computer. A browser doesn’t.' : clearing ? 'They load again from the internet when you next see them. Your ratings stay.' : size === null ? 'Measuring…' : `${used(size)}. ${limit === 0 ? 'They stay until you clear them.' : 'At the limit, the ones you haven’t seen for longest go first.'}`} />
+          {clearing ? (
+            <span className="flex gap-2.5">
+              <button type="button" autoFocus onClick={() => setClearing(false)} className={EDGE}>Keep them</button>
+              <button type="button" className={`${EDGE} text-coral-soft`} onClick={() => { setClearing(false); void clearPictures().then(() => { setSize(0); say('Pictures cleared'); }, () => say('Could not clear the pictures.')); }}>Clear {size === null ? 'them' : used(size).replace(' used', '')}</button>
+            </span>
+          ) : keepsPictures() && (
+            <button type="button" disabled={!size} className={EDGE} onClick={() => setClearing(true)}>Clear</button>
           )}
         </div>
         {limit !== null && (

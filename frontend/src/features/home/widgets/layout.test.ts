@@ -152,7 +152,7 @@ describe('validate', () => {
     expect(validate(null)).toEqual(defaultLayout());
     expect(validate(undefined)).toEqual(defaultLayout());
     expect(validate({ kind: 'otd' })).toEqual(defaultLayout());
-    expect(validate([])).toEqual(defaultLayout());
+    expect(validate([])).toEqual([]);
     expect(validate('[]')).toEqual(defaultLayout());
   });
 

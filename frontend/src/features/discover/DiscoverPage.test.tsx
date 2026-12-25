@@ -222,6 +222,19 @@ describe('DiscoverPage', () => {
     await close();
   });
 
+  it('never takes a title off the shelf that was rated or started meanwhile', async () => {
+    asUser();
+    fetchLibraryMock.mockResolvedValue([...[1, 2, 3].map(n => ({ mediaId: n, title: `T${n}`, type: 'game', status: 'finished', rating: 5, cover: null, addedAt: '2026-01-01' })),
+      { mediaId: 101, title: 'The Expanse', type: 'book', status: 'finished', rating: 4, favourited: false, cover: null, addedAt: '2026-01-01' }]);
+    const { host, close } = await open();
+    const button = [...host.querySelectorAll('aside button')].find(b => b.textContent?.startsWith('✓')) as HTMLButtonElement;
+    expect(button.disabled).toBe(true);
+    await act(async () => button.click());
+    expect(removeMock).not.toHaveBeenCalled();
+    expect(shelveMock).not.toHaveBeenCalled();
+    await close();
+  });
+
   it('puts the next part of its series first, unless another type is shown', async () => {
     asUser();
     aroundMock.mockResolvedValue([near(200, 'game', 95), near(300, 'movie', 60)]);

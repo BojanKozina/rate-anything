@@ -33,10 +33,14 @@ async function read(address: string): Promise<string> {
   if (!r.ok) throw new Error(`Could not read it (${r.status}). Try again in a moment.`);
   return r.text();
 }
-const json = async (address: string): Promise<unknown> => {
-  const text = await read(address);
-  try { return JSON.parse(text); } catch { throw new Error('Its file is not valid JSON.'); }
-};
+/** Says where it stops making sense: a forgotten comma is hard to find. */
+export function parse(text: string): unknown {
+  try { return JSON.parse(text); } catch (e) {
+    const line = /line \d+/.exec((e as Error).message)?.[0];
+    throw new Error(`Its addon.json is not valid JSON${line ? `. Look around ${line} for a missing or extra comma or quote` : ''}.`);
+  }
+}
+const json = async (address: string): Promise<unknown> => parse(await read(address));
 
 const SHA = /^[0-9a-f]{40}$/;
 const REPO = /^[A-Za-z0-9-]{1,39}\/[A-Za-z0-9._-]{1,100}$/;
@@ -102,15 +106,25 @@ export async function install(offer: Offer) {
 
 /** Brings what is installed up to the list: new versions in, bad ones switched off. */
 export async function refresh() {
+  const rows = await installed();
+  if (!rows.length) return;
   const { offers, blocked } = await fetchList();
-  for (const row of await installed()) {
-    const why = blocked.get(row.addon.id);
-    if ((why ?? null) !== row.off) await switchOff(row.addon.id, why ?? null);
+  // before any update, which can fail or take long
+  for (const { addon, off } of rows) {
+    const why = blocked.get(addon.id) ?? null;
+    if (why !== off) await switchOff(addon.id, why);
+  }
+  for (const row of rows) {
     const now = offers.find(o => o.addon.id === row.addon.id);
-    if (!now || why !== undefined) continue;
-    const code = await codeOf(now);
-    if (code !== row.code || now.badge !== row.badge || JSON.stringify(now.addon) !== JSON.stringify(row.addon)) {
-      await setInstalled({ ...now, code, on: row.on, off: null });
+    if (!now || blocked.has(row.addon.id)) continue;
+    try {
+      const code = await codeOf(now);
+      if (code === row.code && now.badge === row.badge && JSON.stringify(now.addon) === JSON.stringify(row.addon)) continue;
+      // it may have been removed while its script was on its way
+      const { on } = (await installed()).find(r => r.addon.id === row.addon.id) ?? row;
+      await setInstalled({ ...now, code, on, off: null });
+    } catch (e) {
+      console.warn('[RateAnything] add-on not updated', row.addon.id, e);
     }
   }
 }
@@ -146,9 +160,7 @@ export async function fromFiles(files: File[]): Promise<Offer> {
   const [settings, script] = [find('.json'), find('.js')];
   if (!settings) throw new Error('Choose its addon.json, together with addon.js if it has one.');
   if (files.some(f => f.size > CODE_MAX)) throw new Error('That file is too big for an add-on.');
-  let data: unknown;
-  try { data = JSON.parse(await settings.text()); } catch { throw new Error('Its addon.json is not valid JSON.'); }
-  const addon = under('file', data);
+  const addon = under('file', parse(await settings.text()));
   if (addon.hosts.length && !script) throw new Error('This add-on has a script too. Choose addon.json and addon.js together.');
   return { addon, base: FILES, badge: 'link', code: await script?.text() ?? '' };
 }

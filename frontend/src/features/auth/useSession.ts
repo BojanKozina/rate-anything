@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { storedUserId } from '@/lib/storedUser';
 import { supabase } from '@/lib/supabaseClient';
 
 /**
@@ -27,12 +28,12 @@ export function useSession() {
     };
 
     supabase.auth.getSession().then(async ({ data }) => {
-      if (!data.session || verified) return settle(!!data.session);
+      if (!data.session || verified) return settle(!!data.session || storedUserId() !== null);
       // The saved session is only trusted locally until the server has seen it once:
       // after an account is deleted (or the database wiped) it still looks valid here
       // for up to an hour. Offline is not a "no"; only the server refusing the user is.
       const { error } = await supabase.auth.getUser();
-      if (error && error.status && error.status >= 400 && error.status < 500) {
+      if (error && error.status && error.status >= 400 && error.status < 500 && error.status !== 429) {
         await supabase.auth.signOut({ scope: 'local' });
         return settle(false);
       }
@@ -40,7 +41,7 @@ export function useSession() {
       settle(true);
     });
 
-    const { data: sub } = supabase.auth.onAuthStateChange((_event, session) => settle(!!session));
+    const { data: sub } = supabase.auth.onAuthStateChange((event, session) => settle(!!session || (event !== 'SIGNED_OUT' && storedUserId() !== null)));
 
     return () => {
       cancelled = true;

@@ -293,6 +293,8 @@ const notifyFriendsChanged = () => {
 /** The trigger on follows decides `accepted`: a new row is always a request. */
 export async function askFriend(me: string, them: string) {
   const { error } = await supabase.from('follows').insert({ follower_id: me, followee_id: them });
+  // there is one row for two people, so theirs is already waiting: asking back is a yes
+  if (error?.code === '23505') return acceptFriend(me, them);
   if (error) throw error;
   notifyFriendsChanged();
 }

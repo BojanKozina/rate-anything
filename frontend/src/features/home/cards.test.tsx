@@ -20,7 +20,7 @@ it('an empty shelf offers titles, puts one on the backlog, and says when that fa
   const host = document.createElement('div');
   await act(async () => createRoot(host).render(<MemoryRouter><EmptyShelf category="books" onAdd={() => {}} /></MemoryRouter>));
   expect(host.textContent).toContain('No books on your shelf yet');
-  expect(host.textContent).toContain('Read any of these?');
+  expect(host.textContent).toContain('A few to start your list');
 
   setShelfState.mockRejectedValueOnce(new Error('nope'));
   const add = host.querySelector<HTMLButtonElement>('[aria-label="Add Dune"]')!;

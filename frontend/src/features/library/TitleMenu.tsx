@@ -33,7 +33,7 @@ type Facts = { release: string | null; reviewed: boolean };
 type Ready = { uid: string; id: number; t: Tagged; release: string | null; was: LibraryItem | null };
 
 const ROW =
-  'flex h-8 w-full shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-[6px] px-2.5 text-left text-[14px] font-semibold outline-none! hover:bg-ink/10 focus-visible:bg-ink/10 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent';
+  'flex h-8 w-full shrink-0 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-[6px] px-2.5 text-left text-[14px] font-semibold outline-none! hover:bg-ink/10 focus-visible:bg-ink/10 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink/60 disabled:cursor-default disabled:opacity-40 disabled:hover:bg-transparent';
 const LINE = <i aria-hidden className="mx-1 my-1.5 h-px shrink-0 bg-ink/12" />;
 const SAID: Record<Exclude<Status, 'finished'>, (t: Tagged) => string> = {
   not_started: t => `Added to ${statusLabel(STATUS.notStarted, t.type).toLowerCase()}`,

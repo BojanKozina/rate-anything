@@ -40,6 +40,8 @@ export default function ResetPane({ active, onDone }: Props) {
     const { error } = await supabase.auth.updateUser({ password: pw });
     setLoading(false);
     if (error) return setErr(error.message);
+    // whoever knew the old password is out; the new one is saved even if this can't be reached
+    void supabase.auth.signOut({ scope: 'others' });
     setDone(true);
     setTimeout(onDone, 1200);
   }

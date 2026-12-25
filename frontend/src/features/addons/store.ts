@@ -2,9 +2,10 @@
  * Add-ons and their ratings on this computer: IndexedDB, one set per account. What someone
  * wants backed up goes on to backup.ts from here; nothing else leaves.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { storedUserId } from '@/lib/storedUser';
 import { supabase } from '@/lib/supabaseClient';
-import { backupOn, compare, pull, push, unpush, unpushAll } from './backup';
+import { backupOn, compare, empty, pull, push } from './backup';
 import { checkAddon, checkItem, isTyped, newerOf } from './contract';
 import type { Item } from './contract';
 import type { Offer } from './registry';
@@ -48,7 +49,8 @@ async function tx<T>(store: 'installed' | 'items', mode: IDBTransactionMode, wor
 }
 
 const me = async () => {
-  const id = (await supabase.auth.getSession()).data.session?.user.id;
+  // offline for over an hour the login can't be renewed, but this is still theirs
+  const id = (await supabase.auth.getSession()).data.session?.user.id ?? storedUserId();
   if (!id) throw new Error('You’re signed out.');
   return id;
 };
@@ -87,31 +89,35 @@ export const switchOff = (id: string, why: string | null) => edit(id, { off: why
 
 // ---------------------------------------------------------------- titles
 
-export async function itemsOf({ addon }: Pick<Installed, 'addon'>): Promise<Item[]> {
-  const owner = await me();
+export async function itemsOf({ addon }: Pick<Installed, 'addon'>, who?: string): Promise<Item[]> {
+  const owner = who ?? await me();
   const rows = await tx<unknown[]>('items', 'readonly', s => s.getAll(under(owner, addon.id)));
   return rows.flatMap(r => checkItem(r, addon) ?? []).sort((a, b) => b.at - a.at);
 }
 
-const keep = async (addon: string, items: Item[]) => {
-  const owner = await me();
+const keep = async (addon: string, items: Item[], who?: string) => {
+  const owner = who ?? await me();
   await tx('items', 'readwrite', s => { for (const i of items) s.put({ ...i, owner, addon }); });
   changed();
 };
 
 /** Removed here while the backup couldn't be told; told the next time it answers. */
 const goneKey = (owner: string) => `ra:addons:gone:${owner}`;
-const readGone = (owner: string): [string, string][] => {
-  try { return JSON.parse(localStorage.getItem(goneKey(owner)) ?? '[]') as [string, string][]; } catch { return []; }
+type Gone = [addon: string, id: string, at?: number];
+const readGone = (owner: string): Gone[] => {
+  try { return JSON.parse(localStorage.getItem(goneKey(owner)) ?? '[]') as Gone[]; } catch { return []; }
 };
-const writeGone = (owner: string, gone: [string, string][]) => {
+const writeGone = (owner: string, gone: Gone[]) => {
   if (gone.length) localStorage.setItem(goneKey(owner), JSON.stringify(gone));
   else localStorage.removeItem(goneKey(owner));
 };
 
-/** Never in the way: what is on this computer is saved either way, and syncing evens it out. */
-const mirror = async (work: () => Promise<void>) => {
-  try { if (await backupOn()) await work(); } catch (e) { console.warn('[RateAnything] add-on backup is behind', e); }
+let line: Promise<void> = Promise.resolve();
+/** Never in the way: what is on this computer is saved either way, and syncing evens it out. One after another, so an older word can't arrive last. */
+const mirror = (work: () => Promise<void>) => {
+  line = line.then(async () => {
+    try { if ((await backupOn()) && (await backupOn(true))) await work(); } catch (e) { console.warn('[RateAnything] add-on backup is behind', e); }
+  });
 };
 
 export async function saveItems(addon: string, items: Item[]) {
@@ -119,7 +125,7 @@ export async function saveItems(addon: string, items: Item[]) {
   const owner = await me();
   const ids = new Set(items.map(i => i.id));
   writeGone(owner, readGone(owner).filter(([a, id]) => a !== addon || !ids.has(id)));
-  void mirror(() => push(addon, items));
+  mirror(() => push(addon, items));
 }
 
 /** How many were taken in; the ones already here and newer are left alone. */
@@ -131,20 +137,28 @@ export async function importItems(row: Installed, items: Item[]): Promise<number
 
 export async function dropItem(addon: string, id: string) {
   const owner = await me();
+  const at = Date.now();
   await tx('items', 'readwrite', s => s.delete([owner, addon, id]));
+  if (!isTyped(id) && (await backupOn())) {
+    writeGone(owner, [...readGone(owner).filter(([a, i]) => a !== addon || i !== id), [addon, id, at]]);
+    mirror(async () => {
+      await empty(addon, at, id);
+      writeGone(owner, readGone(owner).filter(([a, i, when]) => a !== addon || i !== id || when !== at));
+    });
+  }
   changed();
-  if (isTyped(id)) return;
-  void mirror(async () => {
-    writeGone(owner, [...readGone(owner), [addon, id]]);
-    await unpush(addon, [id]);
-    writeGone(owner, readGone(owner).filter(([a, i]) => a !== addon || i !== id));
-  });
 }
 
 /** For good, so the backup goes first: were it to fail, nothing is half deleted. */
 export async function dropAll(addon: string) {
   const owner = await me();
-  if (await backupOn()) await unpushAll(addon);
+  // titles still being brought back would arrive after this
+  const running = syncing.get(`${owner} ${addon}`);
+  if (running) {
+    halted.add(`${owner} ${addon}`);
+    await running.catch(() => {});
+  }
+  if (await backupOn()) await empty(addon, Date.now());
   await tx('items', 'readwrite', s => s.delete(under(owner, addon)));
   writeGone(owner, readGone(owner).filter(([a]) => a !== addon));
   changed();
@@ -158,45 +172,55 @@ export async function forgetOwner(owner: string) {
 }
 
 const syncing = new Map<string, Promise<number>>();
+const halted = new Set<string>();
 /**
  * Evens this computer and the backup out, newest word winning. A title that is only in the
  * backup has no name there, so the add-on is asked for it, one after another. Gives back how
  * many are still missing, because their website didn't answer.
  */
-export function sync(row: Installed): Promise<number> {
-  const { id } = row.addon;
-  const running = syncing.get(id);
+export async function sync(row: Installed): Promise<number> {
+  const owner = await me();
+  const key = `${owner} ${row.addon.id}`;
+  const running = syncing.get(key);
   if (running) return running;
-  const work = (async () => {
-    if (!(await backupOn())) return 0;
-    const owner = await me();
-    const gone = readGone(owner).filter(([a]) => a === id).map(([, i]) => i);
-    if (gone.length) {
-      await unpush(id, gone);
-      writeGone(owner, readGone(owner).filter(([a, i]) => a !== id || !gone.includes(i)));
-    }
-    const { up, down, missing } = compare(await itemsOf(row), await pull(row.addon));
-    if (up.length) await push(id, up);
-    if (down.length) await keep(id, down);
-    let left = missing.length;
-    let failed = 0;
-    for (const k of missing) {
-      try {
-        const page = await openTitle(row, k.id);
-        // it may have been rated here again while this was on its way
-        if (!(await itemsOf(row)).some(i => i.id === k.id)) await keep(id, [{ ...page, ...k }]);
-        left--;
-        failed = 0;
-      } catch (e) {
-        console.warn('[RateAnything] not brought back yet', k.id, e);
-        if (++failed === 3) break; // the website is down, not one title
-      }
-      await new Promise(r => setTimeout(r, 250));
-    }
-    return left;
-  })().finally(() => syncing.delete(id));
-  syncing.set(id, work);
+  const work = even(row, owner, key).finally(() => { syncing.delete(key); halted.delete(key); });
+  syncing.set(key, work);
   return work;
+}
+async function even(row: Installed, owner: string, key: string): Promise<number> {
+  const { id } = row.addon;
+  if (!(await backupOn()) || !(await backupOn(true))) return 0;
+  // the backup first: what is changed here while it is on its way is then newer, and wins
+  const there = await pull(row.addon);
+  const gone = new Map(readGone(owner).filter(([a]) => a === id).map(([, i, at]) => [i, at ?? Date.now()]));
+  const { up, down, off, late, missing } = compare(await itemsOf(row, owner), there, gone);
+  for (const i of late) await empty(id, gone.get(i)!, i);
+  writeGone(owner, readGone(owner).filter(([a, i, at]) => a !== id || !gone.has(i) || (at ?? 0) > gone.get(i)!));
+  if (up.length) await push(id, up);
+  if (down.length) await keep(id, down, owner);
+  if (off.length) {
+    await tx('items', 'readwrite', s => { for (const i of off) s.delete([owner, id, i]); });
+    changed();
+  }
+  let left = missing.length;
+  let failed = 0;
+  for (const k of missing) {
+    try {
+      const { title, subtitle, picture, url, facts } = await openTitle(row, k.id);
+      // deleted meanwhile, or someone else is signed in
+      if (halted.has(key) || (await me()) !== owner) return 0;
+      // it may have been rated here again while this was on its way
+      if (!(await itemsOf(row, owner)).some(i => i.id === k.id)) await keep(id, [{ title, subtitle, picture, url, facts, ...k }], owner);
+      left--;
+      failed = 0;
+    } catch (e) {
+      console.warn('[RateAnything] not brought back yet', k.id, e);
+      if (halted.has(key)) return 0;
+      if (++failed === 3) break; // the website is down, not one title
+    }
+    await new Promise(r => setTimeout(r, 250));
+  }
+  return left;
 }
 
 const looked = new Set<string>();
@@ -230,16 +254,18 @@ export function useStored<T>(read: () => Promise<T>, key: string) {
   const [data, setData] = useState<{ key: string; value: T } | null>(null);
   const [failed, setFailed] = useState(false);
   const [round, setRound] = useState(0);
+  // the newest one: an update can change what a saved title may hold
+  const reader = useRef(read);
+  useEffect(() => { reader.current = read; });
   useEffect(() => {
     let live = true;
-    const ask = () => read().then(
+    const ask = () => reader.current().then(
       value => { if (live) { setData({ key, value }); setFailed(false); } },
       e => { console.error('[RateAnything] add-ons', e); if (live) setFailed(true); }
     );
     void ask();
     window.addEventListener(CHANGED, ask);
     return () => { live = false; window.removeEventListener(CHANGED, ask); };
-    // `read` is rebuilt each render; `key` says what it reads
-  }, [key, round]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [key, round]);
   return { data: data?.key === key ? data.value : null, failed, retry: useCallback(() => setRound(r => r + 1), []) };
 }

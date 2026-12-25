@@ -143,3 +143,7 @@ export function shelfWrite(
     ...rated(clears ? null : rest.rating)
   };
 }
+
+/** Nothing on it but "want to": the only kind of title a button may take off the shelf, or put on it, without asking. */
+export const onlyWanted = (i: { status: Status; rating: number; favourited: boolean }) =>
+  i.status === STATUS.notStarted && !i.rating && !i.favourited;

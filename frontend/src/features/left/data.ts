@@ -185,8 +185,8 @@ export async function answerLeft(z: Left, how: Answer, say: Say, after: () => vo
     };
     publish();
   };
-  // a title already on the list, or being played, only needs the answer
-  const shelve = how === 'kept' && (!item || item.status === STATUS.shelved || item.status === STATUS.gaveUp);
+  // a title already on the list, being played or rated only needs the answer: a new status would clear its stars
+  const shelve = how === 'kept' && (!item || (!item.rating && (item.status === STATUS.shelved || item.status === STATUS.gaveUp)));
   const back = () =>
     item ? restoreShelf(uid, item) : removeFromLibrary(uid, z.media.id);
 

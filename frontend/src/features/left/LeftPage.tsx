@@ -68,7 +68,7 @@ export default function LeftPage() {
     (rows?.[Math.min(at, rows.length - 1)] ?? stage.current?.querySelector<HTMLElement>('button') ?? page.current?.querySelector<HTMLElement>('h1'))?.focus({ preventScroll: true });
   }, [waiting.length]);
 
-  if (left.failed) return <ServerError onRetry={async () => { await left.retry(); return true; }} />;
+  if (left.failed) return <ServerError onRetry={async () => { await left.retry(); return false; }} />;
 
   const open = (z: Left) => navigate(`/${z.media.type}s/${z.media.id}`, { state: { left: true } });
   const answer = (z: Left, how: Answer) => {

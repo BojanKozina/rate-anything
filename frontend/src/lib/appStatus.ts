@@ -41,6 +41,8 @@ function start() {
   started = true;
   void refreshStatus();
   supabase.auth.onAuthStateChange(event => {
+    // these two belong to the account that left, not to whoever signs in next
+    if (event === 'SIGNED_OUT' && status) set({ ...status, dev: false, suspended: null });
     if (event === 'SIGNED_IN' || event === 'SIGNED_OUT' || event === 'USER_UPDATED') void refreshStatus();
   });
   if (typeof supabase.channel === 'function') {

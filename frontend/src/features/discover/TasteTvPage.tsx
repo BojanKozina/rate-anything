@@ -10,6 +10,8 @@ import {
   removeFromLibrary,
   shelveMedia
 } from '@/features/library/api';
+import { onlyWanted } from '@/features/library/shelf';
+import type { Status } from '@/features/library/shelf';
 import { setUserViewPreview, useAppStatus, useUserViewPreview } from '@/lib/appStatus';
 import { supabase } from '@/lib/supabaseClient';
 import { errText, statusLabel } from '@/features/library/labels';
@@ -156,6 +158,8 @@ export function TasteTvContent({
   const [seedsReady, setSeedsReady] = useState(false);
   const [activeSeedId, setActiveSeedId] = useState<number | null>(startSeedId);
   const [shelvedIds, setShelvedIds] = useState<Set<number>>(() => new Set());
+  /** Started, rated or loved since: no longer the list button's to take off. */
+  const [theirs, setTheirs] = useState<ReadonlyMap<number, Status>>(() => new Map());
 
   const [pool, setPool] = useState<TasteTvPool | null>(null);
   const [loadingPool, setLoadingPool] = useState(false);
@@ -276,6 +280,7 @@ export function TasteTvContent({
         const items = await fetchLibrary(userId);
         if (!alive) return;
         setShelvedIds(new Set(items.map(i => i.mediaId)));
+        setTheirs(new Map(items.filter(i => !onlyWanted(i)).map(i => [i.mediaId, i.status])));
         const topSeeds = selectBalancedSeeds(items, 5);
         setSeeds(prev => {
           const custom = prev.filter(p => !topSeeds.some(t => t.id === p.id));
@@ -657,7 +662,7 @@ export function TasteTvContent({
   );
 
   const handleToggleShelf = async () => {
-    if (!top || !userId || busyShelf) return;
+    if (!top || !userId || busyShelf || theirs.has(top.id)) return;
     const isOnList = shelvedIds.has(top.id);
     setBusyShelf(true);
     try {
@@ -1005,11 +1010,11 @@ export function TasteTvContent({
                     <div className="mt-1 flex items-center gap-2.5">
                       <button
                         type="button"
-                        disabled={busyShelf}
+                        disabled={busyShelf || theirs.has(top.id)}
                         onClick={handleToggleShelf}
                         className={`tv-btn tv-sm ${shelvedIds.has(top.id) ? 'tv-on' : 'tv-main'}`}
                       >
-                        {shelvedIds.has(top.id) ? '✓ On your list' : statusLabel(STATUS.notStarted, top.kind)}
+                        {shelvedIds.has(top.id) ? `✓ ${(theirs.get(top.id) ?? STATUS.notStarted) !== STATUS.notStarted ? statusLabel(theirs.get(top.id)!, top.kind) : 'On your list'}` : statusLabel(STATUS.notStarted, top.kind)}
                       </button>
                       <button
                         type="button"

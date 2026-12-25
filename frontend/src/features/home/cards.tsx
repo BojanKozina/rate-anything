@@ -229,7 +229,7 @@ export function NowPanel({ item }: { item: LibraryItem }) {
 /** A shelf with nothing on it: where the covers would stand, and six to start from. */
 export function EmptyShelf({ category, onAdd }: { category: CategoryKey; onAdd: () => void }) {
   const navigate = useNavigate();
-  const { name, singular, verb: [doing, todo, done] } = CATEGORIES[category];
+  const { name, singular, verb: [doing, todo] } = CATEGORIES[category];
   const [picks, setPicks] = useState<CatalogHit[]>([]);
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState('');
@@ -271,7 +271,7 @@ export function EmptyShelf({ category, onAdd }: { category: CategoryKey; onAdd: 
 
       {picks.length > 0 && (
         <>
-          <h3 className="mb-6 mt-15 text-[26px] font-bold tracking-[-0.015em]">{done} any of these?</h3>
+          <h3 className="mb-6 mt-15 text-[26px] font-bold tracking-[-0.015em]">A few to start your list</h3>
           {err && <p role="alert" className="mb-4 text-body text-coral-soft">{err}</p>}
           <div className="grid grid-cols-6 gap-4 min-[1180px]:gap-6">
             {picks.map(p => (

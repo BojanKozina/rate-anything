@@ -90,7 +90,7 @@ function Background({ category, live }: { category: CategoryKey; live: boolean }
     );
   }
   if (category === 'movies') {
-    return <Grainient className="h-full w-full" speed={live ? 0.4 : 0} />;
+    return <Grainient className="h-full w-full" speed={live ? 0.4 : 0} grainAnimated={live} />;
   }
   return (
     <div className="h-full w-full bg-ground">

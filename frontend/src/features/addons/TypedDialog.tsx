@@ -34,7 +34,9 @@ export default function TypedDialog({ addon, item, start = '', onClose, onSave }
     setBusy(true);
     setError('');
     try {
-      await onSave(title.trim(), addon.fields.flatMap((label, i) => (values[i].trim() ? [{ label, value: values[i].trim() }] : [])), addon.statuses.length ? status : null);
+      await onSave(title.trim(), addon.fields.flatMap((label, i) => (values[i].trim() ? [{ label, value: values[i].trim() }] : []))
+        // from a field the add-on has renamed since: it is written down nowhere else
+        .concat(item?.facts.filter(f => !addon.fields.includes(f.label)) ?? []), addon.statuses.length ? status : null);
     } catch (err) {
       setError(errText(err, NOT_SAVED));
       setBusy(false);

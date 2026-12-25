@@ -19,7 +19,7 @@ import {
   NoSuchUser, acceptFriend, askFriend, cachedProfile, deleteShelf, dropFriend, fetchProfile, saveFavourites, saveProfile, saveShelf, uploadPhoto
 } from './api';
 import type { Fav, Header, Profile, ProfilePatch, Shelf } from './api';
-import { diaryYears, overlap, sideStats, swatchOf } from './data';
+import { diaryYears, overlap, sideStats } from './data';
 import type { OwnReview } from './data';
 import { STATUS } from '@/features/library/shelf';
 import { PickPanel, useNameCheck } from './edit';
@@ -256,7 +256,7 @@ export default function ProfilePage() {
   if (locked && !mine && !header.blocked && (tie === 'none' || tie === 'sent')) {
     return (
       <Forbidden
-        who={{ username: header.username, colour: swatchOf(header.username, header.colour)[2] }}
+        who={{ username: header.username, colour: header.colour }}
         pending={tie === 'sent'}
         onAdd={() => askFriend(profile.me, header.id)}
       />
@@ -565,7 +565,7 @@ export default function ProfilePage() {
               : <Nothing title="Nothing in common yet">When you both rate something 4 stars or more, it shows up here.</Nothing>)}
             {tab === 'reviews' && (
               <ReviewList reviews={reviews} onOpen={open} mine={mine} username={header.username} onDelete={dropReview}
-                          onEdit={r => navigate(`/${r.type}s/${r.mediaId}`, { state: { profile: header.username, repost: true } })} />
+                          onEdit={r => navigate(`/${r.type}s/${r.mediaId}`, { state: { profile: header.username, write: Date.now() } })} />
             )}
             {tab === 'shelves' && shelfPanel()}
           </>

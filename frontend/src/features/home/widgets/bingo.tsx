@@ -163,6 +163,7 @@ export function TasteBingo({ ctx, h }: WidgetProps) {
       .filter(
         i =>
           i.status === 'finished' &&
+          i.finishedPrecision !== 'year' && // stored as a day in some month, which nobody said
           (i.finishedAt ?? i.ratedAt ?? i.addedAt ?? '').startsWith(monthKey)
       )
       .sort((a, b) => b.rating - a.rating || (b.finishedAt ?? '').localeCompare(a.finishedAt ?? ''));

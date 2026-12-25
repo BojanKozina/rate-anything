@@ -1,14 +1,18 @@
+import { useEffect } from 'react';
 import { useNavigate } from 'react-router';
 import { Spinner } from '@/components/controls';
 import type { Hit } from './contract';
 import { useSearch } from './AddonPage';
 import { Picture } from './pictures';
+import { refresh } from './registry';
 import { installed, useStored } from './store';
 import type { Installed } from './store';
 
 /** The installed ones that can be searched, or nothing while there are none. */
 export function useSearchable(): Installed[] {
   const { data } = useStored(installed, 'installed');
+  // one that was blocked must not go on running in here
+  useEffect(() => { void refresh().catch(e => console.warn('[RateAnything] add-ons not refreshed', e)); }, []);
   return data?.filter(r => r.on && !r.off && r.addon.hosts.length > 0) ?? [];
 }
 

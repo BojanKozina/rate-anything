@@ -187,7 +187,7 @@ function Title({ row, id }: { row: Installed; id: string }) {
               {now.lists.filter(l => !isTiles(l)).map((l, i) => <Rows key={i} {...l} mine={mine.version?.name} onOwn={r => own(versionOf(r), l.versions)} onFind={find => navigate(`/addons/${addon.id}`, { state: { find } })} onOpen={r => navigate(`/addons/${addon.id}/t/${encodeURIComponent(r.id)}`, { state: { from: now.title } })} />)}
             </div>
             <div className="flex min-w-0 flex-col gap-9">
-              <Note key={saved ? 'saved' : 'new'} value={mine.note} onSave={async note => { await change({ note }); }} />
+              <Note value={mine.note} onSave={async note => { await change({ note }); }} />
               {!typed && now.sections.length > 0 && facts.length > 0 && <Facts list={facts} />}
             </div>
           </div>
@@ -321,6 +321,12 @@ function StatusMenu({ addon, value, onPick }: { addon: Addon; value: number | nu
 
 function Note({ value, onSave }: { value: string; onSave: (v: string) => Promise<void> }) {
   const [text, setText] = useState(value);
+  // what is saved can change under it (loaded, taken off the shelf, undone); something being typed stays
+  const [was, setWas] = useState(value);
+  if (value !== was) {
+    setWas(value);
+    if (text.trim() === was) setText(value);
+  }
   const changed = text.trim() !== value;
   return (
     <section>

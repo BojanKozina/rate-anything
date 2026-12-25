@@ -55,6 +55,16 @@ namespace
         fs::create_directories(*data, ec);
         if (!fs::exists(old, ec))
             return folder;
+        // a folder can't be moved to another drive, only copied; under another name until all of it is there
+        if (old.root_name() != folder.root_name())
+        {
+            const auto half = *data / L"webview-copying";
+            fs::remove_all(half, ec);
+            fs::copy(old, half, fs::copy_options::recursive, ec);
+            if (!ec)
+                fs::rename(half, folder, ec);
+            return ec ? old : folder;
+        }
         // right after an update the previous version may still be letting go of it
         for (int i = 0; i < 15; ++i)
         {
@@ -133,6 +143,9 @@ coco::stray start(saucer::application *app)
             if (!guard->alive)
                 return;
             app->post([guard, exec, pic = std::move(pic)]() mutable {
+                std::lock_guard lock(guard->mu);
+                if (!guard->alive)
+                    return;
                 if (!pic)
                     return exec.reject(saucer::scheme::error::not_found);
                 exec.resolve({.data    = saucer::stash::from(std::move(pic->bytes)),

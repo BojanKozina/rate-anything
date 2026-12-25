@@ -172,7 +172,12 @@ function hit(m: Movie, genreOf: Map<number, string>) {
 serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
 
-  if (overBudget(caller(req))) {
+  // the key every copy of the app carries opens the gate too, but it is nobody
+  const sub = caller(req);
+  if (sub === 'anon') {
+    return new Response(JSON.stringify({ error: 'Sign in required' }), { status: 401, headers: { ...CORS, 'Content-Type': 'application/json' } });
+  }
+  if (overBudget(sub)) {
     return new Response(JSON.stringify({ error: 'Too many searches just now. Try again in a minute.' }), {
       status: 429,
       headers: { ...CORS, 'Content-Type': 'application/json' }
@@ -211,9 +216,10 @@ serve(async req => {
 
     // One film, everything about it. Only ever asked for the title being added, so
     // the per-result detail fetch never runs across a whole page of search results.
-    if (id) {
+    // A word instead of a number ("popular") is another page of TMDB, not a film.
+    if (Number.isInteger(Number(id)) && Number(id) > 0) {
       const m = await ask(
-        `/movie/${encodeURIComponent(String(id))}?language=en-US` +
+        `/movie/${Number(id)}?language=en-US` +
           '&append_to_response=videos,credits,images,keywords&include_image_language=en,null',
         token
       );

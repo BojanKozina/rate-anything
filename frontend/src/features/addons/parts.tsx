@@ -53,7 +53,7 @@ export function WithAddon({ children }: { children: (row: Installed) => React.Re
 
   useEffect(() => { void refresh().catch(e => console.warn('[RateAnything] add-ons not refreshed', e)); }, []);
 
-  if (failed) return <ServerError onRetry={async () => { retry(); return true; }} />;
+  if (failed) return <ServerError onRetry={async () => { retry(); return false; }} />;
   if (!data) return <div aria-busy="true" className="min-h-full bg-ground" />;
   if (row?.off != null) return <Message title={`${row.addon.name} was switched off`} text={`${row.off || 'It broke the rules of the list.'} Your ratings are still here: you can export them from All add-ons.`} />;
   if (row?.on) return children(row);

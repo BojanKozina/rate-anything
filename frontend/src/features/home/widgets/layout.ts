@@ -381,7 +381,8 @@ const isAge = (v: unknown): v is Age => AGES.includes(v as Age);
  * outcome — the stored layout predates it and has nowhere to put it.
  */
 export function validate(raw: unknown): Widget[] {
-  if (!Array.isArray(raw) || raw.length === 0) return defaultLayout();
+  // an empty one was emptied on purpose; nobody starts with it, a new account has no layout at all
+  if (!Array.isArray(raw)) return defaultLayout();
 
   const seen = new Set<string>();
   const out: Widget[] = [];

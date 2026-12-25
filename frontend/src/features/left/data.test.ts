@@ -90,9 +90,15 @@ describe('answering one', () => {
     await vi.waitFor(() => expect(h.calls).toEqual([['answer_left', 'kept'], ['answer_left', null]]));
     h.calls = [];
     h.shelf = [mine('gave_up', 2)];
+    const [rated] = await run('kept');
+    rated!.undo!();
+    // a new status would have cleared its stars
+    await vi.waitFor(() => expect(h.calls).toEqual([['answer_left', 'kept'], ['answer_left', null]]));
+    h.calls = [];
+    h.shelf = [mine('gave_up', 0)];
     const [again] = await run('kept');
     again!.undo!();
-    await vi.waitFor(() => expect(h.calls).toEqual([['set', 7, 'not_started'], ['answer_left', 'kept'], ['answer_left', null], ['restore', 7, 'gave_up', 2]]));
+    await vi.waitFor(() => expect(h.calls).toEqual([['set', 7, 'not_started'], ['answer_left', 'kept'], ['answer_left', null], ['restore', 7, 'gave_up', 0]]));
   });
   it('leaves the shelf alone for the other two', async () => {
     await run('known');

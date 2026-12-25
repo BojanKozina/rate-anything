@@ -130,7 +130,7 @@ export function checkAddon(raw: unknown, strict = false): Addon {
   if (!exact(about, 120)) no('The description (about) needs 1 to 120 characters.');
   if (!ICONS.includes(icon as Addon['icon'])) no(`The icon has to be one of: ${ICONS.join(', ')}.`);
   if (!SHAPES.includes(shape as Addon['shape'])) no(`The shape has to be one of: ${SHAPES.join(', ')}.`);
-  if (color !== null && !/^#[0-9a-f]{6}$/i.test(String(color))) no('The color has to look like #5b9bff.');
+  if (color !== null && (typeof color !== 'string' || !/^#[0-9a-f]{6}$/i.test(color))) no('The color has to look like #5b9bff.');
   if (!exacts(statuses, 5, 20)) no('It can have up to 5 different statuses of up to 20 characters.');
   if (!exacts(hosts, 8, 100) || !hosts.every(h => HOST.test(h))) return no('The hosts are up to 8 plain names such as "api.example.com".');
   if (typeof manual !== 'boolean') no('"manual" is true or false.');

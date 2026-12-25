@@ -27,7 +27,9 @@ export default function AuthPage() {
 
   // an already-signed-in user should never be shown the login form
   if (signedIn === null) return <div className="h-full w-full bg-ground" />;
-  if (signedIn) return <Navigate to="/home" replace />;
+  // the right code already signs them in, but the new password, or the welcome, still has to come
+  const midway = mode === 'code' || mode === 'reset' || mode === 'confirm' || mode === 'confirmed';
+  if (signedIn && !midway) return <Navigate to="/home" replace />;
 
   return (
     <div className="relative isolate grid h-full w-full grid-cols-3">

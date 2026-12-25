@@ -90,7 +90,12 @@ async function appToken(id: string, secret: string) {
 serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
 
-  if (overBudget(caller(req))) {
+  // the key every copy of the app carries opens the gate too, but it is nobody
+  const sub = caller(req);
+  if (sub === 'anon') {
+    return new Response(JSON.stringify({ error: 'Sign in required' }), { status: 401, headers: { ...CORS, 'Content-Type': 'application/json' } });
+  }
+  if (overBudget(sub)) {
     return new Response(JSON.stringify({ error: 'Too many searches just now. Try again in a minute.' }), {
       status: 429,
       headers: { ...CORS, 'Content-Type': 'application/json' }

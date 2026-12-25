@@ -301,7 +301,10 @@ serve(async req => {
   const json = (body: unknown, status = 200) =>
     new Response(JSON.stringify(body), { status, headers: { ...CORS, 'Content-Type': 'application/json' } });
 
-  if (overBudget(caller(req))) {
+  // the key every copy of the app carries opens the gate too, but it is nobody
+  const sub = caller(req);
+  if (sub === 'anon') return json({ error: 'Sign in required' }, 401);
+  if (overBudget(sub)) {
     return json({ error: 'Too many searches just now. Try again in a minute.' }, 429);
   }
 

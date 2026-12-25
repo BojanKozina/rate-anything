@@ -213,6 +213,8 @@ export async function fetchLibrary(userId: string): Promise<LibraryItem[]> {
   owner = userId;
   const startedAt = version;
   const rows = loadLibrary(userId).then(r => {
+    // signed out, or someone else in, while this was on its way
+    if (owner !== userId) return r;
     // A card wrote while this was in flight: the reply carries the row as it was and
     // would undo the change. With nothing cached yet there is no change to protect.
     if (version !== startedAt && cache.length) return cache;

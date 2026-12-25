@@ -32,7 +32,7 @@ export default function LoosePage() {
   const page = useRef<HTMLDivElement>(null);
   const back = () => (getPreviousRoute() ? navigate(-1) : navigate('/home'));
 
-  if (failed) return <ServerError onRetry={async () => { await retry(); return true; }} />;
+  if (failed) return <ServerError onRetry={async () => { await retry(); return false; }} />;
 
   const kinds = KINDS.filter(([k]) => ends?.some(z => z.type === k));
   // the last series of a type can be put away while its filter is on

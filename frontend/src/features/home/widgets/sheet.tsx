@@ -125,6 +125,7 @@ export function AddSheet({
       ref={panel}
       role="dialog"
       aria-label="Add widgets"
+      aria-modal={!down}
       // inert rather than aria-hidden: the panel stays mounted so it can slide, and a
       // focusable ✕ inside an aria-hidden subtree is both an ARIA violation and a
       // place the keyboard can land with nothing on screen. inert covers both.

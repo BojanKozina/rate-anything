@@ -211,10 +211,12 @@ export default function SettingsPage() {
           setEmailOpen(false); setNewEmail(''); setEmailPw('');
           break;
         case 'password':
-          await changePassword(pwCur, pwNew);
-          say('Password changed. Other devices were logged out.');
+          {
+            const out = await changePassword(pwCur, pwNew);
+            say(out ? 'Password changed. Other devices were logged out.' : 'Password changed, but your other devices could not be logged out. Try that from the list of devices.');
+            if (out) setDevices(d => d?.filter(x => x.current) ?? d);
+          }
           setPwOpen(false); setPwCur(''); setPwNew(''); setPwAgain('');
-          setDevices(d => d?.filter(x => x.current) ?? d);
           break;
         case 'device':
           await endSession(modal.dev.id);
@@ -372,7 +374,7 @@ export default function SettingsPage() {
           {NOTIFS.map(([k, t, d]) => (
             <div key={k} className={GROUP_ROW}>
               <RowText t={t} d={d} />
-              <Switch on={me.prefs[k] && !me.prefs.paused} label={`${t} in app`} onFlip={() => setPrefs({ ...me.prefs, [k]: !me.prefs[k] })} />
+              <Switch on={me.prefs[k] && !me.prefs.paused} disabled={me.prefs.paused} label={`${t} in app`} onFlip={() => setPrefs({ ...me.prefs, [k]: !me.prefs[k] })} />
             </div>
           ))}
         </div>

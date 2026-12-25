@@ -270,7 +270,7 @@ export function FinishDialog({
 export function FinishPopup(props: Parameters<typeof FinishDialog>[0]) {
   return createPortal(
     <div
-      className="fixed inset-0 z-90 flex items-center justify-center bg-[rgba(9,7,8,.78)] p-6"
+      className="fixed inset-x-0 bottom-0 top-7 z-90 flex items-center justify-center bg-[rgba(9,7,8,.78)] p-6"
       onPointerDown={e => e.target === e.currentTarget && props.onClose()}
     >
       <FinishDialog {...props} />

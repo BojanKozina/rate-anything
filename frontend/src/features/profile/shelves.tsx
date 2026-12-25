@@ -214,6 +214,7 @@ export function ShelfEditor({ start, library, onBack, onOpen, onSave, onDelete }
   };
 
   const save = async () => {
+    if (busy) return;
     setTried(true);
     if (why) return setErr(why);
     setBusy(true);

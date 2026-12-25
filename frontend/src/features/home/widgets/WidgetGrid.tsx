@@ -18,6 +18,7 @@ import { Close } from '@/components/icons';
 import { Skeleton } from '@/components/Skeleton';
 import { STATUS, cachedLibrary, errText, libraryOwner, removeFromLibrary, setShelfState } from '@/features/library/api';
 import type { LibraryItem } from '@/features/library/api';
+import { onlyWanted } from '@/features/library/shelf';
 import type { Status } from '@/features/library/shelf';
 import { cachedFriends, cachedLayout, cachedThemes, fetchFriendFeed, fetchThemes, forgetCommunity, loadLayout, saveLayout, skipRating } from './data';
 import type { FriendEvent } from './data';
@@ -148,6 +149,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
   );
   const [friends, setFriends] = useState<FriendEvent[]>(() => cachedFriends(userId) ?? []);
   const [friendsError, setFriendsError] = useState('');
+  const standIn = useRef(false);
 
   const [sheet, setSheet] = useState(false);
   const [peek, setPeek] = useState(false);
@@ -202,7 +204,8 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
         if (!alive) return;
         // The arrangement is a preference, not the content. Falling back to the
         // default beats showing an empty page because one column would not read.
-        setLoadError(errText(e, 'Could not load your home layout; showing the default.'));
+        setLoadError(errText(e, 'Could not load your home layout; showing the default. Changes to it won’t be kept.'));
+        standIn.current = true;
         setLayout(defaultLayout());
       });
     return () => {
@@ -258,18 +261,21 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
       // being sent now, so unmount must not send it again
       pending.current = null;
       const attempt = shape(next);
-      if (attempt === saved.current) return;
+      // the default is only standing in for a layout that would not load: saving it would replace the real one
+      if (attempt === saved.current || standIn.current) return;
+      // what the server will have once this is through, so that going back meanwhile is a change too
+      saved.current = attempt;
       // Chained, not fired off: two saves in flight can arrive out of order, and the
       // loser is whatever the server keeps. `saved` would then name an arrangement
       // that was never stored, so the grid refuses to send it again and the newest
       // layout is lost until something else changes.
       writes.current = writes.current
         .then(() => saveLayout(userId, next))
-        .then(() => {
-          saved.current = attempt;
-          setSaveError('');
-        })
-        .catch(e => setSaveError(errText(e, 'Could not save your home layout.')));
+        .then(() => setSaveError(''))
+        .catch(e => {
+          if (saved.current === attempt) saved.current = 'not saved';
+          setSaveError(errText(e, 'Could not save your home layout.'));
+        });
     },
     [userId]
   );
@@ -379,7 +385,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
     // a title the user has since started or rated is not a widget button's to drop.
     // A suggestion can be a minute stale, so the shelf is asked rather than trusted.
     const held = cachedLibrary().find(i => i.mediaId === mediaId);
-    if (held && (held.status !== STATUS.notStarted || held.rating)) return;
+    if (held && !onlyWanted(held)) return;
     forgetCommunity();
     if (on) await setShelfState(libraryOwner(), mediaId, { status: STATUS.notStarted });
     else await removeFromLibrary(libraryOwner(), mediaId);

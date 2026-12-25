@@ -897,6 +897,7 @@ function Activity({ ctx, media, onMedia, w, h }: WidgetProps) {
     () => heatmap(byMedia(ctx.items, media), ctx.now, shown),
     [ctx.items, ctx.now, media, shown]
   );
+  const lastDay = map.cells.findLast(opens);
   const { rgb } = MEDIA_META[media];
   // a tall tile that is not a long one draws the year as two halves, one over the other
   const bands = h > 1 && w < 10 ? 2 : 1;
@@ -991,6 +992,7 @@ function Activity({ ctx, media, onMedia, w, h }: WidgetProps) {
       </div>
 
       <div
+        data-days
         onMouseLeave={() => setHover(null)}
         onClick={e => {
           // the squares are 10 to 15px, so a click just beside one still counts
@@ -1017,7 +1019,9 @@ function Activity({ ctx, media, onMedia, w, h }: WidgetProps) {
                     <span
                       key={c.day}
                       role={opens(c) ? 'button' : undefined}
-                      tabIndex={opens(c) ? 0 : undefined}
+                      data-stop={opens(c) ? '' : undefined}
+                      // one stop for Tab; the arrow keys go from day to day
+                      tabIndex={opens(c) ? (c === lastDay ? 0 : -1) : undefined}
                       aria-label={opens(c) ? `${c.day}, ${c.n} logged` : undefined}
                       onMouseEnter={c.future ? undefined : () => setHover(i)}
                       onFocus={opens(c) ? () => setHover(i) : undefined}
@@ -1026,6 +1030,13 @@ function Activity({ ctx, media, onMedia, w, h }: WidgetProps) {
                       onKeyDown={
                         opens(c)
                           ? e => {
+                              const by = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key];
+                              if (by) {
+                                e.preventDefault();
+                                const days = [...e.currentTarget.closest('[data-days]')!.querySelectorAll<HTMLElement>('[data-stop]')];
+                                days[days.indexOf(e.currentTarget) + by]?.focus();
+                                return;
+                              }
                               if (e.key !== 'Enter' && e.key !== ' ') return;
                               e.preventDefault();
                               setBloom({ day: c.day, at: originOf(e.currentTarget), from: e.currentTarget });
@@ -1101,7 +1112,6 @@ function level(n: number, max: number): number {
 
 function Favourites({ ctx, media, onMedia, w, h }: WidgetProps) {
   const open = useOpenItem();
-  const navigate = useNavigate();
   const [at, setAt] = useState(0);
   const favs = useMemo(() => byMedia(ctx.items, media).filter(i => i.favourited), [ctx.items, media]);
   const [box, width] = useWidth();
@@ -1114,7 +1124,7 @@ function Favourites({ ctx, media, onMedia, w, h }: WidgetProps) {
     return (
       <Pad>
         <Head title="Favourites" media={media} onMedia={onMedia} />
-        <EmptyState title="No favourites yet" action={{ label: 'Add favourites', onClick: () => navigate('/profile') }}>
+        <EmptyState title="No favourites yet" action={{ label: 'Find a title', onClick: () => openAdd() }}>
           Heart the games, movies and books you love and they’ll sit here.
         </EmptyState>
       </Pad>
@@ -1224,7 +1234,7 @@ function OnThisDay({ ctx, media, onMedia, w, h }: WidgetProps) {
   return (
     <Poster item={memory.item} w={w} h={h} head={head}>
       <Sub>
-        In {new Date(memory.when).getFullYear()}, you {memory.verb === 'Added' ? 'put it on your list' : memory.verb === 'Rated' ? `gave it ${memory.item.rating} stars` : `${statusLabel(STATUS.finished, memory.item.type).toLowerCase()} it`}
+        In {new Date(memory.when).getFullYear()}, you {memory.verb === 'Added' ? 'put it on your list' : memory.verb === 'Rated' ? `gave it ${memory.item.rating} ${memory.item.rating === 1 ? 'star' : 'stars'}` : `${statusLabel(STATUS.finished, memory.item.type).toLowerCase()} it`}
       </Sub>
       {memories.length > 1 && (
         <Acts>
@@ -1283,7 +1293,7 @@ function Nudge({ ctx, media, onMedia, age, onAge, w, h }: WidgetProps) {
     return (
       <Pad>
         {head}
-        <EmptyState title="Your list is fresh" action={{ label: 'View your list', onClick: () => navigate('/profile') }}>
+        <EmptyState title="Your list is fresh" action={{ label: 'View your list', onClick: () => navigate('/home', { state: { page: { all: 1, game: 1, movie: 2, book: 3 }[media] } }) }}>
           Nothing has been sitting there {AGE_LABEL[age].toLowerCase()}. Yet.
         </EmptyState>
       </Pad>

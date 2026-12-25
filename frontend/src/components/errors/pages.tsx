@@ -106,7 +106,7 @@ export function Forbidden({ who, pending = false, onAdd }: {
 /** How long the books stand after Try again: the stand-up (.7s + stagger) and a beat upright. */
 const STAND_MS = 1500;
 
-/** `onRetry` re-asks for the page; resolving false means it failed again. */
+/** `onRetry` re-asks for the page; resolving false means it failed again, or that the page takes this down itself once it worked. */
 export function ServerError({ onRetry }: { onRetry: () => Promise<boolean> }) {
   const { offline } = useNet();
   const [down, setDown] = useState(false);
@@ -208,6 +208,9 @@ const restart = () => {
   history.replaceState(null, '', location.pathname);
   location.reload();
 };
+
+/** A page that stopped working while it was drawn. Starting over is the only retry that helps. */
+export const Crashed = () => <ServerError onRetry={async () => { restart(); return true; }} />;
 
 /**
  * `onCheck` asks whether the app is back; resolving true means it is. `message` is

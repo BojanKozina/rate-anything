@@ -25,7 +25,7 @@ export default function ConfirmedPane({ active, username, go }: Props) {
         />
 
         <button type="button" onClick={() => go('login')} className={BTN}>
-          Continue to log in
+          Continue
         </button>
       </div>
     </Pane>

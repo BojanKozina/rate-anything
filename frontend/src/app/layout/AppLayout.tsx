@@ -8,7 +8,7 @@ import { isTextField } from '@/features/library/menuTag';
 import { CONTACT } from '@/features/settings/docs';
 import { refreshStatus, useAppStatus } from '@/lib/appStatus';
 import { clearLimited, useNet } from '@/lib/netStatus';
-import { reachable, supabase } from '@/lib/supabaseClient';
+import { reachable } from '@/lib/supabaseClient';
 import { APP_VERSION, isOlder, RELEASE_URL } from '@/lib/version';
 import { recordRoute } from '@/lib/lastRoute';
 import { useRealtimeSocial } from '@/lib/realtimeSocial';
@@ -43,7 +43,8 @@ export default function AppLayout() {
   // signing in and the legal pages stay reachable, or a dev could never get past maintenance
   const open = path === '/' || OPEN.has(path.slice(1));
   const logOut = async () => {
-    await supabase.auth.signOut({ scope: 'local' });
+    // loaded when needed: it brings the library and the widgets with it
+    await (await import('@/features/auth/signOut')).signOut();
     navigate('/', { replace: true });
   };
   // bumped by 429's Try again: remounting the page re-runs its requests
@@ -68,7 +69,7 @@ export default function AppLayout() {
     <Maintenance until={null} message={status.message} onCheck={async () => !(await refreshStatus())?.maintenance} />
   ) : nothing ? (
     <NoConnection />
-  ) : net.limited != null ? (
+  ) : net.limited != null && !open ? (
     <TooMany seconds={net.limited} onRetry={() => { clearLimited(); setRound(r => r + 1); }} />
   ) : null;
   // a screen that takes over the whole app has nowhere for the bar to lead
@@ -89,7 +90,7 @@ export default function AppLayout() {
           ref={scroller}
           // dimmed, not blocked: what's on screen can still be read while offline
           className="h-full has-[[data-k=offline]]:opacity-100! overflow-y-auto overscroll-contain transition-opacity [scrollbar-color:rgba(255,255,255,0.18)_transparent] scrollbar-thin"
-          style={{ opacity: net.offline ? 0.5 : 1 }}
+          style={{ opacity: net.offline ? 0.7 : 1 }}
         >
           {blocked ?? <Outlet key={round} />}
         </div>

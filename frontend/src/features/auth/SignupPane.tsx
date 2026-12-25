@@ -36,7 +36,7 @@ export default function SignupPane({ active, go, onNeedsConfirm }: Props) {
       // the same rules as renaming later, and as the database's own check
       : checkName(user, '', false).ok
         ? ''
-        : checkName(user, '', false).msg + '.',
+        : checkName(user, '', false).msg.replace(/\.?$/, '.'),
     email: emailError(email),
     pw: pw.length < 8 ? 'Use at least 8 characters.' : '',
     pw2: !pw2 ? 'Repeat your password.' : pw2 !== pw ? 'Passwords don’t match.' : '',

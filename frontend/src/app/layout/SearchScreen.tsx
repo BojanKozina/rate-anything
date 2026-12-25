@@ -339,7 +339,7 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
         </div>
       )}
 
-      <div className="relative z-10 my-4 flex shrink-0 items-center justify-between gap-3">
+      <div className="relative z-10 my-4 flex shrink-0 flex-wrap items-center justify-between gap-3">
         {deep || inAddons ? (
           <button type="button" onClick={() => { setDeep(false); setInAddons(false); input.current?.focus(); }} className={`${GHOST} h-10`}>‹ Back to main search</button>
         ) : (
@@ -358,7 +358,7 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
             ))}
           </div>
         )}
-        {!inAddons && <div className="flex items-center gap-2">
+        {!inAddons && <div className="ml-auto flex flex-wrap items-center justify-end gap-2">
           {!deep && (
             <Pick
               name="Status" value={f.status} openId={openId} setOpenId={setOpenId} onPick={v => change({ status: v as Filters['status'] })}

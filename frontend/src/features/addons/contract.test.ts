@@ -16,7 +16,7 @@ describe('an add-on file', () => {
     ['no icon', { icon: undefined }], ['six statuses', { statuses: [...'abcdef'] }], ['the same status twice', { statuses: ['a', 'a'] }],
     ['a host with a path', { hosts: ['example.com/x'] }], ['every host', { hosts: ['*'] }], ['a host that adds a rule', { hosts: ["example.com; script-src 'unsafe-inline'"] }],
     ['this computer', { hosts: ['localhost'] }], ['a number for a host', { hosts: ['127.0.0.1'] }],
-    ['a bad colour', { color: 'red;x' }], ['nothing to do', { hosts: [], manual: false }]
+    ['a bad colour', { color: 'red;x' }], ['a colour in a list', { color: ['#5b9bff'] }], ['nothing to do', { hosts: [], manual: false }]
   ])('is refused with %s', (_, wrong) => {
     expect(() => checkAddon({ ...file, ...wrong })).toThrow();
   });
@@ -101,6 +101,19 @@ describe('the backup', () => {
     expect(up.map(i => i.id)).toEqual(['new']);
     expect(down).toEqual([{ ...item({ id: 'old', at: 5, rating: 2, note: 'mine' }) }]);
     expect(missing.map(k => k.id)).toEqual(['elsewhere']);
+  });
+  it('carries what was taken away to the other computer, and never brings it back', () => {
+    const nothing = (id: string, at: number) => ({ ...NOTHING, id, at });
+    const { up, down, off, late, missing } = compare(
+      [item({ id: 'gone-there', at: 1 }), item({ id: 'gone-but-noted', at: 1, note: 'mine' }), item({ id: 'rated-again', at: 9 }), item({ id: 'only-a-note-now', at: 9, rating: 0, note: 'x' })],
+      [nothing('gone-there', 5), nothing('gone-but-noted', 5), nothing('rated-again', 5), kept('only-a-note-now', 5), nothing('gone-everywhere', 5), kept('gone-here', 5), kept('gone-here-but-rated-there', 5)],
+      new Map([['gone-here', 6], ['gone-here-but-rated-there', 4]])
+    );
+    expect(up.map(i => i.id)).toEqual(['rated-again', 'only-a-note-now']);
+    expect(down).toEqual([item({ id: 'gone-but-noted', at: 5, rating: 0, note: 'mine' })]);
+    expect(off).toEqual(['gone-there']);
+    expect(late).toEqual(['gone-here']);
+    expect(missing.map(k => k.id)).toEqual(['gone-here-but-rated-there']);
   });
 });
 

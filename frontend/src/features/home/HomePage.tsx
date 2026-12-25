@@ -224,6 +224,7 @@ export default function HomePage() {
                 items={items}
                 ready={shelvesReady}
                 loadError={loadError}
+                onRetry={async () => { if (session.current) await reload(session.current); }}
                 editing={editing}
                 onEditing={setEditing}
               />
@@ -252,16 +253,18 @@ type HomeProps = {
   /** The shelves have answered. Before that, no items means "not known yet", not empty. */
   ready: boolean;
   loadError: string;
+  onRetry: () => Promise<void>;
   editing: boolean;
   onEditing: (editing: boolean) => void;
   onDiscover: () => void;
 };
 
 function HomeContent({
-  live, username, userId, items, ready, loadError, editing, onEditing, onDiscover
+  live, username, userId, items, ready, loadError, onRetry, editing, onEditing, onDiscover
 }: HomeProps & { live: boolean }) {
   // a warm start already holds the shelves; a cold one must not flash the welcome
   const known = ready || items.length > 0;
+  const [retrying, setRetrying] = useState(false);
   const unlocked = lovedOf(items).length >= DISCOVER_AT;
   // the home scrolls in here, not in the app shell, so this is the box to put back
   const scroller = useScrollMemory<HTMLDivElement>('home');
@@ -302,9 +305,13 @@ function HomeContent({
           </header>
 
           {loadError && (
-            <p className="rounded-panel border border-coral-soft/40 bg-coral-soft/10 p-4 text-body text-coral-soft">
-              {loadError}
-            </p>
+            <div role="alert" className="flex items-center gap-4 rounded-panel border border-coral-soft/40 bg-coral-soft/10 p-4 text-body text-coral-soft">
+              <span className="flex-1">{loadError}</span>
+              <button type="button" disabled={retrying} onClick={() => { setRetrying(true); void onRetry().finally(() => setRetrying(false)); }}
+                      className="cursor-pointer font-bold text-ink hover:underline disabled:cursor-default disabled:opacity-50">
+                {retrying ? 'Retrying…' : 'Try again'}
+              </button>
+            </div>
           )}
 
           {/* Discover leads the page now, above the widgets. */}
