@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import pkg from '../../package.json';
-import { APP_VERSION, checkAndInstallUpdate, isOlder, LAST_VERSION_KEY, markReleaseSeen, readUnseenRelease } from './version';
+import { APP_VERSION, checkAndInstallUpdate, isOlder, LAST_VERSION_KEY, markReleaseSeen, PATCH_NOTES, readUnseenRelease } from './version';
 
 describe('version', () => {
   beforeEach(() => {
@@ -10,7 +10,6 @@ describe('version', () => {
 
   it('matches the version in package.json', () => {
     expect(APP_VERSION).toBe(pkg.version);
-    expect(APP_VERSION).toBe('0.4.0');
   });
 
   it('compares semver versions accurately', () => {
@@ -51,6 +50,7 @@ describe('version', () => {
 
     const unseen = readUnseenRelease('0.1.1');
     expect(unseen).toEqual({ version: '0.1.1', text: 'Bug fixes and improvements.' });
+    expect(PATCH_NOTES[APP_VERSION]).toBeTruthy();
 
     markReleaseSeen('0.1.1');
     expect(localStorage.getItem(LAST_VERSION_KEY)).toBe('0.1.1');

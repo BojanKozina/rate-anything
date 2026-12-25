@@ -55,8 +55,12 @@ jobs:
 
       - name: Package installer with Velopack
         shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
         run: |
-          $version = "${{ github.ref_name }}".TrimStart('v')
+          # as a variable, so nothing in a tag's name can run as a command
+          if ($env:TAG -notmatch '^v\d+\.\d+\.\d+$') { throw "Not a version: $env:TAG" }
+          $version = $env:TAG.TrimStart('v')
           New-Item -ItemType Directory -Force -Path publish | Out-Null
           Copy-Item build-ship/RateAnything.exe publish/
           Copy-Item build-ship/velopack_libc.dll publish/
