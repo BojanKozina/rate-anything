@@ -156,7 +156,7 @@ function Title({ row, id }: { row: Installed; id: string }) {
               ))}
               {!page && !error && !typed && <div aria-busy="true" aria-label="Loading the rest" className="md-lines h-45" />}
               {(typed || !now.sections.length) && facts.length > 0 && <Facts list={facts} />}
-              {now.lists.map((l, i) => <Rows key={i} {...l} />)}
+              {now.lists.map((l, i) => <Rows key={i} {...l} onFind={find => navigate(`/addons/${addon.id}`, { state: { find } })} />)}
             </div>
             <div className="flex min-w-0 flex-col gap-9">
               <Note key={saved ? 'saved' : 'new'} value={mine.note} onSave={async note => { await change({ note }); }} />
@@ -207,7 +207,7 @@ const Figures = ({ list }: { list: ReturnType<typeof figuresOf>['figures'] }) =>
 );
 
 const FEW = 8;
-function Rows({ title, rows }: Page['lists'][number]) {
+function Rows({ title, rows, onFind }: Page['lists'][number] & { onFind: (find: string) => void }) {
   const [all, setAll] = useState(false);
   return (
     <section>
@@ -216,7 +216,9 @@ function Rows({ title, rows }: Page['lists'][number]) {
         {(all ? rows : rows.slice(0, FEW)).map((r, i) => (
           <li key={i} className="border-t border-ink/10 py-3.5 [overflow-wrap:anywhere]">
             <span className="flex items-baseline justify-between gap-5">
-              <b className="text-[16px]">{r.title}</b>
+              {r.find ? (
+                <button type="button" onClick={() => onFind(r.find)} className="cursor-pointer text-left text-[16px] font-bold underline decoration-ink/35 underline-offset-4 hover:decoration-ink">{r.title}</button>
+              ) : <b className="text-[16px]">{r.title}</b>}
               {r.meta && <span className="shrink-0 text-[14px] text-ink/62">{r.meta}</span>}
             </span>
             {r.text && <p className="mt-1 whitespace-pre-line text-[15px] leading-[1.55] text-ink/82">{r.text}</p>}

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { HiddenRail } from '@/components/HiddenRail';
 import { Skeleton } from '@/components/Skeleton';
@@ -42,7 +42,7 @@ const PAGE = 60;
 /** Enough saved to be sorry about losing. */
 const OFFER_AT = 3;
 
-/** What was in each search box, so Back from a title returns to the results. */
+/** What was in the search box at each step of the way, so Back from a title returns to those results. */
 const asked = new Map<string, string>();
 
 /** One page draws every add-on: its file says what is on it. */
@@ -54,8 +54,9 @@ function Shelf({ row }: { row: Installed }) {
   const { addon } = row;
   const navigate = useNavigate();
   const { data: items, failed, retry } = useStored(() => itemsOf(row), addon.id);
-  const [q, setQ] = useState(() => asked.get(addon.id) ?? '');
-  useEffect(() => { asked.set(addon.id, q); }, [addon.id, q]);
+  const { key, state } = useLocation() as { key: string; state: { find?: string } | null };
+  const [q, setQ] = useState(() => asked.get(key) ?? state?.find ?? '');
+  useEffect(() => { asked.set(key, q); }, [key, q]);
   const [filter, setFilter] = useState('all');
   const [shown, setShown] = useState(PAGE);
   const [typing, setTyping] = useState<string | null>(null);
@@ -270,7 +271,7 @@ function Shelf({ row }: { row: Installed }) {
           <h2 className="mb-5.5 text-[22px] font-bold leading-[1.1] tracking-[-0.02em] min-[1101px]:text-[28px]">{group?.name ?? `Results for “${(found.query ?? q.trim()).slice(0, 40)}”`}</h2>
           {!found.hits ? <Waiting shape={addon.shape} /> : found.hits.length ? (
             <ul className={GRID[addon.shape]}>
-              {found.hits.map(h => {
+              {found.hits.slice(0, shown).map(h => {
                 const own = shelf.find(i => i.id === h.id);
                 return (
                   <li key={h.id} className="min-w-0">
@@ -288,6 +289,7 @@ function Shelf({ row }: { row: Installed }) {
                   </li>
                 );
               })}
+              {found.hits.length > shown && <li className="col-span-full text-center"><button type="button" onClick={() => setShown(n => n + PAGE)} className={`${EDGE} mt-3`}>Show more</button></li>}
             </ul>
           ) : (
             <p className="text-[17px] text-ink/72">

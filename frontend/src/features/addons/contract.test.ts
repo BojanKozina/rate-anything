@@ -45,6 +45,8 @@ describe('what an add-on sends', () => {
       title: 'Golf\u202e', facts: [{ label: 'Level', value: 7 }, { label: 'Empty', value: '' }, 'x'], tags: ['a', 'a', {}], url: 'javascript:alert(1)',
       sections: [{ text: 'one\r\n\r\n\r\n\r\ntwo' }], lists: [{ title: 'None', rows: [] }], gallery: [{ picture: 'http://api.example.com/a.jpg' }]
     }, cars);
+    const [{ rows }] = cleanPage({ title: 'x', lists: [{ rows: [{ title: 'a', find: ' Pack:\n a ' }, { title: 'b' }] }] }, cars).lists;
+    expect(rows.map(r => r.find)).toEqual(['Pack: a', '']);
     expect(p).toMatchObject({ title: 'Golf', facts: [{ label: 'Level', value: '7' }], tags: ['a'], url: null, sections: [{ title: 'About', text: 'one\n\ntwo' }], lists: [], gallery: [] });
   });
   it('refuses what is not a page or a list', () => {

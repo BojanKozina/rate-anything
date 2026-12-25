@@ -52,7 +52,7 @@ export type Page = Omit<Hit, 'id'> & {
   facts: Fact[];
   tags: string[];
   sections: { title: string; text: string }[];
-  lists: { title: string; rows: { title: string; meta: string; text: string }[] }[];
+  lists: { title: string; /** `find`: what a click on the row searches for. */ rows: { title: string; meta: string; text: string; find: string }[] }[];
   gallery: { picture: string; caption: string }[];
   credit: string;
 };
@@ -74,7 +74,7 @@ export const NOTHING: Mine = { status: null, rating: 0, day: null, fav: false, n
 export const TITLE_MAX = 200;
 export const FIELD_MAX = 100;
 export const NOTE_MAX = 2000;
-export const HITS_MAX = 60;
+export const HITS_MAX = 500;
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 const exact = (v: unknown, max: number): v is string => typeof v === 'string' && v.trim() === v && v.length > 0 && v.length <= max;
@@ -188,7 +188,7 @@ export function cleanPage(raw: unknown, addon: Addon): Page {
     lists: list(raw.lists, 8, l => {
       const rows = list(l.rows, 200, r => {
         const t = line(r.title, 200);
-        return t ? { title: t, meta: line(r.meta, 80), text: prose(r.text, 1500) } : null;
+        return t ? { title: t, meta: line(r.meta, 80), text: prose(r.text, 1500), find: addon.hosts.length ? line(r.find, 100) : '' } : null;
       });
       return rows.length ? { title: line(l.title, 60) || 'More', rows } : null;
     }),
