@@ -16,6 +16,7 @@ vi.mock('@/lib/supabaseClient', () => ({
       tables.push(table);
       let range: number[] = [];
       const q: Record<string, unknown> = { maybeSingle, then: (res: (v: unknown) => void) => res(awaited(table, range)) };
+      q.single = async () => ({ data: { id: 7 }, error: null });
       for (const m of ['select', 'eq', 'neq', 'in', 'order', 'delete']) q[m] = () => q;
       q.range = (...r: number[]) => ((range = r), q);
       return q;
@@ -23,7 +24,7 @@ vi.mock('@/lib/supabaseClient', () => ({
   }
 }));
 
-const { enrichThinCatalogDetail, loadLibrary, onLibraryChange, removeFromLibrary, saveCatalogItem } = await import('./api');
+const { enrichThinCatalogDetail, fetchGameDetail, loadLibrary, onLibraryChange, removeFromLibrary, saveCatalogItem } = await import('./api');
 
 type Detail = Parameters<typeof enrichThinCatalogDetail>[1];
 const thin = (id: number, over: Record<string, unknown> = {}) =>
@@ -37,6 +38,15 @@ beforeEach(() => {
   invoke.mockReset().mockResolvedValue({ data: { mediaId: 8 }, error: null });
   awaited.mockReset().mockReturnValue({ data: [], error: null });
   tables.length = 0;
+});
+
+it('finds your own review when many newer ones came after it', async () => {
+  const review = (id: number) => ({ id, user_id: `u${id}`, rating: 3 });
+  awaited.mockImplementation(table => ({ data: table === 'reviews' ? [review(5), review(4), review(3)] : [], error: null }));
+  maybeSingle.mockResolvedValueOnce({ data: review(1), error: null });
+  const d = await fetchGameDetail(7, 'u1', 2);
+  expect(d.reviews.map(r => r.id)).toEqual([5, 4, 1]);
+  expect(d.moreReviews).toBe(true);
 });
 
 describe('saveCatalogItem', () => {

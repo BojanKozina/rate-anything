@@ -506,16 +506,19 @@ const DETAIL_SELECT =
   'media_assets(id,asset_type,path,position,name)';
 
 export async function fetchGameDetail(mediaId: number, userId: string, reviewLimit = REVIEW_PAGE): Promise<GameDetail> {
-  const [{ data: m, error }, { data: reviews, error: reviewErr }, { data: mine, error: mineErr }] =
+  const reviewCols = 'id,user_id,rating,title,body,created_at,contains_spoiler,status,edited';
+  const [{ data: m, error }, { data: newest, error: reviewErr }, { data: own, error: ownErr }, { data: mine, error: mineErr }] =
     await Promise.all([
       supabase.from('media').select(DETAIL_SELECT).eq('id', mediaId).single(),
       supabase
         .from('reviews')
-        .select('id,user_id,rating,title,body,created_at,contains_spoiler,status,edited')
+        .select(reviewCols)
         .eq('media_id', mediaId)
         .order('created_at', { ascending: false })
         // one row past the limit, which is how the page knows there are older ones
         .range(0, reviewLimit),
+      // asked for by itself: past the limit the page would offer to write it again, over the old one
+      supabase.from('reviews').select(reviewCols).eq('media_id', mediaId).eq('user_id', userId).maybeSingle(),
       supabase
         .from('user_media')
         .select('status,rating,favourited,cover_asset_id,finished_at,finished_precision')
@@ -524,10 +527,12 @@ export async function fetchGameDetail(mediaId: number, userId: string, reviewLim
         .maybeSingle()
     ]);
   // an RLS refusal must read as an error, not as "no rating, no shelf state"
-  if (error ?? reviewErr ?? mineErr) throw error ?? reviewErr ?? mineErr;
+  if (error ?? reviewErr ?? ownErr ?? mineErr) throw error ?? reviewErr ?? ownErr ?? mineErr;
+  const reviews = newest.slice(0, reviewLimit);
+  if (own && !reviews.some(r => r.id === own.id)) reviews.push(own);
 
   // both need something from the batch above, so they cannot join it
-  const authors = [...new Set((reviews ?? []).map((r: Row) => r.user_id as string))];
+  const authors = [...new Set(reviews.map((r: Row) => r.user_id as string))];
   const [{ data: sib, error: sibErr }, { data: who, error: whoErr }] = await Promise.all([
     (m as Row).series_id
       ? supabase
@@ -604,8 +609,8 @@ export async function fetchGameDetail(mediaId: number, userId: string, reviewLim
     covers: assets.filter(a => a.asset_type === 'cover'),
     screenshots: assets.filter(a => a.asset_type === 'screenshot'),
     trailers: assets.filter(a => a.asset_type === 'trailer'),
-    moreReviews: (reviews ?? []).length > reviewLimit,
-    reviews: (reviews ?? []).slice(0, reviewLimit).map((r: Row) => ({
+    moreReviews: newest.length > reviewLimit,
+    reviews: reviews.map((r: Row) => ({
       id: r.id,
       user_id: r.user_id,
       rating: Number(r.rating ?? 0),

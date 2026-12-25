@@ -836,7 +836,8 @@ function Panel({ pick, series, themes, coverRef, onStep, onOpen, onOpenSeed, dev
           </div>
         </div>
       )}
-      {dev && !series && (
+      {/* a title in the middle scores its own picks, without these four parts */}
+      {dev && !series && pick.neuralScore + pick.themeScore + pick.svdScore + pick.tasteScore > 0 && (
         <dl className="grid grid-cols-[1fr_auto] gap-1 text-micro text-ink/62">
           <dt className="font-bold text-ink">ML breakdown</dt><dd>{pick.match}% match</dd>
           {([['Neural plot', pick.neuralScore], ['Theme cosine', pick.themeScore], ['Joint LSA', pick.svdScore], ['Taste DNA', pick.tasteScore]] as const).map(([l, v]) => (
