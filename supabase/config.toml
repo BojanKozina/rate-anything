@@ -15,3 +15,6 @@ verify_jwt = true
 
 [functions.discover-pull]
 verify_jwt = true
+
+[functions.coming-up]
+verify_jwt = true
