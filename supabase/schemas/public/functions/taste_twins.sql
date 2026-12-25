@@ -1,26 +1,27 @@
-create or replace function public.taste_twins (
-  media text default 'all',
-  min_shared integer default 5,
-  agree_within numeric default 1.0
+CREATE OR REPLACE FUNCTION public.taste_twins (
+  media        text    DEFAULT 'all'::text,
+  min_shared   integer DEFAULT 5,
+  agree_within numeric DEFAULT 1.0
 )
-  returns table (
-    friend_id uuid,
-    username text,
+  RETURNS TABLE (
+    friend_id         uuid,
+    username          text,
     profile_image_url text,
-    shared integer,
-    agree integer,
-    match integer,
-    pick_media_id bigint,
-    pick_title text,
-    pick_kind public.media_type,
-    pick_cover text,
-    pick_rating numeric
+    shared            integer,
+    agree             integer,
+    match             integer,
+    pick_media_id     bigint,
+    pick_title        text,
+    pick_kind         public.media_type,
+    pick_cover        text,
+    pick_rating       numeric,
+    both_loved        bigint[]
   )
-  language sql
-  stable
-  security definer
-  set search_path to ''
-  as $function$
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
     with mine as (
       select um.media_id, um.rating
       from public.user_media um
@@ -61,7 +62,14 @@ create or replace function public.taste_twins (
            pick.name,
            pick.media_type,
            pick.cover,
-           pick.rating
+           pick.rating,
+           -- the best of what you agree on; the app has these titles on your own shelf
+           array(select um.media_id
+                 from public.user_media um
+                 join mine on mine.media_id = um.media_id
+                 where um.user_id = a.id and um.rating >= 4 and mine.rating >= 4
+                 order by um.rating + mine.rating desc, um.rated_at desc nulls last, um.media_id
+                 limit 4)
     from agreement a
     join public.profiles p on p.id = a.id
     -- the thing they loved that the user has never shelved, newest first
@@ -83,5 +91,12 @@ create or replace function public.taste_twins (
     order by (100.0 * a.agree / a.shared) desc, a.shared desc;
   $function$;
 
-revoke all on function public.taste_twins(text, integer, numeric) from public, anon;
-grant execute on function public.taste_twins(text, integer, numeric) to authenticated;
+REVOKE ALL ON FUNCTION "public"."taste_twins"(text, integer, numeric) FROM PUBLIC, "anon";
+
+GRANT EXECUTE ON FUNCTION "public"."taste_twins"(text, integer, numeric) TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."taste_twins"(text, integer, numeric) FROM "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."taste_twins"(text, integer, numeric) TO "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."taste_twins"(text, integer, numeric) TO "service_role";

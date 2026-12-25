@@ -1,9 +1,9 @@
-create or replace function public.handle_new_user()
-  returns trigger
-  language plpgsql
-  security definer
-  set search_path to ''
-  as $function$
+CREATE OR REPLACE FUNCTION public.handle_new_user()
+  RETURNS TRIGGER
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
 declare
   base text;
 begin
@@ -34,4 +34,10 @@ begin
   return new;
 end;$function$;
 
-revoke execute on function public.handle_new_user() from public, anon, authenticated;
+REVOKE ALL ON FUNCTION "public"."handle_new_user"() FROM PUBLIC, "anon", "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."handle_new_user"() FROM "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."handle_new_user"() TO "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."handle_new_user"() TO "service_role";

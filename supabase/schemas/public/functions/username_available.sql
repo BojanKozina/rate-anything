@@ -1,10 +1,12 @@
-create or replace function public.username_available(name text)
-  returns boolean
-  language sql
-  stable
-  security definer
-  set search_path to ''
-  as $function$
+CREATE OR REPLACE FUNCTION public.username_available (
+  name text
+)
+  RETURNS boolean
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
   select lower(trim(name)) <> all (array[
            'admin','administrator','rateanything','support','help','about','api',
            'profile','profiles','settings','login','signup','signin','logout',
@@ -17,5 +19,12 @@ create or replace function public.username_available(name text)
          );
 $function$;
 
-revoke all on function public.username_available(text) from public, anon;
-grant execute on function public.username_available(text) to authenticated, service_role;
+REVOKE ALL ON FUNCTION "public"."username_available"(text) FROM PUBLIC, "anon";
+
+GRANT EXECUTE ON FUNCTION "public"."username_available"(text) TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."username_available"(text) FROM "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."username_available"(text) TO "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."username_available"(text) TO "service_role";

@@ -1,10 +1,19 @@
-create or replace function public.follows_ids_frozen ()
-  returns trigger language plpgsql set search_path to '' as $$
+CREATE OR REPLACE FUNCTION public.follows_ids_frozen()
+  RETURNS TRIGGER
+  LANGUAGE plpgsql
+  SET search_path TO ''
+  AS $function$
 begin
   if new.follower_id <> old.follower_id or new.followee_id <> old.followee_id then
     raise exception 'follows: the pair cannot be changed, only accepted or removed';
   end if;
   return new;
-end $$;
+end $function$;
 
-revoke execute on function public.follows_ids_frozen() from public, anon, authenticated;
+REVOKE ALL ON FUNCTION "public"."follows_ids_frozen"() FROM PUBLIC, "anon", "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."follows_ids_frozen"() FROM "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."follows_ids_frozen"() TO "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."follows_ids_frozen"() TO "service_role";

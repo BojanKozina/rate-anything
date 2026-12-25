@@ -49,16 +49,59 @@ ALTER TABLE "public"."media"
   ADD COLUMN "series_id" integer;
 
 ALTER TABLE "public"."media"
+  ADD COLUMN "svd" real[];
+
+ALTER TABLE "public"."media"
+  ADD COLUMN "semantic_hint" text;
+
+ALTER TABLE "public"."media"
+  ADD COLUMN "embedding" extensions.vector(384);
+
+ALTER TABLE "public"."media"
+  ADD COLUMN "cf_vec" real[];
+
+ALTER TABLE "public"."media"
+  ADD COLUMN "feel_line" text;
+
+ALTER TABLE "public"."media"
+  ADD COLUMN "from_import" boolean NOT NULL DEFAULT false;
+
+ALTER TABLE "public"."media"
+  ADD COLUMN "ai_tagged_at" timestamp WITH time zone;
+
+ALTER TABLE "public"."media"
+  ADD COLUMN "source_rating" real;
+
+ALTER TABLE "public"."media"
+  ADD COLUMN "source_rating_count" integer;
+
+ALTER TABLE "public"."media"
+  ADD COLUMN "source_checked_at" timestamp WITH time zone;
+
+ALTER TABLE "public"."media"
+  ADD COLUMN "series_checked_at" timestamp WITH time zone;
+
+ALTER TABLE "public"."media"
   ADD CONSTRAINT "Media_external_source_external_id_key" UNIQUE (external_source, external_id);
 
 CREATE INDEX "Media_media_type_name_idx" ON public.media USING btree (media_type, name);
 
+CREATE INDEX media_discover_filter_idx ON public.media USING btree (id) INCLUDE (media_type, external_rating_count);
+
+CREATE INDEX media_embedding_hnsw_idx ON public.media USING hnsw (embedding extensions.vector_cosine_ops);
+
+CREATE UNIQUE INDEX media_id_type_key ON public.media USING btree (id, media_type);
+
+CREATE INDEX media_pick_idx ON public.media USING btree (id) INCLUDE (media_type, source_rating, external_rating, source_rating_count, external_rating_count, series_id);
+
 CREATE INDEX media_series_id_idx ON public.media USING btree (series_id);
 
-CREATE POLICY "catalog insertable" ON "public"."media"
-  FOR INSERT
-  TO "authenticated"
-  WITH CHECK (true);
+CREATE INDEX media_type_ext_rating_idx ON public.media USING btree (media_type, external_rating DESC NULLS LAST);
+
+CREATE TRIGGER keep_media_titles
+  AFTER INSERT OR UPDATE OF name, media_type, series_name, series_position ON public.media
+  FOR EACH ROW
+  EXECUTE FUNCTION public.keep_media_titles();
 
 CREATE POLICY "Media_read" ON "public"."media"
   FOR SELECT
@@ -81,12 +124,18 @@ REVOKE ALL ON SEQUENCE "public"."Media_id_seq" FROM "service_role";
 
 GRANT SELECT, UPDATE, USAGE ON SEQUENCE "public"."Media_id_seq" TO "service_role";
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media" TO "anon", "authenticated";
+CREATE INDEX media_search_name_idx ON public.media USING gin (replace(public.fold_title(name), ' '::text, ''::text) extensions.gin_trgm_ops);
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media" TO "service_role";
+REVOKE ALL ON TABLE "public"."media" FROM "anon";
+
+GRANT MAINTAIN, REFERENCES, SELECT, TRIGGER ON TABLE "public"."media" TO "anon";
+
+REVOKE ALL ON TABLE "public"."media" FROM "authenticated";
+
+GRANT MAINTAIN, REFERENCES, SELECT, TRIGGER ON TABLE "public"."media" TO "authenticated";
 
 REVOKE ALL ON TABLE "public"."media" FROM "postgres";
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media" TO "postgres";
 
-create unique index media_id_type_key on public.media (id, media_type);
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media" TO "service_role";

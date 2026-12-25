@@ -10,6 +10,9 @@ ALTER TABLE "public"."user_media"
   ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE "public"."user_media"
+  REPLICA IDENTITY FULL;
+
+ALTER TABLE "public"."user_media"
   ADD COLUMN "status" public.progress NOT NULL DEFAULT 'not_started'::public.progress;
 
 ALTER TABLE "public"."user_media"
@@ -34,50 +37,78 @@ ALTER TABLE "public"."user_media"
   ADD COLUMN "finished_precision" text;
 
 ALTER TABLE "public"."user_media"
+  ADD COLUMN "last_event_at" timestamp WITH time zone GENERATED ALWAYS AS (GREATEST(created_at, finished_at, rated_at)) STORED;
+
+ALTER TABLE "public"."user_media"
+  ADD COLUMN "rating_skipped_at" timestamp WITH time zone;
+
+ALTER TABLE "public"."user_media"
   ADD CONSTRAINT "user_media_cover_fk" FOREIGN KEY (media_id, cover_asset_id) REFERENCES public.media_assets(media_id, id) ON DELETE SET NULL (cover_asset_id);
+
+ALTER TABLE "public"."user_media"
+  ADD CONSTRAINT "user_media_finish_needs_finished" CHECK (((finished_at IS NULL) OR (status = 'finished'::public.progress)));
 
 ALTER TABLE "public"."user_media"
   ADD CONSTRAINT "user_media_finished_precision_check" CHECK (((finished_precision IS NULL) OR (finished_precision = ANY (ARRAY['day'::text, 'month'::text, 'year'::text]))));
 
 ALTER TABLE "public"."user_media"
-  ADD CONSTRAINT "user_media_rating_step" CHECK (((rating >= (0)::numeric) AND (rating <= (5)::numeric) AND ((rating * (2)::numeric) = floor((rating * (2)::numeric)))));
+  ADD CONSTRAINT "user_media_precision_needs_date" CHECK (((finished_precision IS NULL) OR (finished_at IS NOT NULL)));
 
--- The newest thing that happened to this row. The friends feed sorts by it, so it has
--- to cut by it too: ordering on created_at and re-sorting afterwards hid anything
--- finished or rated long after it was shelved. Generated, so nothing can fall behind.
 ALTER TABLE "public"."user_media"
-  ADD COLUMN "last_event_at" timestamp WITH time zone
-  GENERATED ALWAYS AS (GREATEST(created_at, finished_at, rated_at)) STORED;
+  ADD CONSTRAINT "user_media_rated_needs_start" CHECK (((rating IS NULL) OR (status <> 'not_started'::public.progress)));
+
+ALTER TABLE "public"."user_media"
+  ADD CONSTRAINT "user_media_rating_step" CHECK (((rating >= 0.5) AND (rating <= (5)::numeric) AND ((rating * (2)::numeric) = floor((rating * (2)::numeric)))));
 
 CREATE INDEX "User_Media_media_id_idx" ON public.user_media USING btree (media_id);
 
-CREATE INDEX "user_media_last_event_idx" ON public.user_media USING btree (last_event_at DESC);
+CREATE INDEX user_media_cover_idx ON public.user_media USING btree (media_id, cover_asset_id);
+
+CREATE INDEX user_media_last_event_idx ON public.user_media USING btree (last_event_at DESC);
+
+CREATE INDEX user_media_unrated_idx ON public.user_media USING btree (user_id, finished_at DESC)
+  WHERE ((status = 'finished'::public.progress) AND (rating IS NULL) AND (rating_skipped_at IS NULL));
+
+CREATE TRIGGER shelf_items_follow_library
+  AFTER DELETE ON public.user_media
+  FOR EACH ROW
+  EXECUTE FUNCTION public.shelf_items_follow_library();
+
+CREATE TRIGGER user_media_dates
+  BEFORE INSERT OR UPDATE ON public.user_media
+  FOR EACH ROW
+  EXECUTE FUNCTION public.user_media_dates();
+
+CREATE TRIGGER user_media_notify_trg
+  AFTER INSERT OR UPDATE OF rating, rated_at ON public.user_media
+  FOR EACH ROW
+  EXECUTE FUNCTION public.on_user_media_notify();
+
+CREATE POLICY "user_media_delete_own" ON "public"."user_media"
+  FOR DELETE
+  TO "authenticated"
+  USING ((user_id = ( SELECT auth.uid() AS uid)));
+
+CREATE POLICY "user_media_insert_own" ON "public"."user_media"
+  FOR INSERT
+  TO "authenticated"
+  WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
 
 CREATE POLICY "user_media_read" ON "public"."user_media"
   FOR SELECT
   TO "authenticated"
   USING (public.can_see_profile(user_id));
 
-create policy user_media_insert_own on public.user_media for insert to authenticated
-  with check (user_id = (select auth.uid()));
-create policy user_media_update_own on public.user_media for update to authenticated
-  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
-create policy user_media_delete_own on public.user_media for delete to authenticated
-  using (user_id = (select auth.uid()));
+CREATE POLICY "user_media_update_own" ON "public"."user_media"
+  FOR UPDATE
+  TO "authenticated"
+  USING ((user_id = ( SELECT auth.uid() AS uid)))
+  WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."user_media" TO "anon", "authenticated";
-
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."user_media" TO "service_role";
 
 REVOKE ALL ON TABLE "public"."user_media" FROM "postgres";
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."user_media" TO "postgres";
 
--- Skip means "stop offering me this", so it survives a reload. Undo clears it.
-alter table public.user_media add column rating_skipped_at timestamptz;
-
-create index user_media_unrated_idx
-  on public.user_media (user_id, finished_at desc)
-  where status = 'finished' and rating is null and rating_skipped_at is null;
-
-create index user_media_cover_idx on public.user_media (media_id, cover_asset_id);
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."user_media" TO "service_role";

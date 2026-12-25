@@ -18,11 +18,6 @@ ALTER TABLE "public"."categories"
 ALTER TABLE "public"."categories"
   ADD CONSTRAINT "Categories_media_type_name_key" UNIQUE (media_type, name);
 
-CREATE POLICY "catalog write" ON "public"."categories"
-  FOR INSERT
-  TO "authenticated"
-  WITH CHECK (true);
-
 CREATE POLICY "Categories_read" ON "public"."categories"
   FOR SELECT
   TO "authenticated"
@@ -44,10 +39,16 @@ REVOKE ALL ON SEQUENCE "public"."Categories_id_seq" FROM "service_role";
 
 GRANT SELECT, UPDATE, USAGE ON SEQUENCE "public"."Categories_id_seq" TO "service_role";
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."categories" TO "anon", "authenticated";
+REVOKE ALL ON TABLE "public"."categories" FROM "anon";
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."categories" TO "service_role";
+GRANT MAINTAIN, REFERENCES, SELECT, TRIGGER ON TABLE "public"."categories" TO "anon";
+
+REVOKE ALL ON TABLE "public"."categories" FROM "authenticated";
+
+GRANT MAINTAIN, REFERENCES, SELECT, TRIGGER ON TABLE "public"."categories" TO "authenticated";
 
 REVOKE ALL ON TABLE "public"."categories" FROM "postgres";
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."categories" TO "postgres";
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."categories" TO "service_role";

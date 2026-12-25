@@ -10,11 +10,6 @@ CREATE TABLE "public"."people" (
 ALTER TABLE "public"."people"
   ENABLE ROW LEVEL SECURITY;
 
-CREATE POLICY "catalog write" ON "public"."people"
-  FOR INSERT
-  TO "authenticated"
-  WITH CHECK (true);
-
 CREATE POLICY "People_read" ON "public"."people"
   FOR SELECT
   TO "authenticated"
@@ -36,10 +31,18 @@ REVOKE ALL ON SEQUENCE "public"."People_id_seq" FROM "service_role";
 
 GRANT SELECT, UPDATE, USAGE ON SEQUENCE "public"."People_id_seq" TO "service_role";
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."people" TO "anon", "authenticated";
+CREATE INDEX people_search_name_idx ON public.people USING gin (public.fold_title(name) extensions.gin_trgm_ops);
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."people" TO "service_role";
+REVOKE ALL ON TABLE "public"."people" FROM "anon";
+
+GRANT MAINTAIN, REFERENCES, SELECT, TRIGGER ON TABLE "public"."people" TO "anon";
+
+REVOKE ALL ON TABLE "public"."people" FROM "authenticated";
+
+GRANT MAINTAIN, REFERENCES, SELECT, TRIGGER ON TABLE "public"."people" TO "authenticated";
 
 REVOKE ALL ON TABLE "public"."people" FROM "postgres";
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."people" TO "postgres";
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."people" TO "service_role";

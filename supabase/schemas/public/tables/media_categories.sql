@@ -12,20 +12,21 @@ ALTER TABLE "public"."media_categories"
 
 CREATE INDEX "Media_Categories_category_id_idx" ON public.media_categories USING btree (category_id);
 
-CREATE POLICY "catalog write" ON "public"."media_categories"
-  FOR INSERT
-  TO "authenticated"
-  WITH CHECK (true);
-
 CREATE POLICY "Media_Categories_read" ON "public"."media_categories"
   FOR SELECT
   TO "authenticated"
   USING (true);
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_categories" TO "anon", "authenticated";
+REVOKE ALL ON TABLE "public"."media_categories" FROM "anon";
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_categories" TO "service_role";
+GRANT MAINTAIN, REFERENCES, SELECT, TRIGGER ON TABLE "public"."media_categories" TO "anon";
+
+REVOKE ALL ON TABLE "public"."media_categories" FROM "authenticated";
+
+GRANT MAINTAIN, REFERENCES, SELECT, TRIGGER ON TABLE "public"."media_categories" TO "authenticated";
 
 REVOKE ALL ON TABLE "public"."media_categories" FROM "postgres";
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_categories" TO "postgres";
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_categories" TO "service_role";

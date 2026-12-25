@@ -32,11 +32,6 @@ CREATE INDEX "Media_Assets_media_id_asset_type_position_idx" ON public.media_ass
 CREATE INDEX media_assets_cover_idx ON public.media_assets USING btree (media_id, "position")
   WHERE (asset_type = 'cover'::public.asset_type);
 
-CREATE POLICY "catalog write" ON "public"."media_assets"
-  FOR INSERT
-  TO "authenticated"
-  WITH CHECK (true);
-
 CREATE POLICY "Media_Assets_read" ON "public"."media_assets"
   FOR SELECT
   TO "authenticated"
@@ -58,10 +53,16 @@ REVOKE ALL ON SEQUENCE "public"."Media_Assets_id_seq" FROM "service_role";
 
 GRANT SELECT, UPDATE, USAGE ON SEQUENCE "public"."Media_Assets_id_seq" TO "service_role";
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_assets" TO "anon", "authenticated";
+REVOKE ALL ON TABLE "public"."media_assets" FROM "anon";
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_assets" TO "service_role";
+GRANT MAINTAIN, REFERENCES, SELECT, TRIGGER ON TABLE "public"."media_assets" TO "anon";
+
+REVOKE ALL ON TABLE "public"."media_assets" FROM "authenticated";
+
+GRANT MAINTAIN, REFERENCES, SELECT, TRIGGER ON TABLE "public"."media_assets" TO "authenticated";
 
 REVOKE ALL ON TABLE "public"."media_assets" FROM "postgres";
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_assets" TO "postgres";
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_assets" TO "service_role";

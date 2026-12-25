@@ -12,22 +12,31 @@ CREATE TABLE "public"."media_themes" (
 ALTER TABLE "public"."media_themes"
   ENABLE ROW LEVEL SECURITY;
 
-CREATE INDEX "Media_Themes_theme_id_idx" ON public.media_themes USING btree (theme_id);
+ALTER TABLE "public"."media_themes"
+  SET (autovacuum_vacuum_scale_factor=0.02);
 
-CREATE POLICY "catalog write" ON "public"."media_themes"
-  FOR INSERT
-  TO "authenticated"
-  WITH CHECK (true);
+CREATE INDEX media_themes_high_acc_idx ON public.media_themes USING btree (theme_id, accuracy DESC, media_id)
+  WHERE (accuracy >= (0.35)::double precision);
+
+CREATE INDEX media_themes_media_acc_idx ON public.media_themes USING btree (media_id, accuracy DESC);
+
+CREATE INDEX media_themes_theme_media_idx ON public.media_themes USING btree (theme_id, media_id) INCLUDE (accuracy);
 
 CREATE POLICY "Media_Themes_read" ON "public"."media_themes"
   FOR SELECT
   TO "authenticated"
   USING (true);
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_themes" TO "anon", "authenticated";
+REVOKE ALL ON TABLE "public"."media_themes" FROM "anon";
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_themes" TO "service_role";
+GRANT MAINTAIN, REFERENCES, SELECT, TRIGGER ON TABLE "public"."media_themes" TO "anon";
+
+REVOKE ALL ON TABLE "public"."media_themes" FROM "authenticated";
+
+GRANT MAINTAIN, REFERENCES, SELECT, TRIGGER ON TABLE "public"."media_themes" TO "authenticated";
 
 REVOKE ALL ON TABLE "public"."media_themes" FROM "postgres";
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_themes" TO "postgres";
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_themes" TO "service_role";

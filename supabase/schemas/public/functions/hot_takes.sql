@@ -1,8 +1,24 @@
-create or replace function public.hot_takes (
-  media text default 'all', min_gap numeric default 1.0, min_raters integer default 20)
-  returns table(media_id bigint, title text, kind public.media_type, cover text,
-                yours numeric, theirs numeric, raters integer, harsher boolean, beat integer)
-  language sql stable security definer set search_path to '' as $$
+CREATE OR REPLACE FUNCTION public.hot_takes (
+  media      text    DEFAULT 'all'::text,
+  min_gap    numeric DEFAULT 1.0,
+  min_raters integer DEFAULT 20
+)
+  RETURNS TABLE (
+    media_id bigint,
+    title    text,
+    kind     public.media_type,
+    cover    text,
+    yours    numeric,
+    theirs   numeric,
+    raters   integer,
+    harsher  boolean,
+    beat     integer
+  )
+  LANGUAGE sql
+  STABLE
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
     with mine as (
       select um.media_id, um.rating
       from public.user_media um
@@ -40,7 +56,14 @@ create or replace function public.hot_takes (
       and (media = 'all' or m.media_type::text = media)
     order by abs(mine.rating - others.avg_rating) desc
     limit 10;
-  $$;
+  $function$;
 
-revoke all on function public.hot_takes(text, numeric, integer) from public, anon;
-grant execute on function public.hot_takes(text, numeric, integer) to authenticated;
+REVOKE ALL ON FUNCTION "public"."hot_takes"(text, numeric, integer) FROM PUBLIC, "anon";
+
+GRANT EXECUTE ON FUNCTION "public"."hot_takes"(text, numeric, integer) TO "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."hot_takes"(text, numeric, integer) FROM "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."hot_takes"(text, numeric, integer) TO "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."hot_takes"(text, numeric, integer) TO "service_role";

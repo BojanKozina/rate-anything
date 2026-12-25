@@ -28,20 +28,21 @@ ALTER TABLE "public"."media_credits"
 
 CREATE INDEX "Media_Credits_person_id_idx" ON public.media_credits USING btree (person_id);
 
-CREATE POLICY "catalog write" ON "public"."media_credits"
-  FOR INSERT
-  TO "authenticated"
-  WITH CHECK (true);
-
 CREATE POLICY "Media_Credits_read" ON "public"."media_credits"
   FOR SELECT
   TO "authenticated"
   USING (true);
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_credits" TO "anon", "authenticated";
+REVOKE ALL ON TABLE "public"."media_credits" FROM "anon";
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_credits" TO "service_role";
+GRANT MAINTAIN, REFERENCES, SELECT, TRIGGER ON TABLE "public"."media_credits" TO "anon";
+
+REVOKE ALL ON TABLE "public"."media_credits" FROM "authenticated";
+
+GRANT MAINTAIN, REFERENCES, SELECT, TRIGGER ON TABLE "public"."media_credits" TO "authenticated";
 
 REVOKE ALL ON TABLE "public"."media_credits" FROM "postgres";
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_credits" TO "postgres";
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."media_credits" TO "service_role";

@@ -1,34 +1,70 @@
--- The composite FK is what keeps a movie out of the Games column: kind has to
--- match the media row's own type (media_id_type_key on media).
-create table public.profile_favourites (
-  user_id    uuid              not null,
-  kind       public.media_type not null,
-  slot       smallint          not null,
-  media_id   bigint            not null,
-  created_at timestamptz       not null default now(),
-  constraint profile_favourites_pkey primary key (user_id, kind, slot),
-  constraint profile_favourites_slot_check check (slot between 0 and 3),
-  constraint profile_favourites_once unique (user_id, kind, media_id),
-  constraint profile_favourites_user_fkey foreign key (user_id)
-    references public.profiles(id) on delete cascade,
-  constraint profile_favourites_media_fkey foreign key (media_id, kind)
-    references public.media(id, media_type) on delete cascade
+CREATE TABLE "public"."profile_favourites" (
+  "user_id" uuid NOT NULL,
+  CONSTRAINT "profile_favourites_user_fkey" FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE
 );
 
-alter table public.profile_favourites enable row level security;
+ALTER TABLE "public"."profile_favourites"
+  ENABLE ROW LEVEL SECURITY;
 
-create index profile_favourites_media_idx on public.profile_favourites (media_id, kind);
+ALTER TABLE "public"."profile_favourites"
+  ADD COLUMN "kind" public.media_type NOT NULL;
 
--- Readable exactly as far as the rest of the profile is.
-create policy profile_favourites_read on public.profile_favourites
-  for select to authenticated
-  using (public.can_see_profile(user_id));
+ALTER TABLE "public"."profile_favourites"
+  ADD COLUMN "slot" smallint NOT NULL;
 
-create policy profile_favourites_insert_own on public.profile_favourites for insert to authenticated
-  with check (user_id = (select auth.uid()));
-create policy profile_favourites_update_own on public.profile_favourites for update to authenticated
-  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
-create policy profile_favourites_delete_own on public.profile_favourites for delete to authenticated
-  using (user_id = (select auth.uid()));
+ALTER TABLE "public"."profile_favourites"
+  ADD COLUMN "media_id" bigint NOT NULL;
 
-grant select, insert, update, delete on table public.profile_favourites to authenticated, service_role;
+ALTER TABLE "public"."profile_favourites"
+  ADD COLUMN "created_at" timestamp WITH time zone NOT NULL DEFAULT now();
+
+ALTER TABLE "public"."profile_favourites"
+  ADD CONSTRAINT "profile_favourites_once" UNIQUE (user_id, kind, media_id);
+
+ALTER TABLE "public"."profile_favourites"
+  ADD CONSTRAINT "profile_favourites_one_slot" UNIQUE (user_id, slot);
+
+ALTER TABLE "public"."profile_favourites"
+  ADD CONSTRAINT "profile_favourites_pkey" PRIMARY KEY (user_id, kind, slot);
+
+ALTER TABLE "public"."profile_favourites"
+  ADD CONSTRAINT "profile_favourites_slot_check" CHECK (((slot >= 0) AND (slot <= 3)));
+
+ALTER TABLE "public"."profile_favourites"
+  ADD CONSTRAINT "profile_favourites_media_fkey" FOREIGN KEY (media_id, kind) REFERENCES public.media(id, media_type) ON DELETE CASCADE;
+
+CREATE INDEX profile_favourites_media_idx ON public.profile_favourites USING btree (media_id, kind);
+
+CREATE TRIGGER profile_favourites_notify_trg
+  AFTER INSERT ON public.profile_favourites
+  FOR EACH ROW
+  EXECUTE FUNCTION public.on_favourite_notify();
+
+CREATE POLICY "profile_favourites_delete_own" ON "public"."profile_favourites"
+  FOR DELETE
+  TO "authenticated"
+  USING ((user_id = ( SELECT auth.uid() AS uid)));
+
+CREATE POLICY "profile_favourites_insert_own" ON "public"."profile_favourites"
+  FOR INSERT
+  TO "authenticated"
+  WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
+
+CREATE POLICY "profile_favourites_read" ON "public"."profile_favourites"
+  FOR SELECT
+  TO "authenticated"
+  USING (public.can_see_profile(user_id));
+
+CREATE POLICY "profile_favourites_update_own" ON "public"."profile_favourites"
+  FOR UPDATE
+  TO "authenticated"
+  USING ((user_id = ( SELECT auth.uid() AS uid)))
+  WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."profile_favourites" TO "anon", "authenticated";
+
+REVOKE ALL ON TABLE "public"."profile_favourites" FROM "postgres";
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."profile_favourites" TO "postgres";
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."profile_favourites" TO "service_role";

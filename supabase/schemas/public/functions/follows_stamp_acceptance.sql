@@ -1,9 +1,9 @@
-create or replace function public.follows_stamp_acceptance()
-  returns trigger
-  language plpgsql
-  security definer
-  set search_path to ''
-  as $function$
+CREATE OR REPLACE FUNCTION public.follows_stamp_acceptance()
+  RETURNS TRIGGER
+  LANGUAGE plpgsql
+  SECURITY DEFINER
+  SET search_path TO ''
+  AS $function$
   begin
     -- Set here rather than trusted from the client: follows_decide lets the followee
     -- write this row, and a date they chose could put the event anywhere in the feed.
@@ -18,4 +18,10 @@ create or replace function public.follows_stamp_acceptance()
   end;
   $function$;
 
-revoke execute on function public.follows_stamp_acceptance() from public, anon, authenticated;
+REVOKE ALL ON FUNCTION "public"."follows_stamp_acceptance"() FROM PUBLIC, "anon", "authenticated";
+
+REVOKE ALL ON FUNCTION "public"."follows_stamp_acceptance"() FROM "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."follows_stamp_acceptance"() TO "postgres";
+
+GRANT EXECUTE ON FUNCTION "public"."follows_stamp_acceptance"() TO "service_role";

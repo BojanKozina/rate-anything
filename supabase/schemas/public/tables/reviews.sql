@@ -11,7 +11,9 @@ CREATE TABLE "public"."reviews" (
   CONSTRAINT "Reviews_pkey" PRIMARY KEY (id),
   CONSTRAINT "Reviews_user_id_fkey" FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE,
   CONSTRAINT "Reviews_user_id_media_id_key" UNIQUE (user_id, media_id),
-  CONSTRAINT "reviews_rating_step" CHECK (((rating >= 0.5) AND (rating <= (5)::numeric) AND ((rating * (2)::numeric) = floor((rating * (2)::numeric)))))
+  CONSTRAINT "reviews_body_len" CHECK ((char_length(body) <= 8000)),
+  CONSTRAINT "reviews_rating_step" CHECK (((rating >= 0.5) AND (rating <= (5)::numeric) AND ((rating * (2)::numeric) = floor((rating * (2)::numeric))))),
+  CONSTRAINT "reviews_title_len" CHECK ((char_length(title) <= 100))
 );
 
 ALTER TABLE "public"."reviews"
@@ -23,27 +25,38 @@ ALTER TABLE "public"."reviews"
 ALTER TABLE "public"."reviews"
   ADD COLUMN "edited" boolean NOT NULL DEFAULT false;
 
--- The editor caps these at the same numbers (frontend/src/features/library/review.ts),
--- but the editor is not the boundary: anyone signed in can post straight to the API.
-ALTER TABLE "public"."reviews"
-  ADD CONSTRAINT "reviews_title_len" CHECK ((char_length(title) <= 100));
-
-ALTER TABLE "public"."reviews"
-  ADD CONSTRAINT "reviews_body_len" CHECK ((char_length(body) <= 8000));
-
 CREATE INDEX "Reviews_media_id_idx" ON public.reviews USING btree (media_id);
+
+CREATE TRIGGER reviews_guard
+  BEFORE INSERT OR UPDATE ON public.reviews
+  FOR EACH ROW
+  EXECUTE FUNCTION public.reviews_guard();
+
+CREATE TRIGGER reviews_repost
+  AFTER UPDATE ON public.reviews
+  FOR EACH ROW
+  EXECUTE FUNCTION public.reviews_repost();
+
+CREATE POLICY "reviews_delete_own" ON "public"."reviews"
+  FOR DELETE
+  TO "authenticated"
+  USING (((user_id = ( SELECT auth.uid() AS uid)) AND (NOT public.review_removed(id))));
+
+CREATE POLICY "reviews_insert_own" ON "public"."reviews"
+  FOR INSERT
+  TO "authenticated"
+  WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
 
 CREATE POLICY "reviews_read" ON "public"."reviews"
   FOR SELECT
-  TO "authenticated"
-  USING (public.can_see_profile(user_id));
+  TO PUBLIC
+  USING (((user_id = ( SELECT auth.uid() AS uid)) OR (public.can_see_profile(user_id) AND (NOT public.review_removed(id)))));
 
-create policy reviews_insert_own on public.reviews for insert to authenticated
-  with check (user_id = (select auth.uid()));
-create policy reviews_update_own on public.reviews for update to authenticated
-  using (user_id = (select auth.uid())) with check (user_id = (select auth.uid()));
-create policy reviews_delete_own on public.reviews for delete to authenticated
-  using (user_id = (select auth.uid()));
+CREATE POLICY "reviews_update_own" ON "public"."reviews"
+  FOR UPDATE
+  TO "authenticated"
+  USING ((user_id = ( SELECT auth.uid() AS uid)))
+  WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
 
 REVOKE ALL ON SEQUENCE "public"."Reviews_id_seq" FROM "anon";
 
@@ -63,8 +76,8 @@ GRANT SELECT, UPDATE, USAGE ON SEQUENCE "public"."Reviews_id_seq" TO "service_ro
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."reviews" TO "anon", "authenticated";
 
-GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."reviews" TO "service_role";
-
 REVOKE ALL ON TABLE "public"."reviews" FROM "postgres";
 
 GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."reviews" TO "postgres";
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."reviews" TO "service_role";

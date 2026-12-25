@@ -1,18 +1,26 @@
-create table public.notification_seen (
-  user_id      uuid        not null references public.profiles (id) on delete cascade,
-  -- A deterministic name for the event, built by the app: "acc:<uuid>",
-  -- "rat:<uuid>:<media>", "streak:2026-12-12", so a derived feed can remember it.
-  key          text        not null check (length(key) between 1 and 120),
-  read_at      timestamptz,
-  dismissed_at timestamptz,
-  primary key (user_id, key)
+CREATE TABLE "public"."notification_seen" (
+  "user_id"      uuid                     NOT NULL,
+  "key"          text                     NOT NULL,
+  "read_at"      timestamp with time zone,
+  "dismissed_at" timestamp with time zone,
+  CONSTRAINT "notification_seen_key_check" CHECK (((length(key) >= 1) AND (length(key) <= 120))),
+  CONSTRAINT "notification_seen_pkey" PRIMARY KEY (user_id, key),
+  CONSTRAINT "notification_seen_user_id_fkey" FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE CASCADE
 );
 
-alter table public.notification_seen enable row level security;
+ALTER TABLE "public"."notification_seen"
+  ENABLE ROW LEVEL SECURITY;
 
-create policy notification_seen_own on public.notification_seen
-  for all to authenticated
-  using (user_id = (select auth.uid()))
-  with check (user_id = (select auth.uid()));
+CREATE POLICY "notification_seen_own" ON "public"."notification_seen"
+  FOR ALL
+  TO "authenticated"
+  USING ((user_id = ( SELECT auth.uid() AS uid)))
+  WITH CHECK ((user_id = ( SELECT auth.uid() AS uid)));
 
-grant select, insert, update, delete on table public.notification_seen to authenticated;
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."notification_seen" TO "anon", "authenticated";
+
+REVOKE ALL ON TABLE "public"."notification_seen" FROM "postgres";
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."notification_seen" TO "postgres";
+
+GRANT DELETE, INSERT, MAINTAIN, REFERENCES, SELECT, TRIGGER, TRUNCATE, UPDATE ON TABLE "public"."notification_seen" TO "service_role";
