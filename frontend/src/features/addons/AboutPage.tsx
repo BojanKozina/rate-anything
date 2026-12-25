@@ -35,9 +35,11 @@ function About({ addon, badge }: Installed) {
           </section>
         ))}
         {addon.contact && (
-          <a href={addon.contact} target="_blank" rel="noopener noreferrer" className="self-start text-[16px] font-bold underline underline-offset-4 hover:text-coral-soft">
-            Contact the author
-          </a>
+          <section>
+            <h2 className={`${HEAD} mb-2.5`}>Contact the author</h2>
+            <a href={addon.contact.includes('@') && !addon.contact.startsWith('https:') ? `mailto:${addon.contact}?subject=${encodeURIComponent(`${addon.name} add-on`)}` : addon.contact} target="_blank" rel="noopener noreferrer"
+               className="text-[16px] font-bold underline underline-offset-4 hover:text-coral-soft [overflow-wrap:anywhere]">{addon.contact.replace(/^https:\/\//, '')}</a>
+          </section>
         )}
       </div>
     </div>

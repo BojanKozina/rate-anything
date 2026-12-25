@@ -40,6 +40,7 @@ export type Addon = {
   backdrop: (typeof BACKDROPS)[number];
   credits: string;
   privacy: string;
+  /** An email address or an https link. */
   contact: string | null;
 };
 
@@ -85,6 +86,8 @@ const exacts = (v: unknown, most: number, max: number): v is string[] =>
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:~-]{0,99}$/;
 /** Typed in by hand on this computer: never backed up, and no add-on can hand one out. */
 export const isTyped = (id: string) => id.startsWith('own:');
+/** Plain on purpose: nothing that could add a subject or a second address to a mailto link. */
+const EMAIL = /^[A-Za-z0-9._+-]{1,64}@([a-z0-9-]+\.)+[a-z]{2,}$/;
 const HOST = /^(?=.{4,100}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
 
 const KEYS = ['id', 'name', 'about', 'icon', 'shape', 'color', 'statuses', 'hosts', 'manual', 'fields', 'word', 'starters', 'countBy', 'groups', 'backdrop', 'credits', 'privacy', 'contact'];
@@ -101,7 +104,7 @@ export function checkAddon(raw: unknown, strict = false): Addon {
   if (!isObject(raw)) return no('This is not an add-on file.');
   const extra = Object.keys(raw).find(k => !KEYS.includes(k));
   if (extra && strict) no(`"${extra}" is not something an add-on can have.`);
-  const { id, name, about, shape: rawShape = 'square', icon: rawIcon, color = null, statuses = [], hosts = [], manual = false, fields = [], word = null, starters = [], countBy = null, groups = [], backdrop: rawBackdrop = 'silk', credits = '', privacy = '', contact = null } = raw;
+  const { id, name, about, shape: rawShape = 'square', icon: rawIcon, color = null, statuses = [], hosts = [], manual = false, fields = [], word = null, starters = [], countBy = null, groups = [], backdrop: rawBackdrop = 'silk', credits = '', privacy = '', contact: rawContact = null } = raw;
   const known = <T extends string>(v: unknown, all: readonly T[], instead: T) => (strict || typeof v !== 'string' || all.includes(v as T) ? v : instead);
   const [icon, shape, backdrop] = [known(rawIcon, ICONS, 'puzzle'), known(rawShape, SHAPES, 'square'), known(rawBackdrop, BACKDROPS, 'silk')];
   if (typeof id !== 'string' || !/^([a-z0-9][a-z0-9-]{0,38}\.)?[a-z0-9][a-z0-9-]{1,29}$/.test(id)) return no('The id needs 2 to 30 small letters, numbers or dashes.');
@@ -129,7 +132,8 @@ export function checkAddon(raw: unknown, strict = false): Addon {
   if (new Set(doors.map(d => d.name)).size < doors.length) no('Two groups have the same name.');
   if (!hosts.length && !manual) no('It needs hosts to search, or manual: true.');
   if (typeof credits !== 'string' || credits.length > 2000 || typeof privacy !== 'string' || privacy.length > 2000) no('Credits and privacy can have up to 2000 characters each.');
-  if (contact !== null && !link(contact)) no('The contact has to be an https link.');
+  const contact = typeof rawContact === 'string' && EMAIL.test(rawContact) ? rawContact : link(rawContact);
+  if (rawContact !== null && !contact && strict) no('The contact has to be an email address or an https link.');
   return { id, name, about, icon, shape, color, statuses, hosts, manual, fields, word, starters, countBy, groups: doors, backdrop, credits, privacy, contact } as Addon;
 }
 

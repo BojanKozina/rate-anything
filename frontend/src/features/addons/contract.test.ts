@@ -16,7 +16,7 @@ describe('an add-on file', () => {
     ['no icon', { icon: undefined }], ['six statuses', { statuses: [...'abcdef'] }], ['the same status twice', { statuses: ['a', 'a'] }],
     ['a host with a path', { hosts: ['example.com/x'] }], ['every host', { hosts: ['*'] }], ['a host that adds a rule', { hosts: ["example.com; script-src 'unsafe-inline'"] }],
     ['this computer', { hosts: ['localhost'] }], ['a number for a host', { hosts: ['127.0.0.1'] }],
-    ['a script for a contact', { contact: 'javascript:alert(1)' }], ['a bad colour', { color: 'red;x' }], ['nothing to do', { hosts: [], manual: false }]
+    ['a bad colour', { color: 'red;x' }], ['nothing to do', { hosts: [], manual: false }]
   ])('is refused with %s', (_, wrong) => {
     expect(() => checkAddon({ ...file, ...wrong })).toThrow();
   });
@@ -26,6 +26,13 @@ describe('an add-on file', () => {
       expect(() => checkAddon({ ...file, ...later }, true)).toThrow();
     }
     expect(checkAddon({ ...file, icon: 'rocket', sound: 'x' })).toEqual({ ...cars, icon: 'puzzle' });
+  });
+  it('takes an email address or a link as the contact, and nothing else', () => {
+    for (const contact of ['me@example.com', 'https://example.com/me']) expect(checkAddon({ ...file, contact }, true).contact).toBe(contact);
+    for (const contact of ['javascript:alert(1)', 'me@example.com?bcc=you@example.com', 'mailto:me@example.com', 'me@example.com,you@example.com', 7]) {
+      expect(checkAddon({ ...file, contact }).contact).toBeNull();
+      expect(() => checkAddon({ ...file, contact }, true)).toThrow();
+    }
   });
   it('fills in what was left out', () => {
     expect(checkAddon({ id: 'board-games', name: 'Board games', about: 'x', icon: 'dice', manual: true })).toMatchObject({ hosts: [], statuses: [], shape: 'square', color: null });
