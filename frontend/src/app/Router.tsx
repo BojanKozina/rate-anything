@@ -14,6 +14,10 @@ const ProfilePage = lazy(() => import('@/features/profile/ProfilePage'));
 const LoosePage = lazy(() => import('@/features/library/LoosePage'));
 const LeftPage = lazy(() => import('@/features/left/LeftPage'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
+const AddonsPage = lazy(() => import('@/features/addons/AddonsPage'));
+const AddonPage = lazy(() => import('@/features/addons/AddonPage'));
+const AddonTitlePage = lazy(() => import('@/features/addons/TitlePage'));
+const AddonAbout = lazy(() => import('@/features/addons/AboutPage'));
 const DevPage = lazy(() => import('@/features/dev/DevPage'));
 const LegalPage = lazy(() => import('@/features/settings/LegalDoc').then(m => ({ default: m.LegalPage })));
 const NotFound = lazy(() => import('@/components/errors/pages').then(m => ({ default: m.NotFound })));
@@ -40,6 +44,10 @@ export const router = createHashRouter([
       { path: 'loose', element: guarded(<LoosePage />) },
       { path: 'left', element: guarded(<LeftPage />) },
       { path: 'settings/:section?/:sub?', element: guarded(<SettingsPage />) },
+      { path: 'addons', element: guarded(<AddonsPage />) },
+      { path: 'addons/:addon', element: guarded(<AddonPage />) },
+      { path: 'addons/:addon/about', element: guarded(<AddonAbout />) },
+      { path: 'addons/:addon/t/:item', element: guarded(<AddonTitlePage />) },
       { path: 'dev', element: guarded(<DevPage />) },
       // public: the auth screen links here, signed out
       ...(['terms', 'privacy', 'credits', 'guidelines'] as const).map(path => ({

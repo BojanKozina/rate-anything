@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { CoverTint } from '@/components/coverTint';
 import { ChevronDown } from '@/components/icons';
 
 const BTN =
@@ -73,3 +74,54 @@ export function Expandable({
   );
 }
 
+/** Long titles step down so four lines always fit beside the cover. */
+export const titleSize = (n: number) => (n > 90 ? 32 : n > 44 ? 42 : n > 22 ? 62 : n > 14 ? 78 : 96);
+
+export const Fact = ({ label, children }: { label: string; children: React.ReactNode }) => (
+  <>
+    <dt className="capitalize text-ink/62">{label}</dt>
+    <dd className="font-bold">{children}</dd>
+  </>
+);
+
+export function Shell({ cover, onBack, dot, to, tint, className = '', children }: {
+  cover?: string | null;
+  onBack: () => void;
+  /** The colour of the rail's accent dot. */
+  dot: string;
+  /** The band's colour when there is no cover to take one from. */
+  tint?: string;
+  className?: string;
+  /** Where the rail actually goes, so it cannot promise a page it will not open. */
+  to: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className={`md relative min-h-full bg-ground text-ink ${className}`}>
+      <div aria-hidden className="absolute inset-x-0 top-0 h-[var(--band)] overflow-hidden">
+        {tint && !cover ? <span className="absolute inset-0" style={{ background: tint }} /> : cover !== undefined && <CoverTint src={cover} />}
+      </div>
+
+      {/* The rail is pinned to the scroll viewport, which starts under the title bar and
+          the top bar. A zero-height sticky wrapper keeps it out of the layout flow. */}
+      <div className="sticky top-0 z-30 h-0">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label={`Back to ${to}`}
+          className="group flex h-[calc(100vh-28px-var(--bar-h))] w-[var(--rail)] cursor-pointer flex-col items-center justify-between border-r border-ink/9 bg-[#171314] py-5.5 text-ink/80 transition-colors hover:bg-[#221c1d] hover:text-white"
+        >
+          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-300 motion-safe:group-hover:-translate-x-1">
+            <path d="M20 12H5M11 5.5L4.5 12l6.500 6.500" />
+          </svg>
+          <b className="max-h-[calc(100%-64px)] rotate-180 truncate text-[14px] tracking-[.03em] [writing-mode:vertical-rl]">Back to {to}</b>
+          <span className="h-2 w-2 rounded-[2px]" style={{ background: dot }} />
+        </button>
+      </div>
+
+      <div className="relative ml-[var(--rail)]">
+        <div className="mx-auto max-w-[1720px] px-[var(--px)] pb-22 pt-[var(--top)]">{children}</div>
+      </div>
+    </div>
+  );
+}

@@ -341,3 +341,17 @@ export function HiddenList({ say }: { say: (text: string, undo: () => void) => v
     </div>
   );
 }
+
+/** The words of a settings row. */
+export const RowText = ({ t, d }: { t: string; d: React.ReactNode }) => (
+  <span className="min-w-0 flex-1"><b className="block text-[16px]">{t}</b><span className={ROW_NOTE}>{d}</span></span>
+);
+
+export function Switch({ on, label, onFlip }: { on: boolean; label: string; onFlip: () => void }) {
+  return (
+    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={onFlip}
+            className={`h-7 w-12 shrink-0 cursor-pointer rounded-full p-0.75 transition-colors ${on ? 'bg-coral' : 'bg-[#3a3335]'}`}>
+      <i className={`block h-5.5 w-5.5 rounded-full bg-ink transition-transform duration-260 ease-out motion-reduce:transition-none ${on ? 'translate-x-5' : ''}`} />
+    </button>
+  );
+}

@@ -25,6 +25,7 @@ import { DISCOVER_AT } from '@/features/home/homeData';
 import { retryAfter, useNet } from '@/lib/netStatus';
 import { supabase } from '@/lib/supabaseClient';
 import type { OpenSearch } from './openAdd';
+import { InAddons, useSearchable } from '@/features/addons/InSearch';
 import { MENU_SAVED, openedHere, titled } from '@/features/library/menuTag';
 import type { MenuSaved } from '@/features/library/menuTag';
 
@@ -62,6 +63,8 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
   const [text, setText] = useState(start.query.slice(0, 100));
   const [f, setF] = useState<Filters>({ ...NO_FILTERS, type: start.type });
   const [deep, setDeep] = useState(false);
+  const [inAddons, setInAddons] = useState(false);
+  const addons = useSearchable();
   const [openId, setOpenId] = useState<string | null>(null);
   const [uid, setUid] = useState<string | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
@@ -105,7 +108,7 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
   const q = text.replace(/\s+/g, ' ').trim();
   const filtered = !!(f.type || f.status || f.year || f.theme);
   const idle = !q && !filtered && f.sort === 'best';
-  const main = useMain(q, f, !deep && !idle && !offline);
+  const main = useMain(q, f, !deep && !inAddons && !idle && !offline);
 
   const remember = () => {
     keepRecent(uid, text);
@@ -234,7 +237,7 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
     const from = e.target as HTMLElement;
     const typing = from === input.current;
     if (typing && e.key === 'Enter') {
-      if (deep || !q) return;
+      if (deep || inAddons || !q) return;
       const first = panel.current?.querySelector<HTMLElement>('[data-hit]');
       // only what answers the text on screen: a quick Enter must not open the last search's top title
       if (main.fresh && main.page?.items.length) first?.click();
@@ -284,6 +287,13 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
     </button>
   );
 
+  /** Never on its own: it asks other people's websites, and only when someone wants that. */
+  const toAddons = addons.length > 0 && !start.love && (
+    <button type="button" data-hit onClick={() => { remember(); setOpenId(null); setInAddons(true); input.current?.focus(); }} className={`${BIG} border border-white/20 hover:border-coral`}>
+      Search in add-ons
+    </button>
+  );
+
   return (
     <div
       ref={panel}
@@ -330,8 +340,8 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
       )}
 
       <div className="relative z-10 my-4 flex shrink-0 items-center justify-between gap-3">
-        {deep ? (
-          <button type="button" onClick={() => { setDeep(false); input.current?.focus(); }} className={`${GHOST} h-10`}>‹ Back to main search</button>
+        {deep || inAddons ? (
+          <button type="button" onClick={() => { setDeep(false); setInAddons(false); input.current?.focus(); }} className={`${GHOST} h-10`}>‹ Back to main search</button>
         ) : (
           <div role="group" aria-label="Type" className="flex rounded-card bg-sunk p-1">
             {[null, ...KINDS].map(k => (
@@ -348,7 +358,7 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
             ))}
           </div>
         )}
-        <div className="flex items-center gap-2">
+        {!inAddons && <div className="flex items-center gap-2">
           {!deep && (
             <Pick
               name="Status" value={f.status} openId={openId} setOpenId={setOpenId} onPick={v => change({ status: v as Filters['status'] })}
@@ -369,10 +379,14 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
               Clear
             </button>
           )}
-        </div>
+        </div>}
       </div>
 
-      {deep ? (
+      {inAddons ? (
+        <div data-results className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 pb-14 pt-1 scrollbar-thin [scrollbar-color:rgba(244,239,234,0.2)_transparent]">
+          <InAddons rows={addons} q={q} onLeave={onClose} />
+        </div>
+      ) : deep ? (
         <Deep q={q} f={f} offline={offline} actions={actions} open={open} />
       ) : (
         <div data-results className="-mx-4 min-h-0 flex-1 overflow-y-auto px-4 pb-14 pt-1 scrollbar-thin [scrollbar-color:rgba(244,239,234,0.2)_transparent]">
@@ -409,6 +423,7 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
               {q && !filtered ? <>Our database doesn’t have “{q.slice(0, 60)}”.</> : 'Nothing matches with these filters.'}
               <span className="mt-6 flex gap-3">
                 {q && deeper}
+                {q && toAddons}
                 {filtered && <button type="button" onClick={() => setF(NO_FILTERS)} className={`${BIG} border border-white/20 hover:border-coral`}>Clear filters</button>}
               </span>
             </Say>
@@ -433,7 +448,7 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
                   Show more of {page.total.toLocaleString('en-US')}
                 </button>
               )}
-              {q && <div className="mt-10 flex justify-center border-t border-white/12 pt-8">{deeper}</div>}
+              {q && <div className="mt-10 flex justify-center gap-3 border-t border-white/12 pt-8">{deeper}{toAddons}</div>}
             </div>
           )}
         </div>

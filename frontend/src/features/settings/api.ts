@@ -4,6 +4,8 @@
  * new device to the list.
  */
 import { supabase } from '@/lib/supabaseClient';
+import { backupOn, backupRows } from '@/features/addons/backup';
+import { forgetOwner } from '@/features/addons/store';
 
 export type RequestRule = 'everyone' | 'fof' | 'nobody';
 export type Device = { id: string; name: string; kind: 'desktop' | 'phone'; lastUsed: string; current: boolean };
@@ -94,6 +96,8 @@ export async function deleteAccount(me: string, username: string, pw: string) {
   if (files?.length) await supabase.storage.from('avatars').remove(files.map(f => `${me}/${f.name}`));
   const { error } = await supabase.rpc('delete_my_account', { confirm_username: username, pw });
   if (error) throw error;
+  // the account is gone either way: leftovers on this computer are not worth an error
+  await forgetOwner(me).catch(e => console.warn('[RateAnything] add-on ratings not cleared', e));
 }
 
 export type Export = Record<string, unknown> & { library: Record<string, unknown>[] };
@@ -101,7 +105,7 @@ export type Export = Record<string, unknown> & { library: Record<string, unknown
 export async function exportData(): Promise<Export> {
   const { data, error } = await supabase.rpc('export_my_data');
   if (error) throw error;
-  return data as Export;
+  return { ...(data as Export), ...((await backupOn()) && { addon_backup: await backupRows() }) };
 }
 
 /** The library as CSV: one row per thing, the columns of the first. */

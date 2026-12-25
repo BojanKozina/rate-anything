@@ -50,7 +50,7 @@ export function place(p: { x: number; y: number }, menu: Size, win: Size) {
     from: `${left ? '100%' : '0'} ${up ? '100%' : '0'}`
   };
 }
-/** All the height there is: zoomed in, the menu scrolls inside itself. */
+/** All the height there is: in a low window the menu scrolls inside itself. */
 export const ROOM = `calc(100% - ${TOP + EDGE}px)`;
 
 /** Text fields keep the browser's own menu, for copy and paste. */

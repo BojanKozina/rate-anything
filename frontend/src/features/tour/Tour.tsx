@@ -207,12 +207,11 @@ function Walk({ steps, i, onStep, onStop, onEnd }: {
   useEffect(() => () => void closeAdd(), []);
 
   // ------------------------------------------------------------ where everything is drawn
-  /** Page pixels, in the overlay's own: the app can be zoomed. */
+  /** Where it is, measured from the overlay. */
   const box = useCallback((el: Element): Box => {
     const o = overlay.current!.getBoundingClientRect();
-    const z = o.width / overlay.current!.offsetWidth || 1;
     const r = el.getBoundingClientRect();
-    return { x: (r.left - o.left) / z, y: (r.top - o.top) / z, w: r.width / z, h: r.height / z };
+    return { x: r.left - o.left, y: r.top - o.top, w: r.width, h: r.height };
   }, []);
   const setRing = useCallback((b: Box | null) => {
     const el = ring.current;

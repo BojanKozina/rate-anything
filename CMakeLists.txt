@@ -44,7 +44,11 @@ target_sources(RateAnything PRIVATE app/main.cpp)
 
 if(WIN32)
     enable_language(RC)
-    target_sources(RateAnything PRIVATE app/resources/app.rc)
+    target_sources(RateAnything PRIVATE app/resources/app.rc app/pictures.cpp)
+    target_link_libraries(RateAnything PRIVATE winhttp)
+    # WebView2.h, which saucer downloads for itself: main.cpp turns off the webview's zoom
+    target_include_directories(RateAnything PRIVATE
+        ${saucer_BINARY_DIR}/nuget/packages/Microsoft.Web.WebView2.${saucer_webview2_version}/build/native/include)
     # RC deps are not scanned by the generator, so .ico edits alone would not relink
     set_property(SOURCE app/resources/app.rc PROPERTY OBJECT_DEPENDS
         ${CMAKE_CURRENT_SOURCE_DIR}/app/resources/app.ico)

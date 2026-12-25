@@ -23,6 +23,7 @@ A Saucer application for rating and reviewing (hopefully) all sorts of media. Th
 Games, films, and books usually live in three separate services with three separate histories. **RateAnything** brings them into one personal journal with one shared 1–5 star scale, one shelf/status system, and one timeline to look back on.
 
 ### What’s inside
+- **Add-ons:** Install more things to rate: cars, D&D monsters, Yu-Gi-Oh! cards, board games, or one you make yourself. An add-on is a settings file and a small script that runs locked away from your account; the app draws its pages. The list and the guide are in [`rate-anything-addons`](https://github.com/BojanKozina/rate-anything-addons).
 - **Unified catalog & fast logging:** Search and add real titles via **IGDB** (games), **TMDB** (movies), and **Hardcover** (books).
 - **One rating scale & shelf model:** Track *Want to play/watch/read*, *In progress*, *Finished*, and *Gave up*, with half-star ratings, finish dates, favourites, and optional spoiler-tagged reviews.
 - **Customisable Home dashboard:** Drag, resize, and arrange widgets (*Pick up where you left off*, *Quick rate*, *Taste twin*, *Friends*, *Activity heatmap*, *Spin the shelf*, and more).

@@ -12,7 +12,8 @@ export function Seg<T extends string>({ label, value, options, onPick }: {
 
   useLayoutEffect(() => {
     const on = row.current?.querySelector<HTMLElement>('[aria-pressed=true]');
-    if (!on || !thumb.current) return;
+    if (!thumb.current) return;
+    if (!on) { thumb.current.style.width = '0'; return; }
     thumb.current.style.width = `${on.offsetWidth}px`;
     thumb.current.style.transform = `translateX(${on.offsetLeft}px)`;
   }, [value, options]);

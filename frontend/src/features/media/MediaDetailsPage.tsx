@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
 import { Cover, Spinner, TOAST, UNDO } from '@/components/controls';
-import { CoverTint } from '@/components/coverTint';
 import { NotFound, ServerError } from '@/components/errors/pages';
 import { ChevronDown, Heart } from '@/components/icons';
 import { useDialog, useMenu } from '@/components/overlay';
@@ -43,7 +42,7 @@ import { ON_REVIEW, Reviews } from './Reviews';
 import { QUIET_LINK, WantButton, useNext } from '@/features/library/NextPart';
 import { findSeries, useLooseEnds } from '@/features/library/useLooseEnds';
 import { Stage } from './Stage';
-import { CORAL, DROP, EDGE, Expandable, HEAD } from './parts';
+import { CORAL, DROP, EDGE, Expandable, Fact, HEAD, Shell, titleSize } from './parts';
 import { MENU_SAVED, opensWith, titled } from '@/features/library/menuTag';
 import type { MenuSaved } from '@/features/library/menuTag';
 
@@ -56,8 +55,6 @@ const sourceScore = (type: MediaType, n: number) =>
 const MIN_RATINGS = 10;
 /** Above this many names, "Full cast" is offered. */
 const CAST_PREVIEW = 8;
-/** Long titles step down so four lines always fit beside the cover. */
-const titleSize = (n: number) => (n > 90 ? 32 : n > 44 ? 42 : n > 22 ? 62 : n > 14 ? 78 : 96);
 const FIELD =
   'w-full border-0 border-b border-ink/20 bg-transparent py-2 text-ink outline-none! placeholder:text-ink/50 focus:border-coral aria-invalid:border-coral-soft';
 /** The first sentence, for the line under the title. */
@@ -279,7 +276,7 @@ function Details({ type }: { type: MediaType }) {
   // Same shell while it loads, so the way back is there throughout.
   if (!game)
     return (
-      <Shell type={type} to={backTo} onBack={back}>
+      <Shell dot={`var(--color-${type}s)`} to={backTo} onBack={back}>
         <PageLoader loading skeleton={<MediaSkeleton />} onTimeout={() => setErr('Timed out')} />
       </Shell>
     );
@@ -558,7 +555,7 @@ function Details({ type }: { type: MediaType }) {
   );
 
   return (
-    <Shell cover={cover} type={type} to={backTo} onBack={back}>
+    <Shell cover={cover} dot={`var(--color-${type}s)`} to={backTo} onBack={back}>
       <PageLoader loading={false} skeleton={<MediaSkeleton />}>
         <div {...opensWith({ title: game.name })} className="flex flex-col gap-[var(--gap)]">
           {/* above the sections after it: the status menu is tall enough to reach them */}
@@ -800,13 +797,6 @@ function Details({ type }: { type: MediaType }) {
     </Shell>
   );
 }
-
-const Fact = ({ label, children }: { label: string; children: React.ReactNode }) => (
-  <>
-    <dt className="capitalize text-ink/62">{label}</dt>
-    <dd className="font-bold">{children}</dd>
-  </>
-);
 
 /**
  * The soft half of a length limit: the field keeps taking what you type, and this
@@ -1333,45 +1323,6 @@ function MediaSkeleton() {
       <div className="md-cols">
         <Skeleton h={160} delay={d()} />
         <Skeleton h={160} delay={d()} />
-      </div>
-    </div>
-  );
-}
-
-function Shell({ cover, onBack, type, to, children }: {
-  cover?: string | null;
-  onBack: () => void;
-  /** Picks the rail's accent dot. */
-  type: MediaType;
-  /** Where the rail actually goes, so it cannot promise a page it will not open. */
-  to: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="md relative min-h-full bg-ground text-ink">
-      <div aria-hidden className="absolute inset-x-0 top-0 h-[var(--band)] overflow-hidden">
-        {cover !== undefined && <CoverTint src={cover} />}
-      </div>
-
-      {/* The rail is pinned to the scroll viewport, which starts under the title bar and
-          the top bar. A zero-height sticky wrapper keeps it out of the layout flow. */}
-      <div className="sticky top-0 z-30 h-0">
-        <button
-          type="button"
-          onClick={onBack}
-          aria-label={`Back to ${to}`}
-          className="group flex h-[calc(100vh-28px-var(--bar-h))] w-[var(--rail)] cursor-pointer flex-col items-center justify-between border-r border-ink/9 bg-[#171314] py-5.5 text-ink/80 transition-colors hover:bg-[#221c1d] hover:text-white"
-        >
-          <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" className="transition-transform duration-300 motion-safe:group-hover:-translate-x-1">
-            <path d="M20 12H5M11 5.5L4.5 12l6.500 6.500" />
-          </svg>
-          <b className="max-h-[calc(100%-64px)] rotate-180 truncate text-[14px] tracking-[.03em] [writing-mode:vertical-rl]">Back to {to}</b>
-          <span className="h-2 w-2 rounded-[2px]" style={{ background: `var(--color-${type}s)` }} />
-        </button>
-      </div>
-
-      <div className="relative ml-[var(--rail)]">
-        <div className="mx-auto max-w-[1720px] px-[var(--px)] pb-22 pt-[var(--top)]">{children}</div>
       </div>
     </div>
   );

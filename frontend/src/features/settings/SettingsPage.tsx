@@ -18,7 +18,8 @@ import { Toast } from '@/features/notifications/parts';
 import { clearProfileCache, saveProfile } from '@/features/profile/api';
 import type { Visibility } from '@/features/profile/api';
 import { openTour } from '@/features/tour/steps';
-import { GROUP, GROUP_ROW, HiddenList, PANEL, ROW_NOTE } from '@/features/profile/safetyUi';
+import { GROUP, GROUP_ROW, HiddenList, PANEL, RowText, Switch } from '@/features/profile/safetyUi';
+import { AddonSettings } from '@/features/addons/AddonSettings';
 import { CORAL, EDGE } from '@/features/media/parts';
 import { Seg } from '@/components/Seg';
 import { supabase } from '@/lib/supabaseClient';
@@ -38,6 +39,7 @@ const SECS = [
   ['account', 'Account', 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c1.5-4 4.5-6 8-6s6.5 2 8 6'],
   ['privacy', 'Privacy and safety', 'M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6z'],
   ['notifications', 'Notifications', 'M6 16V11a6 6 0 0112 0v5l2 2H4zM10 21h4'],
+  ['addons', 'Add-ons', 'M9 4a2 2 0 014 0v2h5v5h-2a2 2 0 000 4h2v5H5v-5h2a2 2 0 000-4H5V6h4z'],
   ['data', 'Your data', 'M12 3v12M7 10l5 5 5-5M4 20h16'],
   ['about', 'About', 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 11v6M12 7.5h.01']
 ] as const;
@@ -78,19 +80,6 @@ const IN_ANIM = 'animate-[stIn_.2s_ease-out_both] motion-reduce:animate-none';
 const I = ({ d, size = 18 }: { d: string; size?: number }) => (
   <svg aria-hidden width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"><path d={d} /></svg>
 );
-const Text = ({ t, d }: { t: string; d: React.ReactNode }) => (
-  <span className="min-w-0 flex-1"><b className="block text-[16px]">{t}</b><span className={ROW_NOTE}>{d}</span></span>
-);
-
-function Switch({ on, label, onFlip }: { on: boolean; label: string; onFlip: () => void }) {
-  return (
-    <button type="button" role="switch" aria-checked={on} aria-label={label} onClick={onFlip}
-            className={`h-7 w-12 shrink-0 cursor-pointer rounded-full p-0.75 transition-colors ${on ? 'bg-coral' : 'bg-[#3a3335]'}`}>
-      <i className={`block h-5.5 w-5.5 rounded-full bg-ink transition-transform duration-260 ease-out motion-reduce:transition-none ${on ? 'translate-x-5' : ''}`} />
-    </button>
-  );
-}
-
 const ago = (iso: string) => {
   const m = Math.round((Date.now() - new Date(iso).getTime()) / 60000);
   if (m < 5) return 'Active now';
@@ -270,7 +259,7 @@ export default function SettingsPage() {
       <h2 className={H}>Account</h2>
         <div className={GROUP}>
           <div className={GROUP_ROW}>
-            <Text t="Email" d={me?.email || '…'} />
+            <RowText t="Email" d={me?.email || '…'} />
             <button type="button" className={EDGE} onClick={() => { setEmailOpen(o => !o); setEmailTried(false); setNewEmail(''); setEmailPw(''); }}>{emailOpen ? 'Close' : 'Change'}</button>
           </div>
           {emailOpen && (
@@ -305,7 +294,7 @@ export default function SettingsPage() {
             </form>
           )}
           <div className={GROUP_ROW}>
-            <Text t="Password" d="Changing it signs you out everywhere else." />
+            <RowText t="Password" d="Changing it signs you out everywhere else." />
             <button type="button" className={EDGE} onClick={() => { setPwOpen(o => !o); setPwCur(''); setPwNew(''); setPwAgain(''); }}>{pwOpen ? 'Close' : 'Change'}</button>
           </div>
           {pwOpen && (
@@ -331,7 +320,7 @@ export default function SettingsPage() {
             </form>
           )}
           <div className={GROUP_ROW}>
-            <Text t="Log out" d="Leave RateAnything on this device." />
+            <RowText t="Log out" d="Leave RateAnything on this device." />
             <button type="button" className={EDGE} onClick={() => ask({ kind: 'logout' })}>Log out</button>
           </div>
         </div>
@@ -341,7 +330,7 @@ export default function SettingsPage() {
           {devices?.map(d => (
             <div key={d.id} className={GROUP_ROW}>
               <span className="text-ink/70"><I d={DEV_ICON[d.kind]} size={20} /></span>
-              <Text t={d.name} d={<span className={d.current ? 'text-[#bff0d2]' : undefined}>{d.current ? 'Active now' : ago(d.lastUsed)}</span>} />
+              <RowText t={d.name} d={<span className={d.current ? 'text-[#bff0d2]' : undefined}>{d.current ? 'Active now' : ago(d.lastUsed)}</span>} />
               {d.current
                 ? <b className="text-[14px] text-[#bff0d2]">This device</b>
                 : <button type="button" className={EDGE} onClick={() => ask({ kind: 'device', dev: d })}>Log out</button>}
@@ -356,17 +345,17 @@ export default function SettingsPage() {
       <h2 className={H}>Privacy and safety</h2>
       <div className={GROUP}>
         <div className={GROUP_ROW}>
-          <Text t="Who can see your profile" d={VIS.find(v => v[0] === me.visibility)![2]} />
+          <RowText t="Who can see your profile" d={VIS.find(v => v[0] === me.visibility)![2]} />
           <Seg label="Who can see your profile" value={me.visibility} options={VIS_OPTS}
                onPick={v => void patch({ visibility: v }, () => saveProfile(me.id, { visibility: v }))} />
         </div>
         <div className={GROUP_ROW}>
-          <Text t="Who can send you friend requests" d={REQ.find(r => r[0] === me.req)![2]} />
+          <RowText t="Who can send you friend requests" d={REQ.find(r => r[0] === me.req)![2]} />
           <Seg label="Who can send you friend requests" value={me.req} options={REQ_OPTS}
                onPick={v => void patch({ req: v }, () => savePrivacy(me.id, { friend_requests: v }))} />
         </div>
         <div className={GROUP_ROW}>
-          <Text t="Show my activity to friends" d="Your ratings and top 4 picks appear in friends’ notifications." />
+          <RowText t="Show my activity to friends" d="Your ratings and top 4 picks appear in friends’ notifications." />
           <Switch on={me.share} label="Show my activity to friends" onFlip={() => void patch({ share: !me.share }, () => savePrivacy(me.id, { share_activity: !me.share }))} />
         </div>
       </div>
@@ -382,14 +371,14 @@ export default function SettingsPage() {
         <div className={`${GROUP} ${me.prefs.paused ? 'opacity-45' : ''}`}>
           {NOTIFS.map(([k, t, d]) => (
             <div key={k} className={GROUP_ROW}>
-              <Text t={t} d={d} />
+              <RowText t={t} d={d} />
               <Switch on={me.prefs[k] && !me.prefs.paused} label={`${t} in app`} onFlip={() => setPrefs({ ...me.prefs, [k]: !me.prefs[k] })} />
             </div>
           ))}
         </div>
         <div className={GROUP}>
           <div className={GROUP_ROW}>
-            <Text t="Pause all notifications" d="Nothing in the app until you turn this off." />
+            <RowText t="Pause all notifications" d="Nothing in the app until you turn this off." />
             <Switch on={me.prefs.paused} label="Pause all notifications" onFlip={() => setPrefs({ ...me.prefs, paused: !me.prefs.paused })} />
           </div>
         </div>
@@ -401,10 +390,10 @@ export default function SettingsPage() {
       <h2 className={H}>Your data</h2>
         <div className={GROUP}>
           <div className={GROUP_ROW}>
-            <Text t="Download your data" d={
+            <RowText t="Download your data" d={
               exp === 'ready' ? 'Ready. Everything as JSON, and your library as CSV.'
               : exp === 'busy' ? 'We’re packing it up.'
-              : 'A copy of your ratings, reviews, shelves, diary and friends.'} />
+              : 'A copy of your ratings, reviews, shelves, diary, friends and add-on backup.'} />
             {exp === 'idle' && <button type="button" className={EDGE} onClick={() => void startExport()}>Request download</button>}
             {exp === 'busy' && (
               <span className={`${RD} flex items-center gap-2`}>
@@ -421,7 +410,7 @@ export default function SettingsPage() {
         </div>
         <div className={GROUP}>
           <div className={GROUP_ROW}>
-            <Text t="Delete your account" d="Deletes everything straight away: ratings, reviews, shelves, diary and friends. This can’t be undone." />
+            <RowText t="Delete your account" d="Deletes everything straight away: ratings, reviews, shelves, diary and friends. This can’t be undone." />
             <button type="button" className={`${EDGE} text-coral-soft`} onClick={() => ask({ kind: 'delete' })}>Delete account…</button>
           </div>
         </div>
@@ -484,6 +473,7 @@ export default function SettingsPage() {
     : !me ? <p className={RD}>Loading…</p>
     : sec === 'privacy' ? privacy
     : sec === 'notifications' ? notifications
+    : sec === 'addons' ? <AddonSettings say={say} />
     : sec === 'data' ? data
     : about;
 

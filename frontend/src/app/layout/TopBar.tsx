@@ -125,7 +125,6 @@ export default function TopBar() {
   return (
     <>
       <header
-        // a container: zoomed in, the bar gets narrower while the window does not
         className="@container relative z-40 h-(--bar-h) shrink-0 border-b border-white/9 bg-ground"
       >
         <div className="flex h-full items-center gap-4 pl-5.5 pr-6 @max-[800px]:gap-2 @max-[800px]:px-3">

@@ -1,0 +1,105 @@
+import { useCallback, useEffect, useState } from 'react';
+import { useNavigate, useParams } from 'react-router';
+import { NotFound, ServerError } from '@/components/errors/pages';
+import { errText } from '@/features/library/api';
+import { CORAL, EDGE } from '@/features/media/parts';
+import type { Addon } from './contract';
+import { fetchList, install, refresh } from './registry';
+import type { Badge, Offer } from './registry';
+import { installed, useStored } from './store';
+import type { Installed } from './store';
+
+export const NOT_SAVED = 'Could not save that on this computer. Try again.';
+
+export const BADGE: Record<Badge, [string, string]> = {
+  official: ['Official', 'Made by RateAnything'],
+  verified: ['Verified', 'By an author we trust; updates arrive on their own'],
+  checked: ['Checked', 'We read this version before it was accepted'],
+  link: ['Not checked', 'It isn’t on our list. Nobody at RateAnything has looked at it'],
+  local: ['Yours', 'Loaded from this computer']
+};
+export const BadgeTag = ({ badge }: { badge: Badge }) => (
+  <span title={BADGE[badge][1]} className={`rounded-md border px-2 py-0.5 text-[12px] font-bold ${badge === 'link' ? 'border-coral-soft/50 text-coral-soft' : 'border-ink/20 text-ink/72'}`}>
+    {BADGE[badge][0]}
+  </span>
+);
+
+export const reaches = (a: Addon) => (a.hosts.length ? `Connects to ${a.hosts.join(', ')}` : 'Works without the internet');
+
+/** The colour an add-on chose, dark enough to read on whatever it chose. */
+export const tintOf = (a: Addon) => (a.color ? `color-mix(in oklab, ${a.color} 24%, var(--color-ground))` : undefined);
+
+/** A short message that leaves on its own. */
+export type Say = { text: string; undo?: () => void };
+export function useSaying() {
+  const [say, setSay] = useState<Say | null>(null);
+  useEffect(() => {
+    if (!say) return;
+    const t = setTimeout(() => setSay(null), 6000);
+    return () => clearTimeout(t);
+  }, [say]);
+  const fail = useCallback((e: unknown) => {
+    console.error('[RateAnything] add-ons', e);
+    setSay({ text: errText(e, NOT_SAVED) });
+  }, []);
+  return { say, setSay, fail };
+}
+
+/** Finds the add-on a page is about, and answers for the ones that can't be shown. */
+export function WithAddon({ children }: { children: (row: Installed) => React.ReactNode }) {
+  const { addon: id = '' } = useParams();
+  const { data, failed, retry } = useStored(installed, 'installed');
+  const row = data?.find(r => r.addon.id === id);
+
+  useEffect(() => { void refresh().catch(e => console.warn('[RateAnything] add-ons not refreshed', e)); }, []);
+
+  if (failed) return <ServerError onRetry={async () => { retry(); return true; }} />;
+  if (!data) return <div aria-busy="true" className="min-h-full bg-ground" />;
+  if (row?.off != null) return <Message title={`${row.addon.name} was switched off`} text={`${row.off || 'It broke the rules of the list.'} Your ratings are still here: you can export them from All add-ons.`} />;
+  if (row?.on) return children(row);
+  return <NotHere key={id} id={id} had={row} />;
+}
+
+function Message({ title, text, error, children }: { title: string; text: string; error?: string; children?: React.ReactNode }) {
+  const navigate = useNavigate();
+  return (
+    <div className="flex min-h-full flex-col items-center justify-center gap-3 bg-ground px-12 text-center text-ink">
+      <h1 className="text-[32px] font-bold tracking-[-0.02em]">{title}</h1>
+      <p className="max-w-[60ch] text-lead text-ink/72">{text}</p>
+      {error && <p role="alert" className="text-body text-coral-soft">{error}</p>}
+      <div className="mt-3 flex gap-2.5">
+        <button type="button" onClick={() => navigate('/addons')} className={EDGE}>All add-ons</button>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function NotHere({ id, had }: { id: string; had?: Installed }) {
+  // one that was installed before knows where it came from, list or no list
+  const [offer, setOffer] = useState<Offer | null | undefined>(had);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (had) return;
+    let live = true;
+    fetchList().then(
+      l => { if (live) setOffer(l.offers.find(o => o.addon.id === id) ?? null); },
+      () => { if (live) setOffer(null); }
+    );
+    return () => { live = false; };
+  }, [id, had]);
+
+  if (offer === undefined) return <div aria-busy="true" className="min-h-full bg-ground" />;
+  if (!offer) return <NotFound />;
+  const go = async () => {
+    setBusy(true);
+    setError('');
+    try { await install(offer); } catch (e) { setError(errText(e, NOT_SAVED)); setBusy(false); }
+  };
+  return (
+    <Message title={`${offer.addon.name} isn’t installed`} text={`${offer.addon.about} ${reaches(offer.addon)}.`} error={error}>
+      <button type="button" disabled={busy} onClick={() => void go()} className={CORAL}>{busy ? 'Installing…' : 'Install'}</button>
+    </Message>
+  );
+}

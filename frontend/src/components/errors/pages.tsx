@@ -203,6 +203,12 @@ export function TooMany({ seconds, onRetry }: { seconds: number; onRetry: () => 
 
 const WAKE_MS = 1600;
 
+/** The desktop shell can't load an address with a # in it, so a plain reload would end on the webview's own error page. */
+const restart = () => {
+  history.replaceState(null, '', location.pathname);
+  location.reload();
+};
+
 /**
  * `onCheck` asks whether the app is back; resolving true means it is. `message` is
  * the Dev Console's text, when maintenance was switched on there rather than the
@@ -220,7 +226,7 @@ export function Maintenance({ until, onCheck, message }: { until: Date | null; o
     setAwake(true);
     // the books get to wake up and hop before the answer, however fast it comes back
     const [up] = await Promise.all([onCheck().catch(() => false), new Promise(r => setTimeout(r, WAKE_MS))]);
-    if (up) return location.reload();
+    if (up) return restart();
     if (message != null) {
       setAwake(false);
       return setStillDown(true);
@@ -230,7 +236,7 @@ export function Maintenance({ until, onCheck, message }: { until: Date | null; o
 
   // still down? look again every minute on its own
   useEffect(() => {
-    const t = setInterval(() => void onCheck().then(up => up && location.reload()).catch(() => {}), 60_000);
+    const t = setInterval(() => void onCheck().then(up => up && restart()).catch(() => {}), 60_000);
     return () => clearInterval(t);
   }, [onCheck]);
 

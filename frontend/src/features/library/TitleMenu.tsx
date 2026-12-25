@@ -134,13 +134,12 @@ export default function TitleMenu() {
     const l = layer.current;
     const m = menu.current;
     if (!open || !l || !m) return;
-    // the app can be zoomed: the pointer is in page pixels, the menu in the layer's own
+    // the pointer is measured from the window, the menu from its layer
     const o = l.getBoundingClientRect();
-    const z = o.width / l.offsetWidth || 1;
     const c = open.cover.getBoundingClientRect();
-    const p = open.at ?? { x: c.left + Math.min(40 * z, c.width / 2), y: c.top + Math.min(40 * z, c.height / 2) };
+    const p = open.at ?? { x: c.left + Math.min(40, c.width / 2), y: c.top + Math.min(40, c.height / 2) };
     const to = place(
-      { x: (p.x - o.left) / z, y: (p.y - o.top) / z },
+      { x: p.x - o.left, y: p.y - o.top },
       { w: m.offsetWidth, h: m.offsetHeight }, { w: l.offsetWidth, h: l.offsetHeight }
     );
     Object.assign(m.style, { left: `${to.x}px`, top: `${to.y}px`, transformOrigin: to.from });
@@ -151,7 +150,7 @@ export default function TitleMenu() {
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      // zooming moves everything under it
+      // a shortcut may move everything under it
       if (e.ctrlKey || e.metaKey) return e.key === 'Control' || e.key === 'Meta' ? undefined : close();
       // nothing behind the menu hears a key, or Esc would also close the search under it
       e.stopPropagation();
@@ -459,10 +458,9 @@ function Outline({ el, layer }: { el: Element; layer: React.RefObject<HTMLDivEle
       const l = layer.current;
       if (!l || !box.current || !ring.current) return;
       const o = l.getBoundingClientRect();
-      const z = o.width / l.offsetWidth || 1;
       const r = el.getBoundingClientRect();
       const c = scroller?.getBoundingClientRect() ?? o;
-      const px = (v: number) => `${v / z}px`;
+      const px = (v: number) => `${v}px`;
       ring.current.hidden = !el.isConnected || !r.width;
       Object.assign(ring.current.style, { left: px(r.left - o.left), top: px(r.top - o.top), width: px(r.width), height: px(r.height) });
       box.current.style.clipPath = `inset(${px(c.top - o.top)} ${px(o.right - c.right)} ${px(o.bottom - c.bottom)} ${px(c.left - o.left)})`;
