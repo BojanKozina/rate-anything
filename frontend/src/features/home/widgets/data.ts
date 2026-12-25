@@ -230,14 +230,22 @@ export async function fetchFriendFeed(userId: string): Promise<FriendEvent[]> {
     }
   }
   const ids = [...sinceByFriend.keys()];
-  const muted = await mutedIds();
   const keep = (events: FriendEvent[]) => remember(friendsKey(userId), events);
   if (!ids.length) return keep([]);
+
+  // before the rows are asked for, so friends who keep it to themselves don't use up the limit
+  const [muted, whoRes] = await Promise.all([
+    mutedIds(),
+    supabase.from('profiles').select('id, username, profile_image_url').in('id', ids).eq('share_activity', true)
+  ]);
+  if (whoRes.error) throw whoRes.error;
+  const people = whoRes.data ?? [];
+  if (!people.length) return keep([]);
 
   const { data: rows, error } = await supabase
     .from('user_media')
     .select('user_id, media_id, status, rating, finished_at, rated_at, created_at, cover_asset_id')
-    .in('user_id', ids)
+    .in('user_id', people.map(p => p.id as string))
     // last_event_at, not created_at: a book shelved last year and finished this
     // morning is news today. The column is generated; see user_media.sql.
     .order('last_event_at', { ascending: false })
@@ -246,8 +254,7 @@ export async function fetchFriendFeed(userId: string): Promise<FriendEvent[]> {
   if (!rows?.length) return keep([]);
 
   const mediaIds = [...new Set(rows.map(r => r.media_id as number))];
-  const [whoRes, whatRes, coverRes] = await Promise.all([
-    supabase.from('profiles').select('id, username, profile_image_url').in('id', ids),
+  const [whatRes, coverRes] = await Promise.all([
     supabase.from('media').select('id, name, media_type').in('id', mediaIds),
     supabase
       .from('media_assets')
@@ -259,13 +266,12 @@ export async function fetchFriendFeed(userId: string): Promise<FriendEvent[]> {
   // A failed lookup leaves its map empty, and an empty map skips every row below —
   // so without this a broken query renders as "nothing here", which is the one thing
   // this file promises not to do.
-  const failed = whoRes.error ?? whatRes.error ?? coverRes.error;
+  const failed = whatRes.error ?? coverRes.error;
   if (failed) throw failed;
-  const { data: people } = whoRes;
   const { data: media } = whatRes;
   const { data: covers } = coverRes;
 
-  const byUser = new Map((people ?? []).map(p => [p.id as string, p]));
+  const byUser = new Map(people.map(p => [p.id as string, p]));
   const byMediaId = new Map((media ?? []).map(m => [m.id as number, m]));
   const byAssetId = new Map((covers ?? []).map(c => [c.id as number, c.path as string]));
   const firstCover = new Map<number, string>();

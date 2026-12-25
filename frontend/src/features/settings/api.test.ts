@@ -1,3 +1,4 @@
+// @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 const { rpc, remove, profileName } = vi.hoisted(() => ({ rpc: vi.fn(), remove: vi.fn(), profileName: { v: 'shelf' } }));
 vi.mock('@/lib/supabaseClient', () => ({
@@ -10,7 +11,7 @@ vi.mock('@/lib/supabaseClient', () => ({
     storage: { from: () => ({ list: async () => ({ data: [{ name: 'a.png' }] }), remove }) }
   }
 }));
-import { deleteAccount, deviceName, strength, takenEmail, toCsv } from './api';
+import { deleteAccount, deviceName, forgetLocal, strength, takenEmail, toCsv } from './api';
 
 describe('deleteAccount', () => {
   const pwOk = (ok: boolean) =>
@@ -41,6 +42,13 @@ describe('deleteAccount', () => {
     expect(remove).toHaveBeenCalledWith(['me/a.png']);
     expect(rpc).toHaveBeenCalledWith('delete_my_account', { confirm_username: 'Shelf', pw: 'pw' });
   });
+});
+
+it('forgets what this account left here, and nobody else’s', () => {
+  localStorage.clear();
+  for (const k of ['ra:recent:me', 'ra:bingo:me:2026-12', 'ra:recent:you', 'ra:last-version']) localStorage.setItem(k, '1');
+  forgetLocal('me');
+  expect(Object.keys(localStorage).sort()).toEqual(['ra:last-version', 'ra:recent:you']);
 });
 
 describe('settings helpers', () => {

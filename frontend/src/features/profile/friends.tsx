@@ -150,7 +150,7 @@ export function FriendsDrawer({ owner, mine, me, first, total, requests, onClose
       setMore(m => rows.reduce((all, [id, v]) => ({ ...all, [id]: { ...all[id], ...v } }), m));
     fetchTwins('all').then(t => add(t.map(x => [x.id, { match: x.match }]))).catch(() => {});
     // newest first, so reversed leaves the newest standing
-    fetchFriendFeed(me).then(f => add([...f].reverse().map(e => [e.userId, { did: did(e) }]))).catch(() => {});
+    fetchFriendFeed(me).then(f => add(f.filter(e => !e.muted).reverse().map(e => [e.userId, { did: did(e) }]))).catch(() => {});
   }, [mine, me]);
 
   // the server half of search, debounced; a newer query wins

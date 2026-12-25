@@ -357,7 +357,7 @@ export default function SettingsPage() {
                onPick={v => void patch({ req: v }, () => savePrivacy(me.id, { friend_requests: v }))} />
         </div>
         <div className={GROUP_ROW}>
-          <RowText t="Show my activity to friends" d="Your ratings and top 4 picks appear in friends’ notifications." />
+          <RowText t="Show my activity to friends" d="Friends see what you add, rate and finish on their Home and in notifications, and you can be their taste twin." />
           <Switch on={me.share} label="Show my activity to friends" onFlip={() => void patch({ share: !me.share }, () => savePrivacy(me.id, { share_activity: !me.share }))} />
         </div>
       </div>
@@ -395,7 +395,7 @@ export default function SettingsPage() {
             <RowText t="Download your data" d={
               exp === 'ready' ? 'Ready. Everything as JSON, and your library as CSV.'
               : exp === 'busy' ? 'We’re packing it up.'
-              : 'A copy of your ratings, reviews, shelves, diary, friends and add-on backup.'} />
+              : 'A copy of your ratings, reviews, shelves, diary, friends and the add-on titles on this computer.'} />
             {exp === 'idle' && <button type="button" className={EDGE} onClick={() => void startExport()}>Request download</button>}
             {exp === 'busy' && (
               <span className={`${RD} flex items-center gap-2`}>

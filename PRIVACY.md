@@ -1,6 +1,6 @@
 # Privacy policy
 
-*Last updated 24 December 2026*
+*Last updated 25 December 2026*
 
 - We collect only what the app needs to work.
 - We don’t sell your data and don’t show ads.
@@ -35,11 +35,11 @@ Your profile visibility (Public, Friends or Only me) decides who sees your diary
 
 Our database and sign-in run on Supabase, and we use Resend to send account emails like verification and password resets. They handle data only to run the app.
 
-Searches for games, films and books go through our servers, so TMDB, IGDB and Hardcover don’t see who searched. Cover images load straight from their servers, which means they can see your IP address when your app shows one.
+Searches for games, films and books go through our servers, so TMDB, IGDB and Hardcover don’t see who searched. Pictures load straight from their servers, and some book covers from Goodreads’, which means they can see your IP address when your app shows one. Trailers and their pictures come from YouTube, which belongs to Google, and it sees the same. The app also asks GitHub whether there’s a new version.
 
 Add-ons work differently. They are made by other people, and the list of them is read from GitHub. An add-on’s searches and details go straight between your app and the websites it names before you install it; those can see your IP address and what you searched for. An add-on never sees your account, your library or your ratings, and its own About page says what its author does with your data.
 
-What you rate in an add-on is kept on your computer. If you turn on the backup, we also store which title it was, your stars, status, date and whether it’s a favourite. Only you can read it, notes and titles you typed in are never part of it, and turning the backup off deletes it.
+What you rate in an add-on is kept on your computer. If you turn on the backup, we also store which title it was, your stars, status, date and whether it’s a favourite. Only you can read it, notes and titles you typed in are never part of it, and turning the backup off deletes it. When you take a title off, the backup keeps only which title it was, so that your other computers take it off too.
 
 ## How long we keep it
 

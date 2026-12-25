@@ -5,7 +5,9 @@
  */
 import { supabase } from '@/lib/supabaseClient';
 import { backupOn, backupRows } from '@/features/addons/backup';
-import { forgetOwner } from '@/features/addons/store';
+import { toFile } from '@/features/addons/contract';
+import { clearPictures, keepsPictures } from '@/features/addons/pictures';
+import { forgetOwner, installed, itemsOf } from '@/features/addons/store';
 
 export type RequestRule = 'everyone' | 'fof' | 'nobody';
 export type Device = { id: string; name: string; kind: 'desktop' | 'phone'; lastUsed: string; current: boolean };
@@ -97,7 +99,18 @@ export async function deleteAccount(me: string, username: string, pw: string) {
   const { error } = await supabase.rpc('delete_my_account', { confirm_username: username, pw });
   if (error) throw error;
   // the account is gone either way: leftovers on this computer are not worth an error
+  forgetLocal(me);
   await forgetOwner(me).catch(e => console.warn('[RateAnything] add-on ratings not cleared', e));
+  if (keepsPictures()) await clearPictures().catch(e => console.warn('[RateAnything] add-on pictures not cleared', e));
+}
+
+/** Recent searches, bingo and the like: their keys carry the account's id, except these two. */
+export function forgetLocal(me: string) {
+  for (const k of Object.keys(localStorage)) {
+    if (k.startsWith('ra:') && k.split(':').includes(me)) localStorage.removeItem(k);
+  }
+  localStorage.removeItem('ra:friends-cleared');
+  localStorage.removeItem('ra:diary-look');
 }
 
 export type Export = Record<string, unknown> & { library: Record<string, unknown>[] };
@@ -105,7 +118,11 @@ export type Export = Record<string, unknown> & { library: Record<string, unknown
 export async function exportData(): Promise<Export> {
   const { data, error } = await supabase.rpc('export_my_data');
   if (error) throw error;
-  return { ...(data as Export), ...((await backupOn()) && { addon_backup: await backupRows() }) };
+  // removed add-ons too: their ratings are still here. Each one is what Import on its page takes.
+  const addons = (await Promise.all((await installed()).map(async r => ({ r, items: await itemsOf(r) }))))
+    .filter(a => a.items.length)
+    .map(({ r, items }) => ({ name: r.addon.name, ...JSON.parse(toFile(r.addon, items)) }));
+  return { ...(data as Export), addons_on_this_computer: addons, ...((await backupOn()) && { addon_backup: await backupRows() }) };
 }
 
 /** The library as CSV: one row per thing, the columns of the first. */

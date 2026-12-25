@@ -4,6 +4,7 @@
  * there too, so the form can say why before the server has to refuse.
  */
 import { supabase } from '@/lib/supabaseClient';
+import { forgetFriends, forgetTwins } from '@/features/home/widgets/data';
 
 export type Reason = 'spam' | 'harass' | 'profile' | 'spoiler' | 'other';
 export const NOTE_MAX = 300;
@@ -27,13 +28,19 @@ const me = async () => (await supabase.auth.getSession()).data.session?.user.id 
 const check = ({ error }: { error: unknown }) => {
   if (error) throw error;
 };
+/** What Home remembers was asked with the old list of who to hide. */
+const changed = async (answer: { error: unknown }) => {
+  check(answer);
+  forgetFriends(await me());
+  forgetTwins();
+};
 
-export const mute = async (target: string) => check(await supabase.from('mutes').insert({ user_id: await me(), target_id: target }));
-export const unmute = async (target: string) => check(await supabase.from('mutes').delete().eq('user_id', await me()).eq('target_id', target));
-export const block = async (target: string) => check(await supabase.rpc('block_user', { target }));
+export const mute = async (target: string) => changed(await supabase.from('mutes').insert({ user_id: await me(), target_id: target }));
+export const unmute = async (target: string) => changed(await supabase.from('mutes').delete().eq('user_id', await me()).eq('target_id', target));
+export const block = async (target: string) => changed(await supabase.rpc('block_user', { target }));
 /** Puts back the friendship and mute a block just ended. Works for 10 minutes. */
-export const undoBlock = async (target: string) => check(await supabase.rpc('undo_block', { target }));
-export const unblock = async (target: string) => check(await supabase.rpc('unblock_user', { target }));
+export const undoBlock = async (target: string) => changed(await supabase.rpc('undo_block', { target }));
+export const unblock = async (target: string) => changed(await supabase.rpc('unblock_user', { target }));
 
 export async function report(r: { target: string; review?: number | null; reason: Reason; note: string }) {
   const on = r.review ? 'review' : 'person';
