@@ -14,7 +14,8 @@ import { Backdrop } from './Backdrop';
 import { backupOn, declineBackup, setBackup } from './backup';
 import { NOTHING, fromFile, isTyped, toFile } from './contract';
 import type { Addon, Hit, Item } from './contract';
-import { inRoom, one, roomsOf, topOf, under } from './home';
+import { Foil } from './Foil';
+import { inRoom, one, roomsOf, topOf, totalOf, under } from './home';
 import { ICON } from './icons';
 import { BadgeTag, WithAddon, useSaying } from './parts';
 import { Picture } from './pictures';
@@ -98,6 +99,7 @@ function Shelf({ row }: { row: Installed }) {
   const others = favs.filter(i => i !== lead).slice(0, addon.shape === 'wide' ? 2 : 3);
   const rooms = roomsOf(addon, shelf, lead);
   const top = topOf(addon, shelf);
+  const total = totalOf(addon, shelf);
   const list = shelf.filter(i =>
     (filter === 'all' || (filter === 'fav' ? i.fav : inRoom(i, filter))) && (!finding || `${i.title} ${under(i)}`.toLowerCase().includes(needle)));
   const pick = (key: string) => { setFilter(key); setShown(PAGE); };
@@ -198,7 +200,7 @@ function Shelf({ row }: { row: Installed }) {
           <div className={`mt-4.5 grid items-center gap-7 min-[1101px]:mt-7 min-[1101px]:gap-12 ${others.length > 1 ? 'grid-cols-[minmax(0,1fr)_auto]' : ''}`}>
             <div className="grid min-w-0 grid-cols-[var(--lead)_minmax(0,1fr)] items-center gap-5.5 min-[1101px]:gap-8">
               <button type="button" onClick={() => open(lead)} aria-label={`Open ${lead.title}`} className="cursor-pointer text-left">
-                <Picture addon={addon} src={lead.picture} name={lead.title} big />
+                <Foil addon={addon} shine={lead.picture ? lead.version?.shine : null} tilt><Picture addon={addon} src={lead.picture} name={lead.title} big /></Foil>
               </button>
               <div className="min-w-0">
                 <h2 className="line-clamp-2 pb-0.5 text-[28px] font-extrabold leading-[1.04] tracking-[-0.025em] [overflow-wrap:anywhere] min-[1101px]:text-[44px]">{lead.title}</h2>
@@ -216,7 +218,7 @@ function Shelf({ row }: { row: Installed }) {
                 <div className="mt-2.5 flex items-start gap-3 min-[1101px]:mt-3.5 min-[1101px]:gap-4">
                   {others.map(i => (
                     <button key={i.id} type="button" onClick={() => open(i)} className="group w-(--fav) cursor-pointer text-left">
-                      <Picture addon={addon} src={i.picture} name={i.title} className="transition-transform duration-200 motion-safe:group-hover:-translate-y-1" />
+                      <span className="block transition-transform duration-200 motion-safe:group-hover:-translate-y-1"><Foil addon={addon} shine={i.picture ? i.version?.shine : null}><Picture addon={addon} src={i.picture} name={i.title} /></Foil></span>
                       <b className="mt-2 line-clamp-2 text-[14px] font-semibold leading-[1.25] [overflow-wrap:anywhere]">{i.title}</b>
                     </button>
                   ))}
@@ -251,7 +253,7 @@ function Shelf({ row }: { row: Installed }) {
       {offer && (
         <section aria-label="Backup" className="flex items-center justify-between gap-6 bg-raised px-(--x) py-5">
           <p className="max-w-[72ch] text-body text-ink/82">
-            <b className="text-ink">Keep a backup of your add-on ratings?</b> They live only on this computer. The backup saves which title it was, your stars, status, date and heart to your account. Notes and titles you typed in stay here.
+            <b className="text-ink">Keep a backup of your add-on ratings?</b> They live only on this computer. The backup saves which title it was, your stars, status, date and heart to your account. Notes, which version you own and titles you typed in stay here.
           </p>
           <span className="flex shrink-0 gap-2.5">
             <button type="button" onClick={() => void answer(false)} className={EDGE}>No thanks</button>
@@ -313,9 +315,10 @@ function Shelf({ row }: { row: Installed }) {
                   </button>
                 ))}
               </div>
-              {top.length > 0 && (
+              {(top.length > 0 || total) && (
                 <p className="flex min-w-0 gap-4 overflow-hidden whitespace-nowrap text-[14px] text-ink/72 max-[1100px]:hidden">
-                  {addon.countBy}
+                  {total && <span className="mr-3" title={`${addon.total!.fact} prices of everything under ${addon.total!.status}, as they were when you saved each one`}>{addon.total!.word} <b className="font-semibold text-ink">{total}</b></span>}
+                  {top.length > 0 && addon.countBy}
                   {top.map(([v, n]) => <span key={v}><b className="inline-block max-w-40 truncate align-bottom font-semibold text-ink">{v}</b> {n}</span>)}
                 </p>
               )}

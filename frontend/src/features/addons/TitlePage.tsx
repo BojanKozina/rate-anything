@@ -8,8 +8,9 @@ import { StarPicker } from '@/components/stars';
 import { CORAL, EDGE, Expandable, Fact, HEAD, Shell, titleSize } from '@/features/media/parts';
 import { Toast } from '@/features/notifications/parts';
 import { getPreviousRoute } from '@/lib/lastRoute';
-import { NOTE_MAX, NOTHING, TITLE_MAX, isTyped, worthSaving } from './contract';
-import type { Addon, Hit, Item, Mine, Page } from './contract';
+import { NOTE_MAX, NOTHING, SHINES, TITLE_MAX, isTyped, worthSaving } from './contract';
+import type { Addon, Hit, Item, Mine, Page, Version } from './contract';
+import { Foil } from './Foil';
 import { figuresOf } from './home';
 import { WithAddon, tintOf, useSaying } from './parts';
 import { Picture, kept } from './pictures';
@@ -36,6 +37,8 @@ function Title({ row, id }: { row: Installed; id: string }) {
   const [error, setError] = useState('');
   const [round, setRound] = useState(0);
   const [editing, setEditing] = useState(false);
+  /** A version being looked at, not saved. */
+  const [look, setLook] = useState<Version | null>(null);
   const { say, setSay, fail } = useSaying();
   const typed = isTyped(id);
   const { code } = row;
@@ -89,6 +92,16 @@ function Title({ row, id }: { row: Installed; id: string }) {
     } catch (e) { fail(e); }
   };
 
+  const versions = (now?.lists ?? []).flatMap(l => (l.versions === null ? [] : l.rows.map(r => ({ ...versionOf(r), kind: r.text, status: l.versions }))));
+  /** One for each look, under the shortest name that has it. */
+  const kinds = [null, ...SHINES].flatMap(s => versions.filter(v => v.shine === s && v.kind).sort((a, b) => a.kind.length - b.kind.length)[0] ?? []);
+  const looks = look ?? mine.version;
+  const own = (v: Version, status: number | null) => {
+    const off = mine.version?.name === v.name;
+    setLook(null);
+    void change(off ? { version: null } : { version: { name: v.name, shine: v.shine }, status });
+  };
+
   const wide = addon.shape === 'wide';
   const { figures, rest: facts } = figuresOf(now?.facts ?? []);
   return (
@@ -106,7 +119,7 @@ function Title({ row, id }: { row: Installed; id: string }) {
       ) : (
         <div className="flex flex-col gap-[var(--gap)]">
           <div className="md-cols relative z-20">
-            <div><Picture big addon={addon} src={now.picture} className="ring-1 ring-ink/13" /></div>
+            <div><Foil key={looks?.shine} addon={addon} shine={now.picture ? looks?.shine : null} tilt><Picture big addon={addon} src={now.picture} className="ring-1 ring-ink/13" /></Foil></div>
             <div className="flex min-w-0 flex-col">
               <div className="flex h-[calc(var(--band)-var(--top))] flex-col justify-end gap-3.5 pb-8.5 max-[1180px]:pb-6.5">
                 <span className="text-[16px] font-bold text-ink/85">{addon.name}{typed ? ', typed in by you' : ''}</span>
@@ -133,6 +146,15 @@ function Title({ row, id }: { row: Installed; id: string }) {
                 {typed && saved && <button type="button" onClick={() => setEditing(true)} className="cursor-pointer text-ink/72 hover:text-ink">Edit details</button>}
                 {saved && <button type="button" onClick={() => void remove()} className="cursor-pointer text-ink/72 hover:text-ink">Take off your shelf</button>}
               </div>
+              {kinds.some(k => k.shine) && (
+                <div role="group" aria-label="See it as" className="mt-5 flex flex-wrap gap-x-5 gap-y-1.5 text-[15px]">
+                  <span className="text-ink/72">See it as</span>
+                  {kinds.map(k => (
+                    <button key={k.kind} type="button" aria-pressed={(looks?.shine ?? null) === k.shine} onClick={() => setLook({ name: k.name, shine: k.shine })}
+                            className="cursor-pointer font-bold text-ink/72 decoration-coral decoration-2 underline-offset-6 transition-colors hover:text-ink aria-pressed:text-ink aria-pressed:underline">{k.shine ? k.kind : 'No shine'}</button>
+                  ))}
+                </div>
+              )}
               {error && (
                 <p role="alert" className="mt-5 flex flex-wrap items-center gap-x-4 gap-y-1 text-[15px] text-coral-soft">
                   {error}
@@ -156,7 +178,7 @@ function Title({ row, id }: { row: Installed; id: string }) {
               ))}
               {!page && !error && !typed && <div aria-busy="true" aria-label="Loading the rest" className="md-lines h-45" />}
               {(typed || !now.sections.length) && facts.length > 0 && <Facts list={facts} />}
-              {now.lists.map((l, i) => <Rows key={i} {...l} onFind={find => navigate(`/addons/${addon.id}`, { state: { find } })} />)}
+              {now.lists.map((l, i) => <Rows key={i} {...l} mine={mine.version?.name} onOwn={r => own(versionOf(r), l.versions)} onFind={find => navigate(`/addons/${addon.id}`, { state: { find } })} />)}
             </div>
             <div className="flex min-w-0 flex-col gap-9">
               <Note key={saved ? 'saved' : 'new'} value={mine.note} onSave={async note => { await change({ note }); }} />
@@ -207,7 +229,10 @@ const Figures = ({ list }: { list: ReturnType<typeof figuresOf>['figures'] }) =>
 );
 
 const FEW = 8;
-function Rows({ title, rows, onFind }: Page['lists'][number] & { onFind: (find: string) => void }) {
+type Row = Page['lists'][number]['rows'][number];
+const versionOf = (r: Row): Version => ({ name: [r.title, r.meta, r.text].filter(Boolean).join(', '), shine: r.shine });
+
+function Rows({ title, rows, versions, mine, onOwn, onFind }: Page['lists'][number] & { mine?: string; onOwn: (r: Row) => void; onFind: (find: string) => void }) {
   const [all, setAll] = useState(false);
   return (
     <section>
@@ -221,7 +246,16 @@ function Rows({ title, rows, onFind }: Page['lists'][number] & { onFind: (find: 
               ) : <b className="text-[16px]">{r.title}</b>}
               {r.meta && <span className="shrink-0 text-[14px] text-ink/62">{r.meta}</span>}
             </span>
-            {r.text && <p className="mt-1 whitespace-pre-line text-[15px] leading-[1.55] text-ink/82">{r.text}</p>}
+            {(r.text || versions !== null) && (
+              <div className="mt-1 flex items-baseline justify-between gap-5">
+                <p className="whitespace-pre-line text-[15px] leading-[1.55] text-ink/82">{r.text}</p>
+                {versions !== null && (
+                  <button type="button" aria-pressed={mine === versionOf(r).name} onClick={() => onOwn(r)} className="shrink-0 cursor-pointer text-[14px] font-bold text-ink/72 transition-colors hover:text-ink aria-pressed:text-mint">
+                    {mine === versionOf(r).name ? 'Yours' : 'This is mine'}
+                  </button>
+                )}
+              </div>
+            )}
           </li>
         ))}
       </ul>

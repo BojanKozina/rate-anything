@@ -9,6 +9,12 @@ export const ICONS = [
 export const SHAPES = ['portrait', 'square', 'wide'] as const;
 export const BACKDROPS = ['silk', 'waves', 'lines', 'rings'] as const;
 
+/** How a version of a title can shine, drawn by the app over its picture. */
+export const SHINES = ['shimmer', 'gilded', 'prism', 'rainbow', 'ghost', 'gold'] as const;
+export type Shine = (typeof SHINES)[number];
+/** Which printing of it someone has. */
+export type Version = { name: string; shine: Shine | null };
+
 /** A picture to browse by: a click searches for `find`. */
 export type Group = { name: string; find: string; picture: string | null };
 
@@ -38,6 +44,10 @@ export type Addon = {
   groups: Group[];
   /** What moves behind its page, in its colour. */
   backdrop: (typeof BACKDROPS)[number];
+  /** Where the art sits inside a card's picture, in percent: left, top, width, height. */
+  art: [number, number, number, number] | null;
+  /** A number to add up over everything with one status, such as what a collection is worth. */
+  total: { word: string; fact: string; status: string } | null;
   credits: string;
   privacy: string;
   /** An email address or an https link. */
@@ -53,7 +63,13 @@ export type Page = Omit<Hit, 'id'> & {
   facts: Fact[];
   tags: string[];
   sections: { title: string; text: string }[];
-  lists: { title: string; /** `find`: what a click on the row searches for. */ rows: { title: string; meta: string; text: string; find: string }[] }[];
+  lists: {
+    title: string;
+    /** Its rows are versions of this title: having one of them gives it this status. */
+    versions: number | null;
+    /** `find`: what a click on the row searches for. */
+    rows: { title: string; meta: string; text: string; find: string; shine: Shine | null }[];
+  }[];
   gallery: { picture: string; caption: string }[];
   credit: string;
 };
@@ -67,11 +83,12 @@ export type Mine = {
   day: string | null;
   fav: boolean;
   note: string;
+  version: Version | null;
 };
 /** What is kept on this computer: enough to show the shelf without asking anyone. */
 export type Item = Hit & Pick<Page, 'url' | 'facts'> & Mine & { at: number };
 
-export const NOTHING: Mine = { status: null, rating: 0, day: null, fav: false, note: '' };
+export const NOTHING: Mine = { status: null, rating: 0, day: null, fav: false, note: '', version: null };
 export const TITLE_MAX = 200;
 export const FIELD_MAX = 100;
 export const NOTE_MAX = 2000;
@@ -90,7 +107,7 @@ export const isTyped = (id: string) => id.startsWith('own:');
 const EMAIL = /^[A-Za-z0-9._+-]{1,64}@([a-z0-9-]+\.)+[a-z]{2,}$/;
 const HOST = /^(?=.{4,100}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
 
-const KEYS = ['id', 'name', 'about', 'icon', 'shape', 'color', 'statuses', 'hosts', 'manual', 'fields', 'word', 'starters', 'countBy', 'groups', 'backdrop', 'credits', 'privacy', 'contact'];
+const KEYS = ['id', 'name', 'about', 'icon', 'shape', 'color', 'statuses', 'hosts', 'manual', 'fields', 'word', 'starters', 'countBy', 'groups', 'backdrop', 'art', 'total', 'credits', 'privacy', 'contact'];
 /** What the app itself already rates. */
 const TAKEN = ['game', 'games', 'movie', 'movies', 'book', 'books'];
 
@@ -104,7 +121,7 @@ export function checkAddon(raw: unknown, strict = false): Addon {
   if (!isObject(raw)) return no('This is not an add-on file.');
   const extra = Object.keys(raw).find(k => !KEYS.includes(k));
   if (extra && strict) no(`"${extra}" is not something an add-on can have.`);
-  const { id, name, about, shape: rawShape = 'square', icon: rawIcon, color = null, statuses = [], hosts = [], manual = false, fields = [], word = null, starters = [], countBy = null, groups = [], backdrop: rawBackdrop = 'silk', credits = '', privacy = '', contact: rawContact = null } = raw;
+  const { id, name, about, shape: rawShape = 'square', icon: rawIcon, color = null, statuses = [], hosts = [], manual = false, fields = [], word = null, starters = [], countBy = null, groups = [], backdrop: rawBackdrop = 'silk', art = null, total = null, credits = '', privacy = '', contact: rawContact = null } = raw;
   const known = <T extends string>(v: unknown, all: readonly T[], instead: T) => (strict || typeof v !== 'string' || all.includes(v as T) ? v : instead);
   const [icon, shape, backdrop] = [known(rawIcon, ICONS, 'puzzle'), known(rawShape, SHAPES, 'square'), known(rawBackdrop, BACKDROPS, 'silk')];
   if (typeof id !== 'string' || !/^([a-z0-9][a-z0-9-]{0,38}\.)?[a-z0-9][a-z0-9-]{1,29}$/.test(id)) return no('The id needs 2 to 30 small letters, numbers or dashes.');
@@ -130,11 +147,13 @@ export function checkAddon(raw: unknown, strict = false): Addon {
     return { name: g.name, find: (g.find as string | undefined) ?? g.name, picture: picture(g.picture, hosts) };
   });
   if (new Set(doors.map(d => d.name)).size < doors.length) no('Two groups have the same name.');
+  if (art !== null && !(Array.isArray(art) && art.length === 4 && art.every(n => typeof n === 'number' && n >= 0 && n <= 100) && art[2] > 0 && art[3] > 0 && art[0] + art[2] <= 100 && art[1] + art[3] <= 100)) no('"art" is four percentages: left, top, width and height.');
+  if (total !== null && !(isObject(total) && exact(total.word, 20) && exact(total.fact, 40) && (statuses as string[]).includes(total.status as string))) no('"total" needs a word, the name of a detail (fact) and one of the statuses.');
   if (!hosts.length && !manual) no('It needs hosts to search, or manual: true.');
   if (typeof credits !== 'string' || credits.length > 2000 || typeof privacy !== 'string' || privacy.length > 2000) no('Credits and privacy can have up to 2000 characters each.');
   const contact = typeof rawContact === 'string' && EMAIL.test(rawContact) ? rawContact : link(rawContact);
   if (rawContact !== null && !contact && strict) no('The contact has to be an email address or an https link.');
-  return { id, name, about, icon, shape, color, statuses, hosts, manual, fields, word, starters, countBy, groups: doors, backdrop, credits, privacy, contact } as Addon;
+  return { id, name, about, icon, shape, color, statuses, hosts, manual, fields, word, starters, countBy, groups: doors, backdrop, art, total, credits, privacy, contact } as Addon;
 }
 
 const link = (v: unknown): string | null => {
@@ -162,6 +181,12 @@ const facts = (v: unknown, most = 24): Fact[] => list(v, most, f => {
   const [label, value] = [line(f.label, 40), line(f.value, 300)];
   return label && value ? { label, value } : null;
 });
+
+const shineOf = (v: unknown): Shine | null => (SHINES.includes(v as Shine) ? v as Shine : null);
+const versionOf = (v: unknown): Version | null => {
+  const name = isObject(v) ? line(v.name, 300) : '';
+  return name ? { name, shine: shineOf((v as Record<string, unknown>).shine) } : null;
+};
 
 export function cleanHits(raw: unknown, addon: Addon): Hit[] {
   if (!Array.isArray(raw)) throw new Error('search() has to give back a list.');
@@ -192,9 +217,10 @@ export function cleanPage(raw: unknown, addon: Addon): Page {
     lists: list(raw.lists, 8, l => {
       const rows = list(l.rows, 200, r => {
         const t = line(r.title, 200);
-        return t ? { title: t, meta: line(r.meta, 80), text: prose(r.text, 1500), find: addon.hosts.length ? line(r.find, 100) : '' } : null;
+        return t ? { title: t, meta: line(r.meta, 80), text: prose(r.text, 1500), find: addon.hosts.length ? line(r.find, 100) : '', shine: shineOf(r.shine) } : null;
       });
-      return rows.length ? { title: line(l.title, 60) || 'More', rows } : null;
+      const has = addon.statuses.indexOf(String(l.versions ?? ''));
+      return rows.length ? { title: line(l.title, 60) || 'More', versions: has < 0 ? null : has, rows } : null;
     }),
     gallery: list(raw.gallery, 24, g => {
       const p = picture(g.picture, addon.hosts);
@@ -218,7 +244,8 @@ export function cleanMine(raw: Record<string, unknown>, addon: Addon): Mine {
     rating: rating >= 0.5 && rating <= 5 && Number.isInteger(rating * 2) ? rating : 0,
     day: realDay(raw.day) ? raw.day : null,
     fav: raw.fav === true,
-    note: typeof raw.note === 'string' ? raw.note.trim().slice(0, NOTE_MAX) : ''
+    note: typeof raw.note === 'string' ? raw.note.trim().slice(0, NOTE_MAX) : '',
+    version: versionOf(raw.version)
   };
 }
 
@@ -241,7 +268,7 @@ export function checkItem(raw: unknown, addon: Addon): Item | null {
 }
 
 /** Whether there is anything to remember about it: opening a title is not saving it. */
-export const worthSaving = (m: Mine) => m.rating > 0 || m.status !== null || m.note !== '' || m.fav || m.day !== null;
+export const worthSaving = (m: Mine) => m.rating > 0 || m.status !== null || m.note !== '' || m.fav || m.day !== null || m.version !== null;
 
 const FORMAT = 'rateanything-addon';
 export const toFile = (addon: Addon, items: Item[]) => JSON.stringify({ format: FORMAT, addon: addon.id, items }, null, 2);

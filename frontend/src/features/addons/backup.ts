@@ -82,7 +82,7 @@ export async function backupRows(): Promise<Row[]> {
   }
 }
 
-/** Which side has the newer word on each title. Notes never leave this computer, so a newer copy keeps the one here. */
+/** Which side has the newer word on each title. Notes and versions never leave this computer, so a newer copy keeps the ones here. */
 export function compare(here: Item[], there: Kept[]) {
   const mine = new Map(here.map(i => [i.id, i]));
   const kept = new Map(there.map(k => [k.id, k]));
@@ -90,7 +90,7 @@ export function compare(here: Item[], there: Kept[]) {
     up: here.filter(i => counts(i) && i.at > (kept.get(i.id)?.at ?? 0)),
     down: there.flatMap(k => {
       const i = mine.get(k.id);
-      return i && k.at > i.at ? [{ ...i, ...k, note: i.note }] : [];
+      return i && k.at > i.at ? [{ ...i, ...k, note: i.note, version: i.version }] : [];
     }),
     missing: there.filter(k => !mine.has(k.id))
   };

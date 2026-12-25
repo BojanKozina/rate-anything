@@ -48,7 +48,7 @@ export function AddonSettings({ say }: { say: (text: string) => void }) {
         <div className={GROUP_ROW}>
           <RowText t="Back up your ratings" d={sure
             ? 'This deletes the copy on your account. Ratings on this computer stay.'
-            : 'Which title, your stars, status, date and heart, saved to your account. Notes and titles you typed in stay on this computer.'} />
+            : 'Which title, your stars, status, date and heart, saved to your account. Notes, which version you own and titles you typed in stay on this computer.'} />
           {sure ? (
             <span className="flex gap-2.5">
               <button type="button" autoFocus onClick={() => setSure(false)} className={EDGE}>Keep it</button>

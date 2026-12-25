@@ -45,6 +45,21 @@ export function figuresOf(facts: Fact[]) {
   return figures.length > 2 ? { figures, rest } : { figures: [], rest: facts };
 }
 
+/** "€12.40" for everything with the status the author picked, or null when nothing there has a number. */
+export function totalOf({ total, statuses }: Addon, shelf: Item[]): string | null {
+  if (!total) return null;
+  let sum = 0;
+  let sign: string | null = null;
+  for (const i of shelf) {
+    if (i.status !== statuses.indexOf(total.status)) continue;
+    const m = /^([^\d\s]{0,3}) ?(\d[\d,]*(?:\.\d+)?)/.exec(i.facts.find(f => f.label === total.fact)?.value ?? '');
+    if (!m || (sign !== null && m[1] !== sign)) continue; // euros and dollars don't add up
+    sign = m[1];
+    sum += Number(m[2].replace(/,/g, ''));
+  }
+  return sign === null ? null : sign + sum.toLocaleString('en-GB', { minimumFractionDigits: sum % 1 ? 2 : 0, maximumFractionDigits: 2 });
+}
+
 export const NO_STATUS = 'none';
 export const inRoom = (i: Item, key: string) => (i.status === null ? NO_STATUS : String(i.status)) === key;
 

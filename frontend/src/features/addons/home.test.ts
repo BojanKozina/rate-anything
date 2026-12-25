@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import { checkAddon, NOTHING } from './contract';
 import type { Item } from './contract';
-import { beside, count, figuresOf, glow, luminance, one, roomsOf, shade, topOf, under } from './home';
+import { beside, count, figuresOf, glow, luminance, one, roomsOf, shade, topOf, totalOf, under } from './home';
 
 const file = { id: 'cars', name: 'Cars', about: 'x', icon: 'car', statuses: ['Dream car', 'Driven'], manual: true };
 const cars = checkAddon({ ...file, word: ['car', 'cars'], countBy: 'Country' });
@@ -54,5 +54,12 @@ it('counts and names what is there', () => {
   expect(under(from('a', 'Italy'))).toBe('Italy');
 });
 
-it.each([['one word', { word: ['car'] }], ['six starters', { starters: [...'abcdef'] }], ['an empty starter', { starters: [''] }], ['a list to count by', { countBy: ['x'] }]])(
+it('adds up what is owned, in one currency', () => {
+  const shop = checkAddon({ ...file, total: { word: 'Worth', fact: 'Price', status: 'Driven' } });
+  const at = (id: string, value: string, status = 1) => item(id, { status, facts: [{ label: 'Price', value }] });
+  expect(totalOf(shop, [at('a', '€0.10'), at('b', '€1,200.35'), at('c', '$9'), at('d', '€50', 0), item('e', { status: 1 })])).toBe('€1,200.45');
+  expect([totalOf(shop, []), totalOf(cars, [at('a', '€1')])]).toEqual([null, null]);
+});
+
+it.each([['one word', { word: ['car'] }], ['six starters', { starters: [...'abcdef'] }], ['an empty starter', { starters: [''] }], ['a list to count by', { countBy: ['x'] }], ['art outside the picture', { art: [50, 0, 60, 50] }], ['a total of a status it lacks', { total: { word: 'Worth', fact: 'Price', status: 'Sold' } }]])(
   'refuses %s', (_, wrong) => expect(() => checkAddon({ ...file, ...wrong })).toThrow());

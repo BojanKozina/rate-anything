@@ -1,0 +1,24 @@
+/* Light on a shiny card. --mx and --my (0 to 1) say where the light is; the art window comes in as --a*. */
+.foil { position: relative; display: block; isolation: isolate; border-radius: var(--radius-control); --mx: 0.32; --my: 0.28; transform: perspective(900px) rotateX(calc((0.5 - var(--my)) * var(--tilt, 0deg))) rotateY(calc((var(--mx) - 0.5) * var(--tilt, 0deg))); transition: transform 0.35s ease-out; }
+.foil > i { position: absolute; inset: 0; pointer-events: none; border-radius: inherit; }
+.foil > .art { inset: var(--at) var(--ar) var(--ab) var(--al); border-radius: 0; }
+
+/* the soft spot of light every shiny has */
+.foil > .glare { mix-blend-mode: soft-light; background: radial-gradient(circle at calc(var(--mx) * 100%) calc(var(--my) * 100%), rgba(255, 255, 255, 0.85), rgba(255, 255, 255, 0) 55%); }
+
+.foil .shimmer { mix-blend-mode: color-dodge; opacity: 0.55; background: linear-gradient(115deg, transparent 20%, #3d6f8f 36%, #8a5a9a 46%, #9a8a4a 54%, #3f8a6a 64%, transparent 80%); background-size: 260% 260%; background-position: calc(var(--mx) * 100%) calc(var(--my) * 100%); }
+.foil .prism { mix-blend-mode: color-dodge; opacity: 0.62;
+  background: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.34) 0 1px, transparent 1px 5px), repeating-linear-gradient(-45deg, rgba(255, 255, 255, 0.34) 0 1px, transparent 1px 5px), linear-gradient(115deg, #7a2f4f, #8a6a2f, #2f7a55, #2f5f8a, #6a3f8a, #7a2f4f);
+  background-size: auto, auto, 280% 280%; background-position: 0 0, 0 0, calc(var(--mx) * 100%) calc(var(--my) * 100%); background-blend-mode: overlay; }
+.foil .rainbow { mix-blend-mode: color-dodge; opacity: 0.6;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.5) 0.7px, transparent 1.2px), linear-gradient(120deg, #8a2f5f, #8a6a2f 18%, #3f8a4f 36%, #2f7a8a 54%, #4f3f9a 72%, #8a2f7a 90%, #8a2f5f);
+  background-size: 7px 7px, 240% 240%; background-position: 0 0, calc(var(--mx) * 100%) calc(var(--my) * 100%); background-blend-mode: overlay; }
+.foil .pale { backdrop-filter: grayscale(0.92) contrast(1.1) brightness(1.28); background: linear-gradient(115deg, rgba(205, 225, 245, 0.05) 25%, rgba(225, 235, 255, 0.5) 45%, rgba(190, 215, 230, 0.12) 60%, rgba(235, 225, 250, 0.35) 78%); background-size: 260% 260%; background-position: calc(var(--mx) * 100%) calc(var(--my) * 100%); }
+/* everything but the art */
+.foil .frame { mix-blend-mode: hard-light; opacity: 0.6; background: linear-gradient(115deg, #8a5f16 10%, #d9a93a 32%, #fff0b8 47%, #c8922a 60%, #7d5412 88%); background-size: 240% 240%; background-position: calc(var(--mx) * 100%) calc(var(--my) * 100%);
+  clip-path: polygon(evenodd, 0 0, 100% 0, 100% 100%, 0 100%, 0 0, var(--al) var(--at), calc(100% - var(--ar)) var(--at), calc(100% - var(--ar)) calc(100% - var(--ab)), var(--al) calc(100% - var(--ab)), var(--al) var(--at)); }
+/* dark letters turn gold or silver; the strip behind them is lighter than these colours, so it stays as it is */
+.foil > .name { inset: calc(var(--at) * 0.24) calc(var(--ar) + 7%) calc(100% - var(--at) * 0.58) var(--al); border-radius: 0; mix-blend-mode: lighten; background: linear-gradient(100deg, #7d4f00, #a87208 calc(var(--mx) * 100%), #7d4f00); }
+.foil > .name.silver { background: linear-gradient(100deg, #565d70, #7f88a0 calc(var(--mx) * 100%), #565d70); }
+
+@media (prefers-reduced-motion: reduce) { .foil { transform: none; } }
