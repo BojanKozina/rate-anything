@@ -113,3 +113,14 @@ test('Back goes one title at a time, then to where the first one was opened from
   await click('Back to discover');
   expect(box.textContent).toBe('The map');
 });
+
+test('a title goes on the shelf first, then its status opens and the button is for the review', async () => {
+  await show();
+  expect(button('Not on your shelf').disabled).toBe(true);
+  expect(button('Write a review')).toBeUndefined();
+  await click('Add to shelf');
+  expect(shelf.mock.calls.map(c => c[2])).toEqual([{ status: 'not_started' }]);
+  expect(button('Want to play').disabled).toBe(false);
+  expect(button('Add to shelf')).toBeUndefined();
+  expect(button('Write a review').disabled).toBe(false);
+});

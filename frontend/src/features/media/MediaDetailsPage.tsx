@@ -612,65 +612,71 @@ function Details({ type }: { type: MediaType }) {
                 )}
               </div>
 
-              <div className="flex flex-wrap items-center gap-3.5 pb-[18px] pt-6.5">
-                <StatusMenu
-                  value={status}
-                  type={type}
-                  disabled={!shelvable}
-                  onPick={s => (s === STATUS.finished ? setAsking({}) : void patchMine({ status: s }))}
-                  onRemove={shelved ? () => setConfirming(true) : undefined}
-                />
-                <span className="flex items-center gap-2.5" title={shelvable ? undefined : `It is not out yet, so there is no ${type} to rate`}>
-                  <StarPicker
-                    label="Your rating"
-                    value={rating}
-                    onPick={pickRating}
-                    onHover={setPeek}
-                    size={36}
-                    gap={10}
-                    box="h-12"
-                    disabled={!shelvable}
+              {/* measured on the row itself: its width does not follow the window's */}
+              <div className="@container">
+                <div className="flex flex-wrap items-center gap-3.5 pb-[18px] @min-[822px]:@max-[975px]:gap-3 pt-6.5">
+                  <StatusMenu
+                    value={status}
+                    type={type}
+                    disabled={!shelved}
+                    onPick={s => (s === STATUS.finished ? setAsking({}) : void patchMine({ status: s }))}
+                    onRemove={shelved ? () => setConfirming(true) : undefined}
                   />
-                  <b className="min-w-7.5 text-[20px] tabular-nums text-gold">{(shelvable && peek) || rating || ''}</b>
-                </span>
-                <button
-                  type="button"
-                  aria-pressed={!!game.mine?.favourited}
-                  aria-label={game.mine?.favourited ? 'Remove from favourites' : 'Add to favourites'}
-                  onClick={() => void toggleFav(!game.mine?.favourited)}
-                  disabled={!shelvable}
-                  className={`${EDGE} hover:[&_svg]:text-coral ${game.mine?.favourited ? '!border-coral bg-[#4a2224] text-[#ffb3b3]' : ''}`}
-                >
-                  <span className="relative">
-                    <Heart
-                      size={18}
-                      on={game.mine?.favourited}
-                      className={`${game.mine?.favourited ? 'text-coral' : ''} ${pop ? 'motion-safe:animate-[favPop_.45s_ease-out]' : ''}`}
+                  <span className="flex items-center gap-2.5" title={shelvable ? undefined : `It is not out yet, so there is no ${type} to rate`}>
+                    <StarPicker
+                      label="Your rating"
+                      value={rating}
+                      onPick={pickRating}
+                      onHover={setPeek}
+                      size={36}
+                      gap={10}
+                      box="h-12"
+                      disabled={!shelvable}
                     />
-                    {pop && (
-                      <span aria-hidden className="motion-reduce:hidden">
-                        {Array.from({ length: 8 }, (_, i) => (
-                          <i key={i} className="fav-ray" style={{ '--a': `${i * 45}deg` } as React.CSSProperties} />
-                        ))}
-                      </span>
-                    )}
+                    <b className="min-w-7.5 text-[20px] tabular-nums text-gold">{(shelvable && peek) || rating || ''}</b>
                   </span>
-                  {game.mine?.favourited ? 'Favourite' : 'Add to favourites'}
-                </button>
-
-                <span className="flex items-center gap-2.5 min-[1181px]:ml-auto">
                   <button
                     type="button"
-                    onClick={() => navigate(`/discover?view=tv&seed=${mediaId}`, { state: { tuneSeedTitle: game.name } })}
-                    className={EDGE}
+                    aria-pressed={!!game.mine?.favourited}
+                    aria-label={game.mine?.favourited ? 'Remove from favourites' : 'Add to favourites'}
+                    title={game.mine?.favourited ? 'Remove from favourites' : 'Add to favourites'}
+                    onClick={() => void toggleFav(!game.mine?.favourited)}
+                    disabled={!shelvable}
+                    className={`${EDGE} @min-[822px]:@max-[975px]:!px-2.5 hover:[&_svg]:text-coral ${game.mine?.favourited ? '!border-coral bg-[#4a2224] text-[#ffb3b3]' : ''}`}
                   >
-                    Tune Taste TV
+                    <span className="relative">
+                      <Heart
+                        size={18}
+                        on={game.mine?.favourited}
+                        className={`${game.mine?.favourited ? 'text-coral' : ''} ${pop ? 'motion-safe:animate-[favPop_.45s_ease-out]' : ''}`}
+                      />
+                      {pop && (
+                        <span aria-hidden className="motion-reduce:hidden">
+                          {Array.from({ length: 8 }, (_, i) => (
+                            <i key={i} className="fav-ray" style={{ '--a': `${i * 45}deg` } as React.CSSProperties} />
+                          ))}
+                        </span>
+                      )}
+                    </span>
+                    {/* only the heart where the words would push the last buttons onto a second line */}
+                    <span className="@min-[822px]:@max-[975px]:hidden">{game.mine?.favourited ? 'Favourite' : 'Add to favourites'}</span>
                   </button>
-                  {shelved && <MoreMenu userId={userId} mediaId={mediaId} onLeave={() => openLeave({ media: { id: mediaId, title: game.name, type, cover } })} onRemove={() => setConfirming(true)} />}
-                  <button type="button" onClick={() => write?.()} disabled={!write} className={CORAL}>
-                    {!shelvable ? out.label : myReview ? 'Edit review' : 'Write a review'}
-                  </button>
-                </span>
+  
+                  <span className="flex items-center gap-2.5 @min-[822px]:ml-auto">
+                    <button
+                      type="button"
+                      onClick={() => navigate(`/discover?view=tv&seed=${mediaId}`, { state: { tuneSeedTitle: game.name } })}
+                      className={EDGE}
+                    >
+                      Tune Taste TV
+                    </button>
+                    {shelved && <MoreMenu userId={userId} mediaId={mediaId} onLeave={() => openLeave({ media: { id: mediaId, title: game.name, type, cover } })} onRemove={() => setConfirming(true)} />}
+                    {/* one button, two steps: onto the shelf first, then what you thought of it */}
+                    <button type="button" onClick={() => (shelved || myReview ? write?.() : void patchMine({ status: STATUS.notStarted }))} disabled={!write} className={CORAL}>
+                      {!shelvable ? out.label : myReview ? 'Edit review' : shelved ? 'Write a review' : 'Add to shelf'}
+                    </button>
+                  </span>
+                </div>
               </div>
 
               {(scored || status === STATUS.finished) && (
@@ -756,7 +762,7 @@ function Details({ type }: { type: MediaType }) {
               more={game.moreReviews}
               composer={form}
               onMore={() => void loadOlderReviews()}
-              onWrite={write}
+              onWrite={shelved || myReview ? write : null}
               onChanged={() => void load(userId)}
             />
           </div>
@@ -1264,7 +1270,7 @@ function StatusMenu({ value, type, onPick, onRemove, disabled, options, small }:
         className={`${EDGE} !px-3.5 ${small ? 'h-8 rounded-control' : ''}`}
       >
         <span className="h-2 w-2 rounded-[2px]" style={{ background: value ? STATUS_META[value].dot : 'rgba(244,239,234,.25)' }} />
-        {value ? statusLabel(value, type) : 'Add to shelf'}
+        {value ? statusLabel(value, type) : 'Not on your shelf'}
         <ChevronDown size={12} />
       </button>
       {open && (
