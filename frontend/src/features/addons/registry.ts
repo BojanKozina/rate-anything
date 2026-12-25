@@ -1,7 +1,7 @@
 /**
  * The list of accepted add-ons, a repo of its own so changing it never needs an app release.
  * An entry without `repo` is one of ours and sits beside the list. Anyone else's names the
- * repo and one exact version of it, or a branch once its author is verified; the websites it
+ * repo and one exact version of it, or a branch once its author is trusted; the websites it
  * may reach are the ones in the entry, so a new one always has to be accepted first.
  */
 import { checkAddon } from './contract';
@@ -14,9 +14,16 @@ export const MAKE_ONE = 'https://github.com/BojanKozina/rate-anything-addons#rea
 const CODE_MAX = 200_000;
 const FRESH_MS = 10 * 60_000;
 
-export type Badge = 'official' | 'verified' | 'checked' | 'link' | 'local';
+export type Badge = 'official' | 'trusted' | 'verified' | 'link' | 'local';
 /** Where one came from, and so where its next version is. */
-export type Offer = { addon: Addon; base: string; badge: Badge; code?: string };
+export type Offer = {
+  addon: Addon;
+  base: string;
+  badge: Badge;
+  code?: string;
+  /** The pictures that came along with files, as data: addresses. */
+  files?: Record<string, string>;
+};
 /** In place of an address, for one that came as files and brought its script along. */
 const FILES = 'file:';
 export type Listing = { offers: Offer[]; blocked: Map<string, string> };
@@ -28,7 +35,7 @@ async function read(address: string): Promise<string> {
   } catch {
     throw new Error('Could not reach it. Check your connection and try again.');
   }
-  if (r.status === 404) throw new Error('There is no add-on there.');
+  if (r.status === 404) throw new Error('There’s no add-on at that link. Check it and try again.');
   if (r.status === 403 && address.startsWith('https://api.github.com/')) throw new Error('GitHub allows 60 look-ups an hour from one connection, and yours are used up. Try again in an hour, or download its addon.json and addon.js and choose “From files”.');
   if (!r.ok) throw new Error(`Could not read it (${r.status}). Try again in a moment.`);
   return r.text();
@@ -50,12 +57,12 @@ const raw = (repo: string, ref: string, path: string) => `https://raw.githubuser
 type Entry = { id: string; base: string; badge: Badge; hosts: string[] | null };
 /** The entry, or null for one that breaks the list's own rules. */
 export function readEntry(e: unknown): Entry | null {
-  const { id, path, repo, ref, verified, hosts } = (e ?? {}) as Record<string, unknown>;
+  const { id, path, repo, ref, trusted, hosts } = (e ?? {}) as Record<string, unknown>;
   if (typeof id !== 'string' || id.includes('.') || typeof path !== 'string' || (path && !PATH.test(path))) return null;
   if (repo === undefined) return path ? { id, base: new URL(`${path}/`, LIST).href, badge: 'official', hosts: null } : null;
   if (typeof repo !== 'string' || !REPO.test(repo) || typeof ref !== 'string' || !Array.isArray(hosts)) return null;
-  if (verified === true ? !PATH.test(ref) : !SHA.test(ref)) return null;
-  return { id, base: raw(repo, ref, path), badge: verified === true ? 'verified' : 'checked', hosts: hosts.map(String) };
+  if (trusted === true ? !PATH.test(ref) : !SHA.test(ref)) return null;
+  return { id, base: raw(repo, ref, path), badge: trusted === true ? 'trusted' : 'verified', hosts: hosts.map(String) };
 }
 
 async function offerOf(e: Entry): Promise<Offer> {
@@ -156,14 +163,31 @@ export async function fromLink(text: string): Promise<Offer> {
 
 /** The two files, downloaded by hand. Nothing says whose they are, so they all share one owner. */
 export async function fromFiles(files: File[]): Promise<Offer> {
-  const find = (end: string) => files.find(f => f.name.toLowerCase().endsWith(end));
-  const [settings, script] = [find('.json'), find('.js')];
-  if (!settings) throw new Error('Choose its addon.json, together with addon.js if it has one.');
-  if (files.some(f => f.size > CODE_MAX)) throw new Error('That file is too big for an add-on.');
+  // a folder can hold other files, such as package.json
+  const find = (name: string, end: string) => files.find(f => f.name.toLowerCase() === name) ?? files.find(f => f.name.toLowerCase().endsWith(end));
+  const [settings, script] = [find('addon.json', '.json'), find('addon.js', '.js')];
+  if (!settings) throw new Error('There’s no addon.json in that folder, so it isn’t an add-on. Try another one.');
+  if (settings.size > CODE_MAX || (script?.size ?? 0) > CODE_MAX) throw new Error('That file is too big for an add-on.');
   const addon = under('file', parse(await settings.text()));
   if (addon.hosts.length && !script) throw new Error('This add-on has a script too. Choose addon.json and addon.js together.');
-  return { addon, base: FILES, badge: 'link', code: await script?.text() ?? '' };
+  const pictures = await Promise.all(addon.showcase.map(async p => {
+    const f = files.find(f => f.name === p.split('/').pop());
+    if (f && f.size > SHOWN_MAX) throw new Error(`${f.name} is too big: a picture in the showcase can have up to 300 KB.`);
+    return f ? [[p, await dataUrl(f)] as const] : [];
+  }));
+  return { addon, base: FILES, badge: 'link', code: await script?.text() ?? '', files: Object.fromEntries(pictures.flat()) };
 }
+const SHOWN_MAX = 300_000;
+const dataUrl = (f: File) => new Promise<string>((ok, no) => {
+  const r = new FileReader();
+  r.onload = () => ok(r.result as string);
+  r.onerror = () => no(r.error);
+  r.readAsDataURL(f);
+});
+
+/** Where the pictures beside its name are. One that lies next to addon.json comes from the same place as that. */
+export const showcaseOf = ({ addon, base, files }: Offer) =>
+  addon.showcase.flatMap(p => (p.startsWith('https:') ? p : base === FILES ? files?.[p] ?? [] : base + p));
 
 /** For authors: straight from their own computer, and nowhere else. */
 export async function fromComputer(address: string): Promise<Offer> {

@@ -120,13 +120,13 @@ describe('the backup', () => {
 describe('the list', () => {
   const sha = 'a'.repeat(40);
   const theirs = { id: 'x', repo: 'me/thing', path: '', ref: sha, hosts: ['a.com'] };
-  it('takes ours, a fixed version, or a verified branch', () => {
+  it('takes ours, a fixed version, or a trusted author’s branch', () => {
     expect(readEntry({ id: 'cars', path: 'addons/cars' })?.badge).toBe('official');
-    expect(readEntry(theirs)).toMatchObject({ badge: 'checked', base: `https://raw.githubusercontent.com/me/thing/${sha}/` });
-    expect(readEntry({ ...theirs, ref: 'main', verified: true })?.badge).toBe('verified');
+    expect(readEntry(theirs)).toMatchObject({ badge: 'verified', base: `https://raw.githubusercontent.com/me/thing/${sha}/` });
+    expect(readEntry({ ...theirs, ref: 'main', trusted: true })?.badge).toBe('trusted');
   });
   it.each([
-    ['a branch without verified', { ref: 'main' }], ['no websites', { hosts: undefined }], ['a path that climbs out', { path: '../other' }],
+    ['a branch without trusted', { ref: 'main' }], ['no websites', { hosts: undefined }], ['a path that climbs out', { path: '../other' }],
     ['a repo that is not one', { repo: 'me/thing/../../x' }], ['an id that poses as a link one', { id: 'a.b' }]
   ])('refuses %s', (_, wrong) => expect(readEntry({ ...theirs, ...wrong })).toBeNull());
   it('reads GitHub links', () => {

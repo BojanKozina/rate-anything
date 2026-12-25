@@ -13,13 +13,23 @@ export const NOT_SAVED = 'Could not save that on this computer. Try again.';
 
 export const BADGE: Record<Badge, [string, string]> = {
   official: ['Official', 'Made by RateAnything'],
-  verified: ['Verified', 'By an author we trust; updates arrive on their own'],
-  checked: ['Checked', 'We read this version before it was accepted'],
+  trusted: ['Trusted', 'By an author we know well. Their updates arrive on their own'],
+  verified: ['Verified', 'By someone else. We read this version before it was accepted'],
   link: ['Not checked', 'It isn’t on our list. Nobody at RateAnything has looked at it'],
   local: ['Yours', 'Loaded from this computer']
 };
-export const BadgeTag = ({ badge }: { badge: Badge }) => (
-  <span title={BADGE[badge][1]} className={`rounded-md border px-2 py-0.5 text-[12px] font-bold ${badge === 'link' ? 'border-coral-soft/50 text-coral-soft' : 'border-ink/20 text-ink/72'}`}>
+const SIGN: Record<Badge, React.ReactNode> = {
+  official: <><circle cx="12" cy="12" r="11" fill="currentColor" stroke="none" /><path d="M7.2 12.4l3.3 3.3 6.3-7" stroke="var(--color-ground)" strokeWidth="2.6" /></>,
+  trusted: <path d="M1.8 12.8l4.4 4.4L15 7.2M11 16.2l1 1L22 7.2" />,
+  verified: <path d="M4.5 12.8l4.9 4.9L19.5 6.8" />,
+  link: <><circle cx="12" cy="12" r="10" /><path d="M12 7v6M12 16.8v.1" /></>,
+  local: <path d="M4.5 12.8l4.9 4.9L19.5 6.8" />
+};
+/** A small sign and a word. */
+export const BadgeTag = ({ badge, big }: { badge: Badge; big?: boolean }) => (
+  <span title={BADGE[badge][1]} className={`whitespace-nowrap ${big ? 'text-[19px] font-extrabold tracking-[-0.01em]' : 'font-bold'} ${badge === 'link' ? 'text-[#ffb4a8]' : 'text-ink'}`}>
+    <svg aria-hidden viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"
+         className={`inline-block ${big ? 'mr-2.5 size-6 align-[-5px]' : 'mr-1.75 size-[17px] align-[-2.5px]'}`}>{SIGN[badge]}</svg>
     {BADGE[badge][0]}
   </span>
 );

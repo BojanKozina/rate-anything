@@ -62,7 +62,8 @@ const under = (...parts: string[]) => IDBKeyRange.bound(parts, [...parts, []]);
 const readRow = (r: Record<string, unknown>): Installed[] => {
   try {
     if (typeof r.code !== 'string' || typeof r.base !== 'string') return [];
-    return [{ addon: checkAddon(r.addon), code: r.code, base: r.base, badge: r.badge as Installed['badge'], on: r.on === true, off: typeof r.off === 'string' ? r.off : null }];
+    return [{ addon: checkAddon(r.addon), code: r.code, base: r.base, badge: r.badge as Installed['badge'], on: r.on === true, off: typeof r.off === 'string' ? r.off : null,
+      ...(r.files ? { files: Object.fromEntries(Object.entries(r.files).filter(([, v]) => typeof v === 'string' && v.startsWith('data:image/'))) } : {}) }];
   } catch { return []; }
 };
 

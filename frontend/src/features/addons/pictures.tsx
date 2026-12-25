@@ -15,7 +15,7 @@ export const clearPictures = () => bridge()!.call!<boolean>('pictures_clear', []
 
 /** Through the app's own folder, which downloads each picture once. */
 export const kept = (addon: Addon, src: string | null) =>
-  src && keepsPictures() ? `rapic://p/${addon.id}?${encodeURIComponent(src)}` : src;
+  src?.startsWith('https:') && keepsPictures() ? `rapic://p/${addon.id}?${encodeURIComponent(src)}` : src;
 
 const ASPECT: Record<Addon['shape'], string> = { portrait: 'aspect-[11/16]', square: 'aspect-square', wide: 'aspect-3/2' };
 

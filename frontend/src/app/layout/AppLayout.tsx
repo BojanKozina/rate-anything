@@ -35,6 +35,15 @@ export default function AppLayout() {
     window.addEventListener('contextmenu', on);
     return () => window.removeEventListener('contextmenu', on);
   }, []);
+  // a file let go anywhere would open in place of the app
+  useEffect(() => {
+    const on = (e: DragEvent) => {
+      if (e.dataTransfer?.types.includes('Files')) e.preventDefault();
+    };
+    window.addEventListener('dragover', on);
+    window.addEventListener('drop', on);
+    return () => { window.removeEventListener('dragover', on); window.removeEventListener('drop', on); };
+  }, []);
   const net = useNet();
   const navigate = useNavigate();
   const status = useAppStatus();

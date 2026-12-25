@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router';
-import { HugeiconsIcon } from '@hugeicons/react';
 import { HiddenRail } from '@/components/HiddenRail';
+import { ChevronDown } from '@/components/icons';
+import { closeOnFocusOut, useMenu } from '@/components/overlay';
 import { ServerError } from '@/components/errors/pages';
 import { errText } from '@/features/library/api';
 import { CORAL, EDGE } from '@/features/media/parts';
@@ -10,19 +11,20 @@ import { Modal, TITLE } from '@/features/profile/safetyUi';
 import { download } from '@/features/settings/api';
 import { getPreviousRoute } from '@/lib/lastRoute';
 import { toFile } from './contract';
-import type { Addon } from './contract';
 import { shade } from './home';
-import { ICON } from './icons';
-import { InstallFrom } from './InstallFrom';
-import { BadgeTag, reaches, useSaying } from './parts';
-import { Picture } from './pictures';
-import { MAKE_ONE, fetchList, install, refresh } from './registry';
+import { BIG, InstallAnother, SIDE, glide } from './InstallAnother';
+import { BADGE, BadgeTag, reaches, useSaying } from './parts';
+import { fetchList, install, refresh, showcaseOf } from './registry';
 import type { Offer } from './registry';
 import { dropAll, installed, itemsOf, uninstall, useStored } from './store';
+import { Wall } from './Wall';
 
-/** How many pictures fit beside its name, by their shape. */
-const SHOWN: Record<Addon['shape'], number> = { portrait: 5, square: 4, wide: 3 };
-const LINK = 'cursor-pointer text-[14px] font-bold text-ink/80 transition-colors hover:text-ink';
+/** Whose "Not checked" was hidden, on this computer. */
+const QUIET = 'ra:addons:quiet';
+const readQuiet = (): string[] => {
+  try { const v: unknown = JSON.parse(localStorage.getItem(QUIET) ?? '[]'); return Array.isArray(v) ? v.map(String) : []; } catch { return []; }
+};
+type Ask = { title: string; text: string; keep: string; act: string; go: () => void };
 
 /** Every add-on there is, and which ones this account has here. */
 export default function AddonsPage() {
@@ -31,10 +33,11 @@ export default function AddonsPage() {
   const [listError, setListError] = useState('');
   const [round, setRound] = useState(0);
   const { say, setSay, fail } = useSaying();
-  /** The one whose ratings are about to be deleted, and the one being installed. */
-  const [asking, setAsking] = useState('');
+  const [asking, setAsking] = useState<Ask | null>(null);
   const [busy, setBusy] = useState('');
-  const [removing, setRemoving] = useState<{ o: Offer; count: number } | null>(null);
+  /** Removed during this visit: those stay in the list, to put back. */
+  const [gone, setGone] = useState<string[]>([]);
+  const [quiet, setQuiet] = useState(readQuiet);
   const { data: mine, failed, retry } = useStored(async () => {
     const rows = await installed();
     return Promise.all(rows.map(async r => {
@@ -58,140 +61,177 @@ export default function AddonsPage() {
 
   if (failed) return <ServerError onRetry={async () => { retry(); return false; }} />;
 
+  const hush = (id: string, on: boolean) => {
+    const next = [...quiet.filter(q => q !== id), ...(on ? [id] : [])];
+    setQuiet(next);
+    localStorage.setItem(QUIET, JSON.stringify(next));
+  };
   // one that isn't on the list still shows for whoever has it, or its ratings could not be reached
-  const list: Offer[] = [...(offered ?? []), ...(mine ?? []).filter(m => (m.on || m.count > 0) && !offered?.some(o => o.addon.id === m.addon.id))];
+  const list: Offer[] = [...(offered ?? []), ...(mine ?? []).filter(m => (m.on || m.count > 0 || gone.includes(m.addon.id)) && !offered?.some(o => o.addon.id === m.addon.id))];
+  const added = (o: Offer) => {
+    hush(o.addon.id, false);
+    setGone(g => g.filter(id => id !== o.addon.id));
+    setSay({ text: `${o.addon.name} is under More in the top bar` });
+  };
   const add = async (o: Offer) => {
     setBusy(o.addon.id);
-    try {
-      await install(o);
-      setSay({ text: `${o.addon.name} is under More in the top bar` });
-    } catch (e) { fail(e); }
+    try { await install(o); added(o); } catch (e) { fail(e); }
     setBusy('');
   };
 
   return (
-    <div className="min-h-full bg-ground text-ink">
+    <div className="min-h-full bg-ground text-ink" style={{ '--x': SIDE } as React.CSSProperties}>
       <HiddenRail label="Back" onBack={() => {
         // an add-on's Back leads here, so going back into it would be a circle
         const from = getPreviousRoute();
         if (from && !from.startsWith('/addons')) navigate(-1);
         else navigate('/home');
       }} />
-      <div className="px-12 pt-6.5 min-[1180px]:px-[max(64px,calc((100vw-1500px)/2))] min-[1180px]:pt-11">
-        <div className="flex items-start justify-between gap-6">
+      <header className="flex items-start justify-between gap-5 px-(--x) pb-8 pt-9 min-[1101px]:gap-8 min-[1101px]:pb-11 min-[1101px]:pt-13">
+        <div>
           {/* far bigger than the names below, or it reads as one more add-on */}
-          <h1 className="-ml-1 text-[80px] font-extrabold leading-[0.95] tracking-[-0.045em] min-[1180px]:text-[128px]">Add-ons</h1>
-          <button type="button" onClick={() => navigate('/settings/addons')} className={`${EDGE} mt-3 shrink-0`}>Add-on settings</button>
-        </div>
-        <p className="mb-9 mt-5 max-w-[62ch] text-lead text-ink/72">
-          More things to rate, made by other people. What you rate there is only for you: friends don’t see it and Discover doesn’t use it.
-        </p>
-
-        {listError && (
-          <p role="alert" className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-1 text-body text-coral-soft">
-            The list of add-ons can’t be shown. {listError}
-            <button type="button" onClick={() => setRound(r => r + 1)} className="cursor-pointer font-bold text-ink underline underline-offset-4">Try again</button>
+          <h1 className="-ml-[3px] text-[clamp(60px,6.4vw,112px)] font-extrabold leading-[0.95] tracking-[-0.045em]">Add-ons</h1>
+          <p className="mt-4.5 max-w-[36em] text-[17px] leading-[1.5] text-ink/82">
+            More things to rate, made by other people. What you rate there is only for you: friends don’t see it and Discover doesn’t use it.
           </p>
-        )}
-        {!offered && !list.length && <p role="status" className="border-t border-ink/10 py-6 text-body text-ink/72">Loading the list…</p>}
-      </div>
+        </div>
+        <div className="flex shrink-0 gap-2.5 pt-2">
+          <button type="button" className={`${EDGE} ${BIG}`} onClick={() => {
+            glide(document.getElementById('install-another'), 'start');
+            document.getElementById('addon-link')?.focus({ preventScroll: true });
+          }}>Install another</button>
+          <button type="button" onClick={() => navigate('/settings/addons')} className={`${EDGE} ${BIG}`}>Add-on settings</button>
+        </div>
+      </header>
+
+      {listError && (
+        <p role="alert" className="mb-6 flex flex-wrap items-center gap-x-4 gap-y-1 px-(--x) text-body text-coral-soft">
+          The list of add-ons can’t be shown. {listError}
+          <button type="button" onClick={() => setRound(r => r + 1)} className="cursor-pointer font-bold text-ink underline underline-offset-4">Try again</button>
+        </p>
+      )}
+      {!offered && !list.length && <p role="status" className="px-(--x) py-6 text-body text-ink/72">Loading the list…</p>}
+
       <ul>
         {list.map(o => {
           const { addon: a, badge } = o;
           const has = mine?.find(m => m.addon.id === a.id);
           const count = has?.count ?? 0;
-          const ratings = `${count} saved ${count === 1 ? 'title' : 'titles'}`;
-          const opens = !!has?.on && has.off == null;
-          const pictures = [...new Set([...(has?.pictures ?? []), ...a.groups.flatMap(g => g.picture ?? [])])].slice(0, SHOWN[a.shape]);
+          const titles = `${count} saved title${count === 1 ? '' : 's'}`;
+          const on = !!has?.on;
+          const opens = on && has.off == null;
+          const removed = !on && gone.includes(a.id);
+          const hidden = on && badge === 'link' && quiet.includes(a.id);
+          const open = () => navigate(`/addons/${a.id}`);
+          // its own choice first, else what is on the shelf and what there is to browse
+          const own = showcaseOf(o);
+          const pictures = own.length ? own : [...new Set([...(has?.pictures ?? []), ...a.groups.flatMap(g => g.picture ?? [])])];
+          const items: Choice[] = [
+            ...(has && count ? [
+              { label: `Export ${titles}`, go: () => void itemsOf(has).then(i => download(`rateanything-${a.id}.json`, toFile(has.addon, i), 'application/json')).catch(fail) },
+              { label: `Delete ${titles}`, go: () => setAsking({
+                title: `Delete your ${titles}?`,
+                text: `${count === 1 ? 'Its rating, note and dates go too, and you can’t get it back.' : 'Their ratings, notes and dates go too, and you can’t get them back.'}${on ? ` ${a.name} stays installed.` : ''}`,
+                keep: count === 1 ? 'Keep it' : 'Keep them', act: 'Delete',
+                go: () => void dropAll(a.id).then(() => setSay({ text: `${a.name}: ${titles} deleted` }), fail)
+              }) }
+            ] : []),
+            ...(hidden ? [{ label: 'Show the warning again', go: () => hush(a.id, false) }] : []),
+            ...(on ? [{ label: 'Remove this add-on', go: () => setAsking({
+              title: `Remove ${a.name}?`,
+              text: `It leaves the More menu and its pages stop opening.${count ? ` Your saved ${count === 1 ? 'title is' : 'titles are'} kept for when you install it again.` : ''}`,
+              keep: 'Keep it', act: 'Remove',
+              go: () => {
+                hush(a.id, false);
+                setGone(g => [...g, a.id]);
+                void uninstall(a.id).then(() => setSay({ text: `${a.name} removed` }), fail);
+              }
+            }) }] : [])
+          ];
           return (
-            <li key={a.id} style={{ background: `rgb(${shade(a.color).join(' ')})` }}
-                className="relative grid min-h-[236px] grid-cols-[minmax(0,1fr)_minmax(0,46%)] items-stretch overflow-hidden min-[1180px]:min-h-[290px]">
-              <div className="flex min-w-0 flex-col items-start justify-center py-7 pl-12 pr-8 min-[1180px]:pl-[max(64px,calc((100vw-1500px)/2))]">
-                <h2 className="text-[34px] font-extrabold leading-[1.02] tracking-[-0.03em] [overflow-wrap:break-word] min-[1180px]:text-[48px]">
-                  {opens ? <button type="button" onClick={() => navigate(`/addons/${a.id}`)} className="cursor-pointer text-left decoration-3 underline-offset-6 hover:underline">{a.name}</button> : a.name}
-                </h2>
-                <p className="mt-2.5 max-w-[52ch] text-pretty text-body leading-[1.5] text-ink/85 min-[1180px]:text-[17px]"><span className="mr-2.5 inline-block align-[1px]"><BadgeTag badge={badge} /></span>{a.about}</p>
-                {has?.off != null && <p className="mt-1.5 text-[14px] font-bold text-coral-soft">Switched off: {has.off || 'it broke the rules of the list.'}</p>}
-                <div className="mt-4.5 flex gap-2.5">
-                  {has?.on ? (
-                    <>
-                      {opens && <button type="button" aria-label={`Open ${a.name}`} onClick={() => navigate(`/addons/${a.id}`)} className={CORAL}>Open</button>}
-                      <button type="button" aria-label={`Remove ${a.name}`} onClick={() => setRemoving({ o, count })} className={EDGE}>Remove</button>
-                    </>
-                  ) : has?.off == null && (
-                    <button type="button" disabled={!mine || !!busy} aria-label={`Install ${a.name}`} onClick={() => void add(o)} className={CORAL}>{busy === a.id ? 'Installing…' : 'Install'}</button>
+            <li key={a.id} aria-label={a.name} style={{ '--row': `rgb(${shade(a.color).join(' ')})` } as React.CSSProperties}
+                className="group/row relative flex min-h-[244px] items-center bg-(--row) py-6 has-[[role=menu]]:z-10 min-[1101px]:min-h-[268px]">
+              <div className="relative z-2 w-[56vw] pl-(--x) min-[1101px]:w-[50vw]">
+                <h2 className="text-[clamp(36px,3.3vw,50px)] font-extrabold leading-[1.05] tracking-[-0.035em] [overflow-wrap:break-word]">{a.name}</h2>
+                <p className="mt-2 max-w-[29em] text-pretty text-[16px] leading-[1.45] text-ink/90 min-[1101px]:text-[17px]">{!hidden && <span className="mr-2.5"><BadgeTag badge={badge} /></span>}{a.about}</p>
+                {has?.off != null && <p className="mt-1 text-[16px] font-bold text-[#ffb4a8]">Switched off: {has.off || 'it broke the rules of the list.'}</p>}
+                {removed && <p role="status" className="mt-1 text-[16px] font-semibold min-[1101px]:text-[17px]">Removed.</p>}
+                <div className="mt-5 flex items-center gap-2.5">
+                  {opens && <button type="button" aria-label={`Open ${a.name}`} onClick={open} className={`${OPEN} ${BIG}`}>Open</button>}
+                  {!on && has?.off == null && <button type="button" autoFocus={removed} disabled={!mine || !!busy} aria-label={`Install ${a.name}`} onClick={() => void add(o)} className={`${OPEN} ${BIG}`}>{busy === a.id ? 'Installing…' : 'Install'}</button>}
+                  {items.length > 0 && <Manage name={a.name} items={items}><b className="block text-ink">{BADGE[badge][0]}</b>{BADGE[badge][1]}. {reaches(a)}.</Manage>}
+                  {on && badge === 'link' && !hidden && (
+                    <button type="button" aria-label={`Hide the warning on ${a.name}`} className={`${EDGE} ${BIG} border-transparent! px-3.5! text-[#ffb4a8] hover:border-[#ffb4a8]/55!`}
+                            onClick={e => {
+                              // this button goes away, so the keyboard goes on from Manage
+                              (e.currentTarget.parentElement?.querySelector('[aria-haspopup]') as HTMLElement | null)?.focus();
+                              hush(a.id, true);
+                              setSay({ text: 'Warning hidden. Manage still shows it.' });
+                            }}>Hide warning</button>
                   )}
                 </div>
-                <p className="mt-4 text-[14px] text-ink/72 [overflow-wrap:anywhere]">{reaches(a)}</p>
-                {has && count > 0 && (
-                  <p className="mt-1 flex min-h-6 flex-wrap items-center gap-x-4 text-[14px] text-ink/72">
-                    {asking === a.id ? (
-                      <>
-                        <span role="alert">Delete {ratings} for good, also from your backup?</span>
-                        <button type="button" autoFocus onClick={() => setAsking('')} className={LINK}>Keep them</button>
-                        <button type="button" onClick={() => { setAsking(''); void dropAll(a.id).then(() => setSay({ text: `${a.name}: ${ratings} deleted` }), fail); }} className={`${LINK} text-coral-soft! hover:underline`}>
-                          Delete
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <span>{ratings}</span>
-                        <button type="button" aria-label={`Export ${ratings} from ${a.name}`} className={LINK}
-                                onClick={() => void itemsOf(has).then(i => download(`rateanything-${a.id}.json`, toFile(has.addon, i), 'application/json')).catch(fail)}>Export</button>
-                        <button type="button" aria-label={`Delete ${ratings} in ${a.name}`} onClick={() => setAsking(a.id)} className={LINK}>Delete them</button>
-                      </>
-                    )}
-                  </p>
-                )}
               </div>
-              <div aria-hidden className="relative">
-                {pictures.length > 2 ? (
-                  // leaning and cut off by the band, like a shelf seen in passing
-                  <div className="absolute -inset-y-16 left-0 right-[-8%] flex rotate-6 items-center gap-3.5">
-                    {pictures.map((src, i) => (
-                      <span key={src} className="min-w-0 flex-1" style={{ translate: `0 ${i % 2 ? 26 : -26}px` }}>
-                        <Picture addon={a} src={src} /><Picture addon={a} src={pictures[(i + 2) % pictures.length]} className="mt-3.5" />
-                      </span>
-                    ))}
-                  </div>
-                ) : (
-                  <span className="absolute inset-0 flex items-center justify-center text-ink/45 *:size-[190px]"><HugeiconsIcon icon={ICON[a.icon]} strokeWidth={0.8} /></span>
-                )}
-              </div>
+              {!removed && <Wall addon={a} pictures={pictures} onOpen={opens ? open : undefined} />}
             </li>
           );
         })}
       </ul>
 
-      <div className="max-w-[1100px] px-12 pb-15 pt-9 min-[1180px]:ml-[max(64px,calc((100vw-1500px)/2))] min-[1180px]:px-0">
-        <section>
-          <h2 className="text-[20px] font-bold tracking-[-0.02em]">Install another one</h2>
-          <p className="mb-4 mt-1 text-body text-ink/72">
-            For an add-on that isn’t on the list. Paste its GitHub link, or choose its addon.json and addon.js together.{' '}
-            <a href={MAKE_ONE} target="_blank" rel="noopener noreferrer" className="font-bold text-ink underline underline-offset-4 hover:text-coral-soft">See how to make your own</a>
-          </p>
-          <InstallFrom onDone={o => setSay({ text: `${o.addon.name} is under More in the top bar` })} />
-        </section>
-      </div>
-      {removing && (
-        <Modal label={`Remove ${removing.o.addon.name}?`} alert width={480} onClose={() => setRemoving(null)}>
-          <h2 className={TITLE}>Remove {removing.o.addon.name}?</h2>
-          <p className="text-[16px] leading-[1.5] text-ink/78">
-            It leaves the More menu and its pages stop opening.
-            {removing.count > 0 && ` ${removing.count === 1 ? 'Your saved title is' : `Your ${removing.count} saved titles are`} kept for when you install it again.`}
-            {removing.o.badge === 'link' && ' It isn’t on the list, so for that you need its link or its files.'}
-          </p>
+      <InstallAnother has={id => !!mine?.some(m => m.on && m.addon.id === id)} onDone={added} />
+
+      <section className="px-(--x) pb-18 pt-14 min-[1101px]:pb-24 min-[1101px]:pt-18">
+        <h2 className="text-[36px] font-extrabold leading-[1.1] tracking-[-0.03em]">What the marks mean</h2>
+        <dl className="mt-6.5 grid grid-cols-2 gap-x-10 gap-y-7 min-[1101px]:grid-cols-4 min-[1101px]:gap-9">
+          {(['official', 'trusted', 'verified', 'link'] as const).map(b => (
+            <div key={b}><dt><BadgeTag badge={b} big /></dt><dd className="mt-2 max-w-[19em] text-[16px] leading-[1.5] text-ink/82">{BADGE[b][1]}.</dd></div>
+          ))}
+        </dl>
+      </section>
+
+      {asking && (
+        <Modal label={asking.title} alert width={480} onClose={() => setAsking(null)}>
+          <h2 className={TITLE}>{asking.title}</h2>
+          <p className="text-[16px] leading-[1.5] text-ink/85">{asking.text}</p>
           <div className="flex justify-end gap-2.5">
-            <button type="button" onClick={() => setRemoving(null)} className={EDGE}>Keep it</button>
-            <button type="button" className={CORAL} onClick={() => {
-              const { o: { addon: a }, count } = removing;
-              setRemoving(null);
-              void uninstall(a.id).then(() => setSay({ text: count ? `${a.name} removed. Your ratings are kept.` : `${a.name} removed` }), fail);
-            }}>Remove</button>
+            <button type="button" onClick={() => setAsking(null)} className={`${EDGE} ${BIG}`}>{asking.keep}</button>
+            <button type="button" onClick={() => { asking.go(); setAsking(null); }} className={`${CORAL} ${BIG}`}>{asking.act}</button>
           </div>
         </Modal>
       )}
       {say && <Toast key={say.text} text={say.text} onClose={() => setSay(null)} />}
+    </div>
+  );
+}
+
+/** Coral only in the row that is pointed at or reached with the keyboard. */
+const OPEN = `${EDGE} border-ink! bg-ink text-ink-inverse group-hover/row:border-coral! group-hover/row:bg-coral group-has-focus-visible/row:border-coral! group-has-focus-visible/row:bg-coral not-disabled:hover:border-coral-hover! not-disabled:hover:bg-coral-hover`;
+
+type Choice = { label: string; go: () => void };
+function Manage({ name, items, children }: { name: string; items: Choice[]; children: React.ReactNode }) {
+  const [open, setOpen] = useState<'up' | 'down' | null>(null);
+  const { trigger, menu, onKeyDown } = useMenu(!!open, () => setOpen(null));
+  return (
+    <div className="relative" onBlur={closeOnFocusOut(() => open && setOpen(null))}>
+      <button ref={trigger} type="button" aria-haspopup="menu" aria-expanded={!!open} aria-label={`Manage ${name}`} className={`${EDGE} ${BIG} aria-expanded:border-ink!`}
+              onClick={e => {
+                const { top, bottom } = e.currentTarget.getBoundingClientRect();
+                const needs = 125 + items.length * 44;
+                setOpen(open ? null : innerHeight - bottom < needs && top - 100 > needs ? 'up' : 'down');
+              }}>
+        Manage<ChevronDown size={14} className={open ? 'rotate-180' : ''} />
+      </button>
+      {open && (
+        <div ref={menu} role="menu" aria-label={`Manage ${name}`} onKeyDown={onKeyDown}
+             className={`absolute left-0 z-50 w-[330px] rounded-panel border border-white/12 bg-overlay p-1.5 shadow-panel motion-safe:animate-[pop_.16s_ease-out] ${open === 'up' ? 'bottom-13' : 'top-13'}`}>
+          <p className="border-b border-white/12 px-3.5 pb-3 pt-2.5 text-[15px] leading-[1.5] text-ink/82 [overflow-wrap:anywhere]">{children}</p>
+          <div className="pt-1.5">
+            {items.map(i => (
+              <button key={i.label} type="button" role="menuitem" onClick={() => { trigger.current?.focus(); setOpen(null); i.go(); }}
+                      className="block h-11 w-full cursor-pointer rounded-control px-3.5 text-left text-[15px] font-bold hover:bg-white/8 focus-visible:bg-white/8">{i.label}</button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

@@ -6,7 +6,6 @@ import { GROUP, GROUP_ROW, RowText, Switch } from '@/features/profile/safetyUi';
 import { backupOn, setBackup } from './backup';
 import { InstallFrom } from './InstallFrom';
 import { clearPictures, keepsPictures, picturesLimit, picturesSize, setPicturesLimit } from './pictures';
-import { fromComputer } from './registry';
 import { installed, sync } from './store';
 
 const DEV = 'ra:addons:dev';
@@ -89,7 +88,7 @@ export function AddonSettings({ say }: { say: (text: string) => void }) {
         </div>
         {dev && (
           <div className="p-5">
-            <InstallFrom find={fromComputer} label="Address on this computer" placeholder="http://localhost:4173/starter" warn={false} onDone={o => say(`${o.addon.name} is under More. Its page has a Reload button.`)} />
+            <InstallFrom onDone={o => say(`${o.addon.name} is under More. Its page has a Reload button.`)} />
           </div>
         )}
       </div>

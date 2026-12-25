@@ -42,6 +42,8 @@ export type Addon = {
   /** The detail whose most common values are counted above the shelf. */
   countBy: string | null;
   groups: Group[];
+  /** Beside its name in the list of add-ons: links, or files that lie next to addon.json. */
+  showcase: string[];
   /** What moves behind its page, in its colour. */
   backdrop: (typeof BACKDROPS)[number];
   /** Where the art sits inside a card's picture, in percent: left, top, width, height. */
@@ -107,7 +109,9 @@ export const isTyped = (id: string) => id.startsWith('own:');
 const EMAIL = /^[A-Za-z0-9._+-]{1,64}@([a-z0-9-]+\.)+[a-z]{2,}$/;
 const HOST = /^(?=.{4,100}$)([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$/;
 
-const KEYS = ['id', 'name', 'about', 'icon', 'shape', 'color', 'statuses', 'hosts', 'manual', 'fields', 'word', 'starters', 'countBy', 'groups', 'backdrop', 'art', 'total', 'credits', 'privacy', 'contact'];
+/** In the add-on's own folder, or one folder down. */
+const PICTURE_FILE = /^([\w-][\w.-]*\/)?[\w-][\w.-]*\.(png|jpe?g|webp)$/i;
+const KEYS = ['id', 'name', 'about', 'icon', 'shape', 'color', 'statuses', 'hosts', 'manual', 'fields', 'word', 'starters', 'countBy', 'groups', 'showcase', 'backdrop', 'art', 'total', 'credits', 'privacy', 'contact'];
 /** What the app itself already rates. */
 const TAKEN = ['game', 'games', 'movie', 'movies', 'book', 'books'];
 
@@ -121,7 +125,7 @@ export function checkAddon(raw: unknown, strict = false): Addon {
   if (!isObject(raw)) return no('This is not an add-on file.');
   const extra = Object.keys(raw).find(k => !KEYS.includes(k));
   if (extra && strict) no(`"${extra}" is not something an add-on can have.`);
-  const { id, name, about, shape: rawShape = 'square', icon: rawIcon, color = null, statuses = [], hosts = [], manual = false, fields = [], word = null, starters = [], countBy = null, groups = [], backdrop: rawBackdrop = 'silk', art = null, total = null, credits = '', privacy = '', contact: rawContact = null } = raw;
+  const { id, name, about, shape: rawShape = 'square', icon: rawIcon, color = null, statuses = [], hosts = [], manual = false, fields = [], word = null, starters = [], countBy = null, groups = [], showcase = [], backdrop: rawBackdrop = 'silk', art = null, total = null, credits = '', privacy = '', contact: rawContact = null } = raw;
   const known = <T extends string>(v: unknown, all: readonly T[], instead: T) => (strict || typeof v !== 'string' || all.includes(v as T) ? v : instead);
   const [icon, shape, backdrop] = [known(rawIcon, ICONS, 'puzzle'), known(rawShape, SHAPES, 'square'), known(rawBackdrop, BACKDROPS, 'silk')];
   if (typeof id !== 'string' || !/^([a-z0-9][a-z0-9-]{0,38}\.)?[a-z0-9][a-z0-9-]{1,29}$/.test(id)) return no('The id needs 2 to 30 small letters, numbers or dashes.');
@@ -146,6 +150,8 @@ export function checkAddon(raw: unknown, strict = false): Addon {
     if (g.picture != null && !picture(g.picture, hosts)) no(`The picture of "${g.name}" has to be an https link to one of the hosts.`);
     return { name: g.name, find: (g.find as string | undefined) ?? g.name, picture: picture(g.picture, hosts) };
   });
+  if (!Array.isArray(showcase) || showcase.length > 8 || new Set(showcase).size < showcase.length) return no('The showcase is a list of up to 8 different pictures.');
+  const wall = showcase.map((p: unknown) => (typeof p === 'string' && p.length <= 100 && PICTURE_FILE.test(p) ? p : picture(p, hosts) ?? no(`"${String(p).slice(0, 80)}" in the showcase has to be a png, jpg or webp file in your folder, or an https link to one of the hosts.`)));
   if (new Set(doors.map(d => d.name)).size < doors.length) no('Two groups have the same name.');
   if (art !== null && !(Array.isArray(art) && art.length === 4 && art.every(n => typeof n === 'number' && n >= 0 && n <= 100) && art[2] > 0 && art[3] > 0 && art[0] + art[2] <= 100 && art[1] + art[3] <= 100)) no('"art" is four percentages: left, top, width and height.');
   if (total !== null && !(isObject(total) && exact(total.word, 20) && exact(total.fact, 40) && (statuses as string[]).includes(total.status as string))) no('"total" needs a word, the name of a detail (fact) and one of the statuses.');
@@ -153,7 +159,7 @@ export function checkAddon(raw: unknown, strict = false): Addon {
   if (typeof credits !== 'string' || credits.length > 2000 || typeof privacy !== 'string' || privacy.length > 2000) no('Credits and privacy can have up to 2000 characters each.');
   const contact = typeof rawContact === 'string' && EMAIL.test(rawContact) ? rawContact : link(rawContact);
   if (rawContact !== null && !contact && strict) no('The contact has to be an email address or an https link.');
-  return { id, name, about, icon, shape, color, statuses, hosts, manual, fields, word, starters, countBy, groups: doors, backdrop, art, total, credits, privacy, contact } as Addon;
+  return { id, name, about, icon, shape, color, statuses, hosts, manual, fields, word, starters, countBy, groups: doors, showcase: wall, backdrop, art, total, credits, privacy, contact } as Addon;
 }
 
 const link = (v: unknown): string | null => {
