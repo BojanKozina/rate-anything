@@ -26,7 +26,8 @@ import { Seg } from '@/components/Seg';
 import { supabase } from '@/lib/supabaseClient';
 import { CodeBoxes, EMPTY_CODE } from '@/components/CodeBoxes';
 import pkg from '../../../package.json';
-import { checkAndInstallUpdate, RELEASE_URL } from '@/lib/version';
+import { checkForUpdate } from '@/lib/version';
+import { UpdateDialog } from './UpdateDialog';
 import { refreshStatus } from '@/lib/appStatus';
 import {
   changeEmail, changePassword, confirmEmailChange, deleteAccount, download, endSession, exportData, fetchDevices, savePrivacy, signOutOthers, strength, toCsv
@@ -109,6 +110,7 @@ export default function SettingsPage() {
   const [loadErr, setLoadErr] = useState('');
   const [upd, setUpd] = useState<'idle' | 'checking' | 'latest' | 'error'>('idle');
   const [updMsg, setUpdMsg] = useState('');
+  const [newer, setNewer] = useState('');
   const [devices, setDevices] = useState<Device[] | null>(null);
   const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -461,8 +463,11 @@ export default function SettingsPage() {
               setUpd('checking');
               setUpdMsg('');
               void refreshStatus();
-              const res = await checkAndInstallUpdate(RELEASE_URL);
-              if (res.kind === 'browser') {
+              const res = await checkForUpdate();
+              if (res.kind === 'available') {
+                setUpd('idle');
+                setNewer(res.version);
+              } else if (res.kind === 'browser') {
                 setUpd('idle');
               } else if (res.kind === 'up_to_date') {
                 setUpd('latest');
@@ -477,6 +482,7 @@ export default function SettingsPage() {
             {upd === 'checking' ? 'Checking…' : 'Check for updates'}
           </button>
         </div>
+        {newer && <UpdateDialog version={newer} onClose={() => setNewer('')} />}
     </>
   );
 

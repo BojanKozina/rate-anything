@@ -37,12 +37,17 @@ export function retryAfter(v: string | null, now = Date.now()): number | null {
   return Number.isNaN(t) ? null : Math.max(0, Math.round((t - now) / 1000));
 }
 
+let asking = 0;
+/** How many questions to the database or auth are still waiting for an answer. */
+export const inFlight = () => asking;
+
 /** Wraps fetch for the Supabase client. Only the database and auth can put the whole
  *  app into maintenance; a search function having a bad minute must not. */
 export function watchedFetch(base: typeof fetch): typeof fetch {
   return async (input, init) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
     const core = /\/(rest|auth)\/v1\//.test(url);
+    if (core) asking++;
     try {
       const r = await base(input, init);
       markOnline();
@@ -54,6 +59,8 @@ export function watchedFetch(base: typeof fetch): typeof fetch {
       // a cancelled request says nothing about the connection, nor does a search function that crashed
       if ((core || navigator.onLine === false) && !(e instanceof DOMException && e.name === 'AbortError')) markOffline();
       throw e;
+    } finally {
+      if (core) asking--;
     }
   };
 }

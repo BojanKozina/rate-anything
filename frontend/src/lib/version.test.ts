@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { beforeEach, describe, expect, it } from 'vitest';
 import pkg from '../../package.json';
-import { APP_VERSION, checkAndInstallUpdate, isOlder, LAST_VERSION_KEY, markReleaseSeen, PATCH_NOTES, readUnseenRelease } from './version';
+import { APP_VERSION, checkAndInstallUpdate, checkForUpdate, isOlder, LAST_VERSION_KEY, markReleaseSeen, PATCH_NOTES, readUnseenRelease } from './version';
 
 describe('version', () => {
   beforeEach(() => {
@@ -39,6 +39,12 @@ describe('version', () => {
 
     win.saucer = { call: async () => 'error:Network timeout' };
     expect(await checkAndInstallUpdate()).toEqual({ kind: 'error', message: 'Network timeout' });
+
+    // asking must never install
+    const called: string[] = [];
+    win.saucer = { call: async n => { called.push(n); return 'available:0.6.0'; } };
+    expect(await checkForUpdate()).toEqual({ kind: 'available', version: '0.6.0' });
+    expect(called).toEqual(['check_for_update']);
 
     delete win.saucer;
     window.open = open;

@@ -210,11 +210,11 @@ coco::stray start(saucer::application *app)
 #ifdef _WIN32
     // The worker thread can outlive the event loop; it only hands results back via
     // app->post while the app is still alive, and resolve/quit run on the main thread.
-    webview->expose("check_and_install_update", [app, guard](saucer::executor<std::string> exec) {
+    auto updater = [app, guard](saucer::executor<std::string> exec, bool install) {
         // one at a time: two would write into the same download
         if (guard->updating.exchange(true))
             return exec.resolve("error:An update is already on its way.");
-        std::thread([app, guard, exec = std::move(exec)]() mutable {
+        std::thread([app, guard, install, exec = std::move(exec)]() mutable {
             auto finish = [&](std::string result, bool restart) {
                 guard->updating = false;
                 std::lock_guard lock(guard->mu);
@@ -239,6 +239,11 @@ coco::stray start(saucer::application *app)
                     finish("up_to_date", false);
                     return;
                 }
+                if (!install)
+                {
+                    finish("available:" + update->TargetFullRelease.Version, false);
+                    return;
+                }
                 manager.DownloadUpdates(*update);
                 {
                     // closed meanwhile: it must not open again by itself
@@ -254,7 +259,9 @@ coco::stray start(saucer::application *app)
                 finish(std::string("error:") + e.what(), false);
             }
         }).detach();
-    });
+    };
+    webview->expose("check_for_update", [updater](saucer::executor<std::string> exec) { updater(std::move(exec), false); });
+    webview->expose("check_and_install_update", [updater](saucer::executor<std::string> exec) { updater(std::move(exec), true); });
 #endif
 
     webview->on<saucer::webview::event::load>([&](auto) { window->show(); });

@@ -65,24 +65,31 @@ type SaucerBridge = {
 };
 
 export type UpdateResult =
+  | { kind: 'available'; version: string }
   | { kind: 'browser' }
   | { kind: 'up_to_date' }
   | { kind: 'restarting' }
   | { kind: 'error'; message: string };
 
+/** Only asks whether there is a newer version; nothing is downloaded. */
+export const checkForUpdate = (releaseUrl = RELEASE_URL) => askUpdater('check_for_update', releaseUrl);
+
 /**
  * Shared Velopack updater bridge used by both Settings -> About and the mandatory
  * UpdateRequired screen; falls back to opening `releaseUrl` in browser builds.
  */
-export async function checkAndInstallUpdate(releaseUrl = RELEASE_URL): Promise<UpdateResult> {
+export const checkAndInstallUpdate = (releaseUrl = RELEASE_URL) => askUpdater('check_and_install_update', releaseUrl);
+
+async function askUpdater(name: string, releaseUrl: string): Promise<UpdateResult> {
   const saucer = (window as Window & { saucer?: SaucerBridge }).saucer;
   if (!saucer?.call) {
     window.open(releaseUrl, '_blank', 'noopener,noreferrer');
     return { kind: 'browser' };
   }
   try {
-    const res = await saucer.call<string>('check_and_install_update', []);
+    const res = await saucer.call<string>(name, []);
     if (res === 'up_to_date') return { kind: 'up_to_date' };
+    if (res?.startsWith('available:')) return { kind: 'available', version: res.slice(10) };
     if (res === 'restarting') return { kind: 'restarting' };
     if (res?.startsWith('error:')) {
       return { kind: 'error', message: res.slice(6) || 'Could not check for updates.' };

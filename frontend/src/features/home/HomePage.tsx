@@ -10,6 +10,8 @@ import { cachedLibrary, errText, fetchLibrary, libraryOwner, onLibraryChange } f
 import type { LibraryItem } from '@/features/library/api';
 import CategoryPage from './CategoryPage';
 import AppLoader from './AppLoader';
+import { whenSettled } from './settled';
+import { fetchFriendFeed, loadLayout } from './widgets/data';
 import { lovedOf } from '@/features/library/love';
 import { CATS, DISCOVER_AT, greeting, typeOf } from './homeData';
 import { Banner } from './Banner';
@@ -34,6 +36,8 @@ export default function HomePage() {
   const [loading, setLoading] = useState(!played());
   const [revealed, setRevealed] = useState(played());
   const [shelvesReady, setShelvesReady] = useState(false);
+  const [settled, setSettled] = useState(false);
+  useEffect(() => (loading && revealed ? whenSettled(() => setSettled(true)) : undefined), [loading, revealed]);
   const [page, setPage] = useState(landing);
   const [prev, setPrev] = useState(landing);
   const [dir, setDir] = useState(1);
@@ -91,6 +95,8 @@ export default function HomePage() {
       }
       loadName(u.id);
       reload(u.id);
+      // asked during the opening animation, so the widgets find the answers; the grid reports a failure itself
+      if (!played()) void Promise.allSettled([loadLayout(u.id), fetchFriendFeed(u.id)]);
     });
 
     const onProfile = () => {
@@ -206,6 +212,7 @@ export default function HomePage() {
       {loading && (
         <AppLoader
           ready={shelvesReady}
+          settled={settled}
           onReveal={() => setRevealed(true)}
           onDone={() => { sessionStorage.setItem(PLAYED, '1'); setLoading(false); }}
         />
@@ -217,7 +224,7 @@ export default function HomePage() {
           <div key={i} className="absolute inset-0 bg-ground" style={pageStyle(i)}>
             {i === 0 ? (
               <HomeContent
-                live={i === page && phase === 'idle' && !covered}
+                live={i === page && phase === 'idle' && !covered && !loading}
                 onDiscover={() => navigate('/discover')}
                 username={username}
                 userId={uid}
@@ -231,7 +238,7 @@ export default function HomePage() {
             ) : (
               <CategoryPage
                 category={CATS[i - 1]}
-                live={i === page && phase === 'idle' && !covered}
+                live={i === page && phase === 'idle' && !covered && !loading}
                 items={items}
                 ready={shelvesReady}
                 loadError={loadError}

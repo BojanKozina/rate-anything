@@ -1,19 +1,20 @@
 import { useEffect, useRef, useState } from 'react';
 import coral from '@/assets/loader/logo-mark-coral.svg';
 import dark from '@/assets/loader/logo-mark-dark.svg';
+import { grow } from './settled';
 
 const END = 3.9;
-const HOLD = 1.7; // end of the grow phase: where the counter reaches 100%
-const REVEAL = 3.45; // the app mounts here and fades in behind the dying loader
+const GROW = 0.25; // from here to GROWN the box follows the loading, not the clock
+const GROWN = 1.7;
+const LONGEST = 7.5; // seconds it waits at most; what is still missing then loads in view
 
 const seg = (t: number, a: number, b: number) => Math.min(Math.max((t - a) / (b - a), 0), 1);
 const lerp = (a: number, b: number, x: number) => a + (b - a) * x;
-const easeOut = (x: number) => 1 - (1 - x) ** 3;
 const easeInOut = (x: number) => (x < 0.5 ? 4 * x ** 3 : 1 - (-2 * x + 2) ** 3 / 2);
 
 /** Every value the loader draws at time t. */
 function frame(t: number) {
-  const g = easeOut(seg(t, 0.25, 1.7));
+  const g = seg(t, GROW, GROWN);
   const w = easeInOut(seg(t, 2.1, 2.9));
   const e = easeInOut(seg(t, 2.9, 3.5));
   const fade = seg(t, 3.5, END);
@@ -26,8 +27,8 @@ function frame(t: number) {
   return {
     left, top, width, height,
     panel: w * 100,
-    pct: Math.round(100 * Math.min(seg(t, 0.25, 1.7) * 1.02, 1)),
-    pctOpacity: t < 0.25 ? 0 : 1 - seg(t, 1.85, 2.1),
+    pct: Math.round(100 * g),
+    pctOpacity: t < GROW ? 0 : 1 - seg(t, 1.85, 2.1),
     logoTop: lerp(50, 36, w),
     logoOpacity: 1 - seg(t, 2.45, 2.9),
     appOpacity: fade,
@@ -40,20 +41,25 @@ function frame(t: number) {
 export default function AppLoader({
   onDone,
   onReveal,
-  ready
+  ready,
+  settled
 }: {
   onDone: () => void;
+  /** Mount the page: it loads behind the loader. */
   onReveal: () => void;
+  /** The shelves have answered. */
   ready: boolean;
+  /** The mounted page has everything it asked for. Never goes back to false. */
+  settled: boolean;
 }) {
   const [f, setF] = useState(() => frame(0));
   // everything the loop reads goes through refs so the effect can run exactly once.
   // Depending on the callbacks restarts the animation on every parent re-render —
   // which is what made the boot flash.
-  const live = useRef({ ready, onDone, onReveal });
+  const live = useRef({ ready, settled, onDone, onReveal });
   useEffect(() => {
-    live.current = { ready, onDone, onReveal };
-  }, [ready, onDone, onReveal]);
+    live.current = { ready, settled, onDone, onReveal };
+  }, [ready, settled, onDone, onReveal]);
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
@@ -62,16 +68,23 @@ export default function AppLoader({
       return;
     }
     let raf = 0;
-    let stall = 0; // time spent parked at HOLD waiting for the shelves to arrive
     let revealed = false;
+    let t = 0;
+    let box = { at: 0, speed: 0 };
     const start = performance.now();
+    let last = start;
     const tick = (now: number) => {
-      const raw = (now - start) / 1000;
-      if (!live.current.ready && raw > HOLD) stall = raw - HOLD;
-      const t = raw - stall;
-      // mounting the pages any earlier puts three WebGL canvases on the GPU while
-      // the animation is running, which is what makes the boot flash
-      if (!revealed && t >= REVEAL) {
+      const waited = now - start > LONGEST * 1000;
+      // mounting the page can hold up a frame: the box carries on from where it was, it doesn't jump
+      const dt = Math.min(Math.max(now - last, 0), 34) / 1000;
+      last = now;
+      if (t < GROW) t = Math.min(t + dt, GROW);
+      else if (box.at === 1) t += dt;
+      else {
+        box = grow(box, dt, live.current.settled || waited);
+        t = GROW + (GROWN - GROW) * box.at;
+      }
+      if (!revealed && (live.current.ready || waited)) {
         revealed = true;
         live.current.onReveal();
       }
