@@ -41,7 +41,7 @@ const SKY = (() => {
 const PLACEHOLDER: MediaType[] = ['game', 'movie', 'book', 'book', 'game', 'movie'];
 
 /** Your titles in a ring round You, and what each led to fanned out behind it. */
-export function layoutMap(picks: readonly ConstellationPick[], kinds: readonly MediaType[] = PLACEHOLDER): MapNode[] {
+export function layoutMap(picks: readonly ConstellationPick[], kinds: readonly MediaType[] = PLACEHOLDER, own = false): MapNode[] {
   const r = random(9);
   const loose = () => ({ ph: r() * 6.28, bend: (r() < 0.5 ? -1 : 1) * (0.07 + r() * 0.07) });
   const seeds = picks.length
@@ -54,9 +54,12 @@ export function layoutMap(picks: readonly ConstellationPick[], kinds: readonly M
         kids: [0, 1].map(j => ({ id: -10 - i * 2 - j, title: 'Something close', type: PLACEHOLDER[(i * 2 + j) % 6], cover: null }))
       }));
   const turn = 360 / Math.max(1, seeds.length);
-  const nodes: MapNode[] = seeds.map(({ id, title, type, cover }, i) => ({ id, title, type, cover, key: `s${id}`, ang: -90 + i * turn, par: -1, ...loose() }));
+  // a map from chosen titles has more matches on fewer titles: wider fans, turned so that no cover lies on another or on a name
+  const from = own ? ({ 2: 0, 4: -45, 5: 90 }[seeds.length] ?? -90) : -90;
+  const fan = seeds.length < 4 ? 30 : seeds.length === 4 ? 25 : 32;
+  const nodes: MapNode[] = seeds.map(({ id, title, type, cover }, i) => ({ id, title, type, cover, key: `s${id}`, ang: from + i * turn, par: -1, ...loose() }));
   seeds.forEach((s, i) => {
-    const step = Math.min(34, (turn * 0.55) / Math.max(1, s.kids.length - 1));
+    const step = own ? fan : Math.min(34, (turn * 0.55) / Math.max(1, s.kids.length - 1));
     s.kids.forEach((k, j) =>
       nodes.push({ ...k, key: `p${k.id}`, ang: nodes[i].ang + (j - (s.kids.length - 1) / 2) * step, par: i, ...loose() })
     );
@@ -95,10 +98,14 @@ type Swap = { t0: number; from: Map<string, [number, number, number]>; into: boo
 const widthOf = (n: MapNode, hubW: number) => (n.hub ? hubW : n.next || n.par < 0 ? 66 : 54);
 const hubWidth = () => (window.innerWidth < 1180 ? 84 : 104);
 
-export function TasteMap({ picks, hub = null, busy = false, selectedId, loading, ratingCount, seedKinds, onSelect, onHub, onOpen }: {
+export function TasteMap({ picks, hub = null, own = false, fromPicks = false, busy = false, selectedId, loading, ratingCount, seedKinds, onSelect, onHub, onOpen }: {
   picks: ConstellationPick[];
   /** The title in the middle, or null for the whole map. */
   hub?: HubSeed | null;
+  /** Drawn from chosen titles, not from your best rated. */
+  own?: boolean;
+  /** The map on its way will be. */
+  fromPicks?: boolean;
   /** The picks round a title are on their way. */
   busy?: boolean;
   selectedId: number | null;
@@ -115,7 +122,7 @@ export function TasteMap({ picks, hub = null, busy = false, selectedId, loading,
   const covered = useCovered();
   const rest = useRef(covered);
   const wake = useRef(() => {});
-  const nodes = useMemo(() => (hub ? layoutHub(hub, picks) : layoutMap(picks, seedKinds)), [hub, picks, seedKinds]);
+  const nodes = useMemo(() => (hub ? layoutHub(hub, picks) : layoutMap(picks, seedKinds, own)), [hub, picks, seedKinds, own]);
   const sel = nodes.findIndex(n => n.par >= 0 && n.id === selectedId);
   const real = picks.length > 0;
 
@@ -450,7 +457,7 @@ export function TasteMap({ picks, hub = null, busy = false, selectedId, loading,
   }, [covered]);
 
   const captions = [
-    ratingCount ? `Reading your ${ratingCount} ${ratingCount === 1 ? 'rating' : 'ratings'}…` : 'Reading your ratings…',
+    fromPicks ? 'Starting from what you picked…' : ratingCount ? `Reading your ${ratingCount} ${ratingCount === 1 ? 'rating' : 'ratings'}…` : 'Reading your ratings…',
     'Finding shared themes…',
     'Drawing threads…'
   ];

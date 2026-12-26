@@ -58,7 +58,14 @@ vi.mock('@/features/library/api', async original => ({
 }));
 
 vi.mock('@/features/library/useLooseEnds', () => ({ useLooseEnds: endsMock, partSaved: vi.fn() }));
-vi.mock('./hub', async original => ({ ...(await original<typeof import('./hub')>()), fetchAround: aroundMock }));
+vi.mock('./hub', async original => {
+  const real = await original<typeof import('./hub')>();
+  return {
+    ...real, fetchAround: aroundMock,
+    fetchOwn: async (seeds: Parameters<typeof real.fetchOwn>[0], filter: Parameters<typeof real.fetchOwn>[1]) =>
+      real.shareOut(seeds, await Promise.all(seeds.map(s => aroundMock(s))), filter)
+  };
+});
 
 vi.mock('@/features/home/widgets/data', () => ({
   forgetCommunity: vi.fn()
@@ -335,6 +342,44 @@ describe('DiscoverPage', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('draws a map from chosen titles, and goes back to the usual one', async () => {
+    asUser();
+    fetchLibraryMock.mockResolvedValue([1, 2, 3, 4, 5, 6, 7].map(n => ({ mediaId: n, title: `T${n}`, type: 'game', status: 'finished', rating: 5, cover: null, addedAt: '2026-01-01' })));
+    // T2 leads nowhere
+    aroundMock.mockImplementation(async (s: { id: number; title: string }) => (s.id === 2 ? [] : [1, 2, 3].map(i => ({ ...near(s.id * 100 + i, 'movie', 90 - i), seedId: s.id, seedTitle: s.title }))));
+    const { host, button, click, close } = await open();
+    const usual = nodes(host);
+    await click('Pick your own');
+    expect(button('Draw my map').disabled).toBe(true);
+    for (const n of [1, 2, 3, 4, 5, 6, 7]) await click(`T${n}`);
+    expect(host.textContent).toContain('Six is the most. Take one out first.');
+    for (const n of [4, 5, 6]) await click(`Take out T${n}`);
+    expect(host.textContent).toContain('Grows from 3 titles.');
+    expect(nodes(host)).toEqual(usual);
+    await click('Draw my map');
+    expect(nodes(host)).toEqual([1, 3, 101, 102, 103, 301, 302, 303]);
+    expect(host.querySelector('[role="alert"]')!.textContent).toContain('Nothing close to T2 yet.');
+    expect(host.querySelector('aside')!.textContent).toContain('You picked T1.');
+    await click('T3, game you like, show its picks');
+    expect(button('‹ All your picks')).toBeTruthy();
+    // opened again, the panel has them; Escape only closes the panel, not the title in the middle
+    await click('Your picks');
+    expect(host.textContent).toContain('Grows from 3 titles.');
+    await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' })); });
+    expect(button('Draw my map')).toBeUndefined();
+    expect(button('‹ All your picks')).toBeTruthy();
+    // one title: in the middle, with no bigger map behind it
+    await click('Your picks');
+    for (const n of [2, 3]) await click(`Take out T${n}`);
+    await click('Draw my map');
+    expect(nodes(host)).toEqual([1, 101, 102, 103]);
+    expect(button('‹ All your picks')).toBeUndefined();
+    await click('Your usual map');
+    expect(nodes(host)).toEqual(usual);
+    expect(button('Pick your own')).toBeTruthy();
+    await close();
   });
 
   it('switches to Taste TV, where the media filter has no place', async () => {

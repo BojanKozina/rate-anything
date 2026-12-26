@@ -26,8 +26,9 @@ import { LatentMapCanvas } from './LatentMapCanvas';
 import { LovedStart } from './LovedPlaces';
 import { TasteMap } from './TasteMap';
 import { TasteTvContent } from './TasteTvPage';
-import { NEXT_ID, RING, fetchAround, replaceInRing, ring } from './hub';
+import { NEXT_ID, RING, fetchAround, fetchOwn, replaceInRing, ring } from './hub';
 import type { HubSeed } from './hub';
+import { PickOwn } from './PickOwn';
 import { selectBalancedSeeds } from './tasteTv';
 import {
   MEDIUM_HEX,
@@ -91,6 +92,9 @@ type DiscoverNavState = {
   tuneSeedTitle?: string;
 };
 
+/** What was picked, and the map drawn from it. Kept until the app closes, for this account only. */
+let kept: { owner: string; draft: HubSeed[]; own: HubSeed[] | null } = { owner: '', draft: [], own: null };
+
 export default function DiscoverPage() {
   const status = useAppStatus();
   const userView = useUserViewPreview();
@@ -137,6 +141,18 @@ export default function DiscoverPage() {
   /** Your whole map. */
   const [picks, setPicks] = useState<ConstellationPick[]>([]);
   const [hub, setHub] = useState<Hub | null>(null);
+  const [mine] = useState(() => (kept.owner === libraryOwner() ? kept : { draft: [], own: null }));
+  const [draft, setDraft] = useState<HubSeed[]>(mine.draft);
+  /** The titles the map should grow from, or null for the usual one. `drawn` is what `picks` came from. */
+  const [own, setOwn] = useState<HubSeed[] | null>(mine.own);
+  const [drawn, setDrawn] = useState<HubSeed[] | null>(mine.own);
+  const [picking, setPicking] = useState(false);
+  const ownRef = useRef(own);
+  ownRef.current = own;
+  const drawnRef = useRef(drawn);
+  drawnRef.current = drawn;
+  const pickButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => { kept = { owner: libraryOwner(), draft, own }; }, [draft, own]);
   /** The title whose picks are on their way. */
   const [opening, setOpening] = useState<number | null>(() => navState?.hub?.seed.id ?? null);
   const [hubSel, setHubSel] = useState<number | null>(null);
@@ -155,7 +171,7 @@ export default function DiscoverPage() {
   const [loaderKind, setLoaderKind] = useState<'long' | 'quick'>('quick');
   const [holdLoader, setHoldLoader] = useState(false);
   /** The title "Not interested" just took away, while it can still come back. */
-  const [gone, setGone] = useState<{ pick: ConstellationPick; before: ConstellationPick[]; hub: Hub | null; filter: DiscoverFilter } | null>(null);
+  const [gone, setGone] = useState<{ pick: ConstellationPick; before: ConstellationPick[]; hub: Hub | null; filter: DiscoverFilter; own: HubSeed[] | null } | null>(null);
   const [busyAction, setBusyAction] = useState(false);
   const [pulling, setPulling] = useState(false);
   const [exportingReport, setExportingReport] = useState(false);
@@ -197,6 +213,7 @@ export default function DiscoverPage() {
       window.clearTimeout(holdTimerRef.current);
       holdTimerRef.current = null;
     }
+    const seeds = ownRef.current;
     let shownAt = performance.now();
     setLoaderKind(kind);
     setHoldLoader(false);
@@ -210,11 +227,14 @@ export default function DiscoverPage() {
       setLoaderKind('long');
     }, STARS_AFTER);
     try {
-      const got = await fetchConstellation(activeFilter);
+      const got = seeds ? await fetchOwn(seeds, activeFilter, libraryOwner()) : await fetchConstellation(activeFilter);
       // grouped by the title they came from, so taking one away leaves the others where they are
       const rows = [...new Set(got.map(r => r.seedId))].flatMap(id => got.filter(r => r.seedId === id));
       if (reqId !== loadReqRef.current) return;
       setPicks(rows);
+      setDrawn(seeds);
+      const none = activeFilter === 'all' && rows.length ? (seeds ?? []).filter(s => !rows.some(r => r.seedId === s.id)) : [];
+      if (none.length) setError(`Nothing close to ${none.map(s => s.title).join(' or ')} yet.`);
       setSelectedId(prev =>
         prev && rows.some(r => r.pickId === prev) ? prev : (rows[0]?.pickId ?? null)
       );
@@ -239,6 +259,11 @@ export default function DiscoverPage() {
     } catch (e) {
       if (reqId === loadReqRef.current) {
         setError(errText(e, 'Could not load recommendations right now.'));
+        // the map still there belongs to other titles than the button says
+        if (drawnRef.current !== seeds) {
+          setPicks([]);
+          setDrawn(seeds);
+        }
       }
     } finally {
       window.clearTimeout(stars);
@@ -262,7 +287,7 @@ export default function DiscoverPage() {
     // nothing to work from yet; the third pick on that page brings us back here
     if (locked) return;
     void load(filter);
-  }, [filter, load, locked]);
+  }, [filter, load, locked, own]);
 
   useEffect(() => {
     if (!isDevView || !picks.length) {
@@ -297,18 +322,20 @@ export default function DiscoverPage() {
 
   const activeView = isDevView ? view : 'constellation';
 
+  /** One chosen title stands in the middle, with no bigger map behind it. */
+  const centre = hub?.seed ?? (drawn?.length === 1 ? drawn[0] : null);
   /** The open series the title in the middle belongs to, unless another type is being looked at. */
   const end = useMemo(
-    () => (hub && ends?.find(z => z.type === hub.seed.type && (filter === 'all' || filter === z.type) && z.parts.some(p => p.mediaId === hub.seed.id))) || null,
-    [hub, ends, filter]
+    () => (centre && ends?.find(z => z.type === centre.type && (filter === 'all' || filter === z.type) && z.parts.some(p => p.mediaId === centre.id))) || null,
+    [centre, ends, filter]
   );
   /** What is on the map right now. */
   const shown = useMemo(() => {
-    if (!hub) return picks;
-    if (!end) return hub.list;
+    const list = hub ? hub.list : picks;
+    if (!end || !centre) return list;
     const own = new Set(end.parts.map(p => p.mediaId));
-    return [nextPick(end, hub.seed), ...hub.list.filter(p => !own.has(p.pickId))].slice(0, RING);
-  }, [hub, end, picks]);
+    return [nextPick(end, centre), ...list.filter(p => !own.has(p.pickId))].slice(0, RING);
+  }, [hub, centre, end, picks]);
   const wanted = hub ? hubSel : selectedId;
   const selectedIndex = useMemo(() => shown.findIndex(p => p.pickId === wanted), [shown, wanted]);
   const selected = selectedIndex >= 0 ? shown[selectedIndex] : shown[0] ?? null;
@@ -335,6 +362,7 @@ export default function DiscoverPage() {
     const mine = picks.filter(p => p.seedId === id);
     const [p] = mine;
     if (!p || waiting) return;
+    setPicking(false);
     void goHub({ id, title: p.seedTitle, type: p.seedType, cover: p.seedCover, rating: p.seedRating }, mine.map(m => m.pickId));
   };
   const leaveHub = useCallback(() => {
@@ -348,6 +376,21 @@ export default function DiscoverPage() {
     if (document.activeElement === document.body || document.activeElement?.closest('[data-hub-back],[data-node]'))
       requestAnimationFrame(() => mainRef.current?.querySelector<HTMLElement>(`[data-key="s${id}"]`)?.focus({ preventScroll: true }));
   }, [hub, hubSel, picks]);
+
+  const draw = (seeds: HubSeed[] | null) => {
+    hubReq.current++;
+    setOpening(null);
+    setHub(null);
+    setPicking(false);
+    if (seeds) setFilter('all');
+    setOwn(seeds);
+    // the button that was pressed goes away with its panel
+    requestAnimationFrame(() => pickButton.current?.focus({ preventScroll: true }));
+  };
+  const closePicking = useCallback(() => {
+    setPicking(false);
+    pickButton.current?.focus({ preventScroll: true });
+  }, []);
 
   const filterRef = useRef(filter);
   filterRef.current = filter;
@@ -400,6 +443,7 @@ export default function DiscoverPage() {
   const choose = useCallback((id: number) => {
     fly(mainRef.current?.querySelector(`[data-node="${id}"] img`), panelCover.current);
     (hub ? setHubSel : setSelectedId)(id);
+    setPicking(false);
   }, [hub]);
 
   /** The panel is a new one for every title: the button that was pressed has its twin there. */
@@ -420,23 +464,23 @@ export default function DiscoverPage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || discoverTab !== 'map' || keyTaken(e)) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement || discoverTab !== 'map' || picking || keyTaken(e)) return;
       if (e.key === 'ArrowLeft') stepPick(-1);
       else if (e.key === 'ArrowRight') stepPick(1);
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [stepPick, discoverTab]);
+  }, [stepPick, discoverTab, picking]);
 
   // before anything else hears it, so an open menu or dialog is still there to be seen, and goes first
   useEffect(() => {
-    if (!hub || discoverTab !== 'map') return;
+    if (!hub || picking || discoverTab !== 'map') return;
     const onEsc = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !document.querySelector('[role="dialog"],[role="menu"]')) leaveHub();
     };
     window.addEventListener('keydown', onEsc, true);
     return () => window.removeEventListener('keydown', onEsc, true);
-  }, [hub, discoverTab, leaveHub]);
+  }, [hub, picking, discoverTab, leaveHub]);
 
   /** It may have been started or rated since, from its menu or its page: that is no longer this button's to take off. */
   const held = items?.find(i => i.mediaId === selected?.pickId);
@@ -488,7 +532,7 @@ export default function DiscoverPage() {
         setHubSel(s => (s === pick.pickId || s === null ? (list[at] ?? list[0])?.pickId ?? null : s));
         // it may be on the big map as well
         setPicks(all => all.filter(p => p.pickId !== pick.pickId));
-        setGone({ pick, before: picks, hub, filter });
+        setGone({ pick, before: picks, hub, filter, own: drawn });
       } catch (e) {
         setError(errText(e, 'Could not dismiss that recommendation.'));
       } finally {
@@ -505,7 +549,7 @@ export default function DiscoverPage() {
       await dismissRecommendation(pick.pickId, pick.seedId);
       setPicks(all => all.filter(p => p.pickId !== pick.pickId));
       setSelectedId((rest.find(p => p.seedId === pick.seedId) ?? rest[Math.min(selectedIndex, rest.length - 1)])?.pickId ?? null);
-      setGone({ pick, before, hub: null, filter });
+      setGone({ pick, before, hub: null, filter, own: drawn });
     } catch (e) {
       setError(errText(e, 'Could not dismiss that recommendation.'));
       return;
@@ -514,7 +558,7 @@ export default function DiscoverPage() {
     }
     if (!rest.length) return void load(filter);
     // the next closest title takes the empty place, without moving the ones already there
-    const fresh = await fetchConstellation(filter, 6, 2, true).catch(() => []);
+    const fresh = await (drawn ? fetchOwn(drawn, filter, libraryOwner()) : fetchConstellation(filter, 6, 2, true)).catch(() => []);
     if (req !== loadReqRef.current) return;
     const next = (curr: ConstellationPick[]) =>
       fresh.find(f => f.seedId === pick.seedId && f.pickId !== pick.pickId && !curr.some(p => p.pickId === f.pickId));
@@ -530,12 +574,12 @@ export default function DiscoverPage() {
 
   const undoDismiss = async () => {
     if (!gone) return;
-    const { pick, before, hub: was, filter: then } = gone;
+    const { pick, before, hub: was, filter: then, own: from } = gone;
     setGone(null);
     try {
       await allowRecommendation(pick.pickId);
-      // another type is on the map by now: what was there before does not belong on it
-      if (filterRef.current === then) setPicks(before);
+      // another type, or another map, is there by now: what was there before does not belong on it
+      if (filterRef.current === then && ownRef.current === from) setPicks(before);
       else if (!was) return void load(filterRef.current);
       if (!was) return setSelectedId(pick.pickId);
       // still looking at the same title: put it back in its place
@@ -590,9 +634,29 @@ export default function DiscoverPage() {
   return (
     <div {...opensWith(mediaLinkState)} className="flex h-full min-h-0 flex-col bg-ground">
       <h1 className="sr-only">Discover</h1>
-      <header className="relative z-10 flex shrink-0 items-center justify-between gap-5 px-8 py-3.5 max-[1180px]:px-5 max-[1180px]:py-3">
+      <header className="relative z-10 flex shrink-0 flex-wrap items-center gap-x-5 gap-y-2 px-8 py-3.5 max-[1180px]:px-5 max-[1180px]:py-3">
         <Seg label="Discover view" value={discoverTab} options={VIEWS} onPick={v => switchDiscoverTab(v)} />
-        <div className="flex min-w-0 items-center gap-3">
+        {discoverTab === 'map' && activeView === 'constellation' && (
+          <div className="flex shrink-0 items-center gap-2">
+            <button
+              ref={pickButton}
+              type="button"
+              aria-expanded={picking}
+              onClick={() => {
+                if (!picking && own) setDraft(own);
+                setPicking(!picking);
+              }}
+              className={`flex h-10.5 cursor-pointer items-center gap-2.5 rounded-card border px-4 text-[14px] font-bold whitespace-nowrap transition-colors ${picking || own ? 'border-transparent bg-ink/10' : 'border-ink/20 hover:border-ink/50'}`}
+            >
+              {own && <span aria-hidden className="flex gap-[3px]">{own.slice(0, 3).map(s => <Cover key={s.id} src={s.cover} alt="" className="h-[27px] w-5 rounded-[3px]" />)}</span>}
+              {own ? 'Your picks' : 'Pick your own'}
+            </button>
+            {own && (
+              <button type="button" onClick={() => draw(null)} className="h-10.5 cursor-pointer px-2 text-[14px] font-bold whitespace-nowrap text-ink/74 hover:text-ink">Your usual map</button>
+            )}
+          </div>
+        )}
+        <div className="ml-auto flex min-w-0 items-center gap-3">
           {discoverTab === 'map' && isDevView && (
             <>
               <Seg label="Map type" value={view} options={DEV_VIEWS} onPick={setView} />
@@ -631,7 +695,7 @@ export default function DiscoverPage() {
         <div data-tour="map" className="flex min-h-0 flex-1">
           <div ref={mainRef} aria-busy={waiting ? true : undefined} className="relative flex min-w-0 flex-1 flex-col">
             {hub && activeView === 'constellation' && (
-              <button type="button" data-hub-back onClick={leaveHub} className={`${EDGE} absolute left-8 top-2.5 z-4 bg-ground`}>‹ Your whole map</button>
+              <button type="button" data-hub-back onClick={leaveHub} className={`${EDGE} absolute left-8 top-2.5 z-4 bg-ground`}>‹ {drawn ? 'All your picks' : 'Your whole map'}</button>
             )}
             {error && (
               <p role="alert" className="absolute left-8 top-2 z-10 rounded-control bg-raised px-4 py-2.5 text-[14px] text-coral-soft">
@@ -646,10 +710,15 @@ export default function DiscoverPage() {
             {!waiting && !shown.length && !hub ? (
               <div className="flex max-w-130 flex-1 flex-col items-start justify-center gap-3 px-16">
                 <b className="text-[32px] leading-[1.05] tracking-[-0.025em]">No matches here yet</b>
+                {drawn ? <>
+                  <p className="text-[16px] leading-normal text-ink/62">Nothing we know of is close enough to what you picked.</p>
+                  <button type="button" onClick={() => { setDraft(drawn); setPicking(true); }} className={`${EDGE} mt-2`}>Change your picks</button>
+                </> : <>
                 <p className="text-[16px] leading-normal text-ink/62">
                   Rate a few more titles three stars or higher, or make them favourites, and their themes will lead somewhere.
                 </p>
                 <button type="button" onClick={() => void handlePullFresh()} className={`${EDGE} mt-2`}>Look for more titles</button>
+                </>}
               </div>
             ) : activeView === 'map' && !waiting ? (
               mapNodes.length > 0 ? (
@@ -667,7 +736,9 @@ export default function DiscoverPage() {
             ) : (
               <TasteMap
                 picks={shown}
-                hub={hub?.seed}
+                hub={centre}
+                own={!!drawn}
+                fromPicks={!!own}
                 busy={opening !== null}
                 onHub={openHub}
                 selectedId={selected?.pickId ?? null}
@@ -680,7 +751,9 @@ export default function DiscoverPage() {
             )}
           </div>
 
-          <aside
+          {picking && activeView === 'constellation' ? (
+            <PickOwn items={items ?? []} picks={draft} onChange={setDraft} onDraw={() => draw(draft)} onClose={closePicking} />
+          ) : <aside
             aria-label="Picked title"
             className="relative flex w-96 shrink-0 flex-col gap-[18px] overflow-y-auto border-l border-ink/8 px-8 pt-5 [scrollbar-width:none]! max-[1180px]:w-[290px] max-[1180px]:px-5 max-[1180px]:pt-4 [@media(max-height:700px)]:gap-3"
           >
@@ -698,6 +771,7 @@ export default function DiscoverPage() {
                 onOpen={() => openMedia(selected.pickType, selected.pickId)}
                 onOpenSeed={() => openMedia(selected.seedType, selected.seedId)}
                 dev={isDevView}
+                picked={!!drawn?.some(s => s.id === selected.seedId)}
               >
                 <button
                   type="button"
@@ -728,7 +802,7 @@ export default function DiscoverPage() {
                 </button>
               </Panel>
             )}
-          </aside>
+          </aside>}
         </div>
       )}
       {finishing && nextUp && (
@@ -757,8 +831,10 @@ export default function DiscoverPage() {
 /** "the Red Rising Saga", but "Dishonored". */
 const partOf = (name: string) => (/^the /i.test(name) || !/saga|trilogy/i.test(name) ? name : `the ${name}`);
 
-function Panel({ pick, series, themes, coverRef, onStep, onOpen, onOpenSeed, dev, children }: {
+function Panel({ pick, series, themes, coverRef, onStep, onOpen, onOpenSeed, dev, picked, children }: {
   pick: ConstellationPick;
+  /** It is there because of a title chosen with Pick your own. */
+  picked: boolean;
   /** Set when the pick is the next part of this series. */
   series: LooseEnd | null;
   themes: { name: string; seed: number; pick: number }[];
@@ -806,9 +882,9 @@ function Panel({ pick, series, themes, coverRef, onStep, onOpen, onOpenSeed, dev
       <div {...part(2)}>
         <p className="text-[16px] leading-normal text-ink/62">
           {series ? <>You finished <b className="text-ink">{series.last.title}</b>, so this comes next. {MEDIUM_NAME[series.type]} {series.next.position} in {partOf(series.name)}.</> : <>
-          {pick.seedRating > 0 ? 'You gave ' : 'You have '}
+          {picked ? 'You picked ' : pick.seedRating > 0 ? 'You gave ' : 'You have '}
           <button {...titled({ mediaId: pick.seedId, type: pick.seedType, title: pick.seedTitle, cover: pick.seedCover })} type="button" onClick={onOpenSeed} className="cursor-pointer text-left font-bold text-ink hover:text-coral">{pick.seedTitle}</button>
-          {pick.seedRating > 0 ? ` ${STARS[pick.seedRating] ?? `${pick.seedRating} stars`}.` : ' on your shelves.'}
+          {picked ? '.' : pick.seedRating > 0 ? ` ${STARS[pick.seedRating] ?? `${pick.seedRating} stars`}.` : ' on your shelves.'}
           {shared ? ` They share ${shared}.` : ` ${pick.reason}`}</>}
         </p>
       </div>

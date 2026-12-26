@@ -75,3 +75,38 @@ export function replaceInRing(list: ConstellationPick[], pool: ConstellationPick
   );
   return list.flatMap(p => (p.pickId !== goneId ? p : next ?? []));
 }
+
+/** "Pick your own": how many titles the map can grow from, and how many matches each then gets. */
+export const MAX_OWN = 6;
+const EACH = [RING, 5, 4, 3, 2, 2];
+
+/** The matches for a map grown from chosen titles. They are given out in turns, so the last
+ *  title doesn't get the leftovers, and with All each title starts with a different type. */
+export function shareOut(seeds: readonly HubSeed[], pools: ConstellationPick[][], filter: DiscoverFilter): ConstellationPick[] {
+  if (seeds.length === 1) return ring(pools[0], filter, []);
+  const taken = new Set(seeds.map(s => s.id));
+  const queues = pools.map(pool => {
+    const nth = new Map<ConstellationPick, number>();
+    for (const t of TYPES) pool.filter(p => p.pickType === t).forEach((p, i) => nth.set(p, i));
+    return filter === 'all'
+      ? [...pool].sort((a, b) => nth.get(a)! - nth.get(b)! || b.match - a.match)
+      : pool.filter(p => p.pickType === filter);
+  });
+  const got: ConstellationPick[][] = seeds.map(() => []);
+  for (let turn = 0; turn < EACH[seeds.length - 1]; turn++)
+    queues.forEach((queue, i) => {
+      const p = queue.find(x => !taken.has(x.pickId));
+      if (!p) return;
+      taken.add(p.pickId);
+      got[i].push(p);
+    });
+  return got.flat();
+}
+
+export async function fetchOwn(seeds: readonly HubSeed[], filter: DiscoverFilter, owner: string) {
+  const pools: ConstellationPick[][] = [];
+  // each title is three heavy questions to the database, so two titles at a time
+  for (let i = 0; i < seeds.length; i += 2)
+    pools.push(...(await Promise.all(seeds.slice(i, i + 2).map(s => fetchAround(s, owner)))));
+  return shareOut(seeds, pools, filter);
+}
