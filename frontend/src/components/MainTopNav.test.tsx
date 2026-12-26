@@ -32,5 +32,14 @@ it('lights the tab the history entry names, and none on other pages', async () =
   expect(lit()).toBe('Books');
   await press('Discover');
   expect(lit()).toBe('Discover');
+  await press('More');
+  expect([...host.querySelectorAll('[role=menuitem]')].map(b => b.textContent)).toEqual(['Coming up', 'Loose ends']);
+  await press('Coming up');
+  expect(at).toBe('/coming-up null');
+  expect(lit()).toBe('More');
+  await press('Add-ons');
+  await press('All add-ons');
+  expect(at).toBe('/addons null');
+  expect(lit()).toBe('Add-ons');
   await act(async () => root.unmount());
 });

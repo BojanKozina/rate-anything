@@ -24,7 +24,7 @@ export type Soon = {
 };
 export type Known = Omit<Soon, 'key' | 'mediaId' | 'why'> & { externalId: string; date: string };
 
-const keyOf = (type: MediaType, externalId: string | null, mediaId: number | null) => (externalId ? `${type}:${externalId}` : `m:${mediaId}`);
+export const keyOf = (type: MediaType, externalId: string | null, mediaId: number | null) => (externalId ? `${type}:${externalId}` : `m:${mediaId}`);
 /** The first or last day of a year is how a source says it only knows the year. */
 const guess = (date: string): Precision => (/-(01-01|12-31)$/.test(date) ? 'year' : 'day');
 
@@ -111,10 +111,4 @@ export function lineOf(s: Soon): string {
   const d = s.date;
   const when = !d ? '' : s.precision === 'day' ? `${Number(d.slice(8))} ${MONTHS[month(d)]}` : s.precision === 'month' ? `${MONTHS[month(d)]} ${d.slice(0, 4)}` : d.slice(0, 4);
   return [KIND[s.type], when].filter(Boolean).join(', ');
-}
-
-/** The `n` best known, still in the order of their dates. */
-export function bestKnown(items: readonly Soon[], n: number): Soon[] {
-  const best = new Set([...items].sort((a, b) => a.rank - b.rank).slice(0, n));
-  return items.filter(i => best.has(i));
 }

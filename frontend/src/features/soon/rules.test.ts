@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest';
 import type { LibraryItem } from '@/features/library/api';
 import type { Part, SeriesParts } from '@/features/library/loose';
-import { bestKnown, countdown, groupsOf, knownOf, lineOf, yoursOf } from './rules';
+import { countdown, groupsOf, knownOf, lineOf, yoursOf } from './rules';
 import type { Known } from './rules';
 
 const TODAY = '2026-12-25';
@@ -52,9 +52,4 @@ it('groups by month, then the rest of a year, then no date', () => {
   expect(says('q').small).toBe('January to March');
   expect(says('month').small).toBe('Day not set');
   expect(lineOf(list.find(s => s.title === 'day')!)).toBe('Game, 15 January');
-});
-
-it('keeps the order of dates when it shows only the best known', () => {
-  const list = knownOf([known('a', '2027-01-01', 'day', 3), known('b', '2027-01-02', 'day', 1), known('c', '2027-01-03', 'day', 2)], new Set(), TODAY);
-  expect(bestKnown(list, 2).map(s => s.title)).toEqual(['b', 'c']);
 });

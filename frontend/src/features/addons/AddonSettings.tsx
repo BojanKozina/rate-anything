@@ -96,7 +96,7 @@ export function AddonSettings({ say }: { say: (text: string) => void }) {
         </div>
         {dev && (
           <div className="p-5">
-            <InstallFrom onDone={o => say(`${o.addon.name} is under More. Its page has a Reload button.`)} />
+            <InstallFrom onDone={o => say(`${o.addon.name} is under Add-ons in the top bar. Its page has a Reload button.`)} />
           </div>
         )}
       </div>

@@ -73,7 +73,7 @@ export default function AddonsPage() {
   const added = (o: Offer) => {
     hush(o.addon.id, false);
     setGone(g => g.filter(id => id !== o.addon.id));
-    setSay({ text: `${o.addon.name} is under More in the top bar` });
+    setSay({ text: `${o.addon.name} is under Add-ons in the top bar` });
   };
   const add = async (o: Offer) => {
     setBusy(o.addon.id);
@@ -141,7 +141,7 @@ export default function AddonsPage() {
             ...(hidden ? [{ label: 'Show the warning again', go: () => hush(a.id, false) }] : []),
             ...(on ? [{ label: 'Remove this add-on', go: () => setAsking({
               title: `Remove ${a.name}?`,
-              text: `It leaves the More menu and its pages stop opening.${count ? ` Your saved ${count === 1 ? 'title is' : 'titles are'} kept for when you install it again.` : ''}${shared?.has(a.id) ? ' Friends still see your shelf until you turn that off in Settings.' : ''}`,
+              text: `It leaves the Add-ons menu and its pages stop opening.${count ? ` Your saved ${count === 1 ? 'title is' : 'titles are'} kept for when you install it again.` : ''}${shared?.has(a.id) ? ' Friends still see your shelf until you turn that off in Settings.' : ''}`,
               keep: 'Keep it', act: 'Remove',
               go: () => {
                 hush(a.id, false);

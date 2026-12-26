@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { HiddenRail } from '@/components/HiddenRail';
 import { Seg } from '@/components/Seg';
@@ -11,8 +11,9 @@ import { opensWith, titled } from '@/features/library/menuTag';
 import type { MediaType } from '@/features/library/labels';
 import { useSay } from '@/features/left/parts';
 import { CORAL } from '@/features/media/parts';
-import { restOf, useSoon, useSoonActs } from './data';
-import { bestKnown, countdown, groupsOf, lineOf } from './rules';
+import { errText } from '@/features/library/api';
+import { restOf, setHidden, useSoon, useSoonActs } from './data';
+import { countdown, groupsOf, lineOf } from './rules';
 import type { Group, Soon } from './rules';
 
 type Kind = 'all' | MediaType;
@@ -35,7 +36,9 @@ export default function SoonPage() {
   const [all, setAll] = useState<string[]>([]);
   /** Put on the shelf from here: they stay where they were pressed. */
   const [added, setAdded] = useState<string[]>([]);
-  const { today, yours, known, failed, loading, retry } = useSoon();
+  const [showAway, setShowAway] = useState(false);
+  const page = useRef<HTMLDivElement>(null);
+  const { today, yours, known, hidden, failed, loading, retry } = useSoon();
   const { say, toast } = useSay();
   const acts = useSoonActs(say, { soon: true });
 
@@ -43,18 +46,35 @@ export default function SoonPage() {
   const own = yours.filter(s => !added.includes(s.key));
   const mine = groupsOf(own.filter(only), today);
   const well = groupsOf(restOf(known, own, today).filter(only), today);
-  const nothing = !loading && !failed && !own.length && !known?.length;
+  const away = hidden.filter(only);
+  const nothing = !loading && !failed && !own.length && !known?.length && !hidden.length;
   const toggle = (s: Soon) => {
     setAdded(a => (a.includes(s.key) ? a : [...a, s.key]));
     void acts.toggle(s);
   };
+  const hide = async (s: Soon, on: boolean) => {
+    const at = [...(page.current?.querySelectorAll('[data-hide]') ?? [])].indexOf(document.activeElement!);
+    say(on ? { text: `${s.title} is hidden`, undo: () => { say(null); void hide(s, false); } } : null);
+    try {
+      const saved = setHidden(s, on);
+      // the button that was pressed has gone with its row: the next row's takes over
+      requestAnimationFrame(() => {
+        if (document.activeElement !== document.body) return;
+        const rows = page.current?.querySelectorAll<HTMLElement>('[data-hide]');
+        (rows?.[Math.min(Math.max(0, at), rows.length - 1)] ?? page.current?.querySelector<HTMLElement>('h1'))?.focus({ preventScroll: true });
+      });
+      await saved;
+    } catch (e) {
+      say({ text: errText(e, 'Could not save that. Try again.') });
+    }
+  };
 
   return (
-    <div {...opensWith({ soon: true })} className="min-h-full bg-ground text-ink">
+    <div ref={page} {...opensWith({ soon: true })} className="min-h-full bg-ground text-ink">
       <HiddenRail label="Back" onBack={() => (getPreviousRoute() ? navigate(-1) : navigate('/home'))} />
       <div className="mx-auto max-w-[1360px] px-12 pb-20 pt-6.5 min-[1180px]:pt-11">
         <header className="flex flex-wrap items-center justify-between gap-6">
-          <h1 className="text-[40px] font-bold leading-[1.05] tracking-[-0.035em] min-[1180px]:text-[54px]">Coming up</h1>
+          <h1 tabIndex={-1} className="text-[40px] outline-none! font-bold leading-[1.05] tracking-[-0.035em] min-[1180px]:text-[54px]">Coming up</h1>
           {!nothing && <Seg label="Type" value={kind} options={KINDS} onPick={setKind} />}
         </header>
 
@@ -72,7 +92,7 @@ export default function SoonPage() {
             {(mine.length > 0 || !failed) && <h2 className={`${H2} mb-3 mt-11`}>Yours</h2>}
             {mine.map(g => (
               <Month key={g.key} g={g} big>
-                {g.items.map(s => <Row key={s.key} s={s} big today={today} busy={acts.busy === s.key} onOpen={() => void acts.open(s)} />)}
+                {g.items.map(s => <Row key={s.key} s={s} big today={today} busy={acts.busy === s.key} onOpen={() => void acts.open(s)} onHide={() => void hide(s, true)} />)}
               </Month>
             ))}
             {!mine.length && !failed && (
@@ -83,14 +103,14 @@ export default function SoonPage() {
             )}
             {well.length > 0 && <h2 className={`${H2} mb-3 mt-18`}>Well known</h2>}
             {well.map(g => {
-              const shown = all.includes(g.key) ? g.items : bestKnown(g.items, FIRST);
+              const shown = all.includes(g.key) ? g.items : g.items.slice(0, FIRST);
               const rest = g.items.length - shown.length;
               return (
                 <Month key={g.key} g={g}>
                   {shown.map(s => {
                     const on = acts.itemOf(s);
                     return (
-                      <Row key={s.key} s={s} today={today} busy={acts.busy === s.key} onOpen={() => void acts.open(s)}>
+                      <Row key={s.key} s={s} today={today} busy={acts.busy === s.key} onOpen={() => void acts.open(s)} onHide={() => void hide(s, true)}>
                         <button
                           type="button"
                           aria-pressed={!!on}
@@ -104,14 +124,34 @@ export default function SoonPage() {
                       </Row>
                     );
                   })}
-                  {rest > 0 && (
-                    <button type="button" onClick={() => setAll(a => [...a, g.key])} className="col-span-full w-fit cursor-pointer text-[15px] font-bold text-ink/72 underline-offset-4 hover:text-ink hover:underline">
-                      Show {rest} more
+                  {g.items.length > FIRST && (
+                    <button
+                      type="button"
+                      aria-expanded={!rest}
+                      onClick={e => {
+                        const button = e.currentTarget;
+                        setAll(a => (rest ? [...a, g.key] : a.filter(k => k !== g.key)));
+                        // everything above it just went away: without this the page is left somewhere further down
+                        if (!rest) requestAnimationFrame(() => button.scrollIntoView({ block: 'nearest' }));
+                      }}
+                      className="col-span-full w-fit scroll-my-60 cursor-pointer text-[15px] font-bold text-ink/72 underline-offset-4 hover:text-ink hover:underline"
+                    >
+                      {rest ? `Show ${rest} more` : 'Show less'}
                     </button>
                   )}
                 </Month>
               );
             })}
+            {away.length > 0 && (
+              <button type="button" aria-expanded={showAway} onClick={() => setShowAway(v => !v)} className="mb-4 mt-11 block cursor-pointer text-[15px] font-bold text-ink/72 underline-offset-4 hover:text-ink hover:underline">
+                {showAway ? 'Close hidden titles' : `Hidden titles (${away.length})`}
+              </button>
+            )}
+            {showAway && groupsOf(away, today).map(g => (
+              <Month key={g.key} g={g}>
+                {g.items.map(s => <Row key={s.key} s={s} away today={today} busy={acts.busy === s.key} onOpen={() => void acts.open(s)} onHide={() => void hide(s, false)} />)}
+              </Month>
+            ))}
             {failed && (
               <Panel title="Couldn’t load what’s coming up" text="Your shelves are fine. This is only the list of release dates.">
                 <button type="button" onClick={() => void retry()} className={CORAL}>Try again</button>
@@ -134,9 +174,9 @@ const Panel = ({ title, text, children }: { title: string; text: string; childre
 );
 
 const SECTION = `${LINE} grid grid-cols-[120px_minmax(0,1fr)] gap-5 py-6.5 min-[1180px]:grid-cols-[190px_minmax(0,1fr)] min-[1180px]:gap-6`;
-const GRID = 'grid gap-x-7 gap-y-5 min-[1180px]:gap-x-12 min-[1180px]:gap-y-6 min-[1180px]:grid-cols-2';
+const GRID = 'grid gap-x-7 gap-y-5 min-[1180px]:gap-x-12 min-[1180px]:gap-y-6 min-[1360px]:grid-cols-2';
 
-/** The small covers need the whole width in a small window; the big ones always go two by two. */
+/** The small covers have a button beside them and need the whole width until the window is wide; the big ones always go two by two. */
 const Month = ({ g, big, children }: { g: Group; big?: boolean; children: React.ReactNode }) => (
   <section aria-label={`${g.name} ${g.year}`.trim()} className={SECTION}>
     <h3 className="text-[19px] font-bold leading-[1.15] tracking-[-0.02em] min-[1180px]:text-[24px]">
@@ -147,26 +187,29 @@ const Month = ({ g, big, children }: { g: Group; big?: boolean; children: React.
   </section>
 );
 
-const SIZE = (big?: boolean) => (big ? 'h-24 w-18 min-[1180px]:h-32 min-[1180px]:w-24' : 'h-22 w-16.5');
+const SIZE = (big?: boolean) => (big ? 'h-28 w-21 min-[1180px]:h-33.5 min-[1180px]:w-25' : 'h-26.5 w-20');
 
-function Row({ s, big, today, busy, onOpen, children }: { s: Soon; big?: boolean; today: string; busy: boolean; onOpen: () => void; children?: React.ReactNode }) {
+function Row({ s, big, today, busy, away, onOpen, onHide, children }: { s: Soon; big?: boolean; today: string; busy: boolean; away?: boolean; onOpen: () => void; onHide: () => void; children?: React.ReactNode }) {
   const left = countdown(s, today);
   return (
-    <div {...titled({ ...s, releaseDate: s.date })} className="flex min-w-0 items-center gap-3 min-[1180px]:gap-4.5">
-      <button type="button" disabled={busy} onClick={onOpen} className="group flex min-w-0 flex-1 cursor-pointer items-center gap-3.5 text-left disabled:cursor-wait min-[1180px]:gap-4.5">
-        <Cover src={s.cover} alt="" className={`shrink-0 rounded-md transition-transform duration-200 motion-safe:group-hover:-translate-y-0.75 ${SIZE(big)}`} />
-        <span className="flex min-w-0 flex-col gap-[3px] text-[15px]">
-          <b className={`line-clamp-2 leading-[1.2] [overflow-wrap:anywhere] ${big ? 'text-[17px] tracking-[-0.015em] min-[1180px]:text-[21px]' : 'text-[17px]'}`} title={s.title}>{s.title}</b>
-          <span className="text-ink/62">{lineOf(s)}</span>
-          {s.why && <span className="mt-[5px] font-bold">{s.why}</span>}
-        </span>
-      </button>
+    <div {...titled({ ...s, releaseDate: s.date })} className="group/row flex min-w-0 items-center gap-4 min-[1180px]:gap-5">
       {(left.big || left.small) && (
-        <span className="flex min-w-13 shrink-0 flex-col items-end text-right">
-          {left.big && <b className={`font-extrabold leading-none tracking-[-0.03em] tabular-nums ${big ? 'text-[28px] min-[1180px]:text-[40px]' : 'text-[24px] min-[1180px]:text-[26px]'}`}>{left.big}</b>}
-          <small className={`mt-[3px] max-w-24 text-[14px] leading-[1.25] ${left.now ? 'font-bold' : 'text-ink/68'} ${left.big ? '' : 'font-semibold'}`}>{left.small}</small>
+        <span className="flex w-17 shrink-0 flex-col min-[1180px]:w-20">
+          <b className={`font-extrabold leading-none tracking-[-0.03em] tabular-nums ${!left.big ? 'text-[30px] text-ink/62' : big ? 'text-[32px] min-[1180px]:text-[44px]' : 'text-[30px] min-[1180px]:text-[36px]'}`}>{left.big || 'TBA'}</b>
+          <small className={`mt-1 text-[14px] leading-[1.25] ${left.now ? 'font-bold' : 'text-ink/68'}`}>{left.small}</small>
         </span>
       )}
+      <button type="button" tabIndex={-1} aria-hidden="true" disabled={busy} onClick={onOpen} className="shrink-0 cursor-pointer transition-transform duration-200 motion-safe:hover:-translate-y-0.75 disabled:cursor-wait">
+        <Cover src={s.cover} alt="" className={`rounded-md ${SIZE(big)}`} />
+      </button>
+      <div className="flex min-w-0 flex-1 flex-col items-start gap-[3px] text-[15px]">
+        <button type="button" disabled={busy} onClick={onOpen} className="flex max-w-full cursor-pointer flex-col gap-[3px] text-left disabled:cursor-wait">
+          <b className={`line-clamp-2 leading-[1.2] [overflow-wrap:anywhere] ${big ? 'text-[17px] tracking-[-0.015em] min-[1180px]:text-[21px]' : 'text-[17px]'}`} title={s.title}>{s.title}</b>
+          <span className="text-ink/62">{lineOf(s)}</span>
+          {s.why && <span className="font-bold">{s.why}</span>}
+        </button>
+        <button type="button" data-hide={away ? undefined : ''} aria-label={away ? `Show again: ${s.title}` : `Not interested in ${s.title}`} onClick={onHide} className={`min-h-6 cursor-pointer whitespace-nowrap text-[14px] font-semibold text-ink/62 underline-offset-4 hover:text-ink hover:underline ${away ? '' : 'opacity-0 transition-opacity duration-200 focus-visible:opacity-100 group-hover/row:opacity-100 [@media(hover:none)]:opacity-100'}`}>{away ? 'Show again' : 'Not interested'}</button>
+      </div>
       {children}
     </div>
   );
@@ -180,6 +223,7 @@ const Waiting = ({ title, big, n }: { title: string; big?: boolean; n: number })
       <div className={`${GRID} grid-cols-2`}>
         {Array.from({ length: n }, (_, i) => (
           <div key={i} className="flex items-center gap-4.5">
+            <Skeleton h={34} w={44} r={5} delay={i * 0.04} />
             <Skeleton className={SIZE(big)} r={6} delay={i * 0.04} />
             <div className="flex flex-1 flex-col gap-2.5"><Skeleton h={16} w="70%" r={5} delay={i * 0.04} /><Skeleton h={13} w="42%" r={5} delay={i * 0.04} /></div>
           </div>
