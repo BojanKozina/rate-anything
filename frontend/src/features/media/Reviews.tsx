@@ -12,6 +12,7 @@ import { mute, mutedIds, undoBlock, unmute } from '@/features/profile/safety';
 import { ActionMenu, BIN_ICON, BlockDialog, MoreMenu as PersonMenu, PEN_ICON, ReportDialog } from '@/features/profile/safetyUi';
 import type { Who } from '@/features/profile/safetyUi';
 import { initialOf, swatchOf } from '@/features/profile/data';
+import { useLikes } from './likes';
 import { DROP, EDGE, Expandable, HEAD } from './parts';
 
 export type Review = GameDetail['reviews'][number];
@@ -64,6 +65,7 @@ export function Reviews({
   const safety = useReviewSafety(all, userId, mediaId, onChanged);
   // blocked people are already gone (the database hides them); muted ones go here
   const reviews = safety.visible;
+  const like = useLikes(all.map(r => r.id));
   const [star, setStar] = useState(0);
   const [hide, setHide] = useState(false);
   const [sort, setSort] = useState<(typeof SORTS)[number]>('Most recent');
@@ -135,6 +137,7 @@ export function Reviews({
           reveal={() => setRevealed(v => [...v, r.id])}
           onReport={() => safety.report(r)}
           menu={safety.menu(r, () => onWrite?.())}
+          like={like(r.id, r.user_id === userId)}
         />
       ))}
 
@@ -217,7 +220,7 @@ const Earned = ({ n }: { n: number }) => (
   </span>
 );
 
-function ReviewRow({ r, type, from, mine, hidden, reveal, onReport, menu }: {
+function ReviewRow({ r, type, from, mine, hidden, reveal, onReport, menu, like }: {
   r: Review;
   type: MediaType;
   from: string;
@@ -227,6 +230,7 @@ function ReviewRow({ r, type, from, mine, hidden, reveal, onReport, menu }: {
   onReport: () => void;
   /** Report, mute and block, or edit and delete your own. */
   menu: React.ReactNode;
+  like: React.ReactNode;
 }) {
   const navigate = useNavigate();
   // the profile's back rail names this page and returns to it
@@ -278,6 +282,7 @@ function ReviewRow({ r, type, from, mine, hidden, reveal, onReport, menu }: {
             {r.body}
           </Expandable>
         )}
+        {!hidden && like}
       </div>
     </article>
   );
@@ -313,7 +318,7 @@ function useReviewSafety(all: Review[], userId: string, mediaId: number, onChang
       else next.delete(id);
       return next;
     });
-  const offer = (text: string, undo: () => void, ms = 4500, after?: () => void) => {
+  const offer = (text: string, undo: () => void, after?: () => void) => {
     clearTimeout(timer.current);
     pending.current?.();
     pending.current = after ?? null;
@@ -323,7 +328,7 @@ function useReviewSafety(all: Review[], userId: string, mediaId: number, onChang
       const run = pending.current;
       pending.current = null;
       run?.();
-    }, ms);
+    }, 4500);
   };
 
   const visible = all.filter(r => r.user_id === userId ? !deleting : !muted.has(r.user_id) && !gone.has(r.user_id));
@@ -341,7 +346,7 @@ function useReviewSafety(all: Review[], userId: string, mediaId: number, onChang
               label: 'Delete review', icon: BIN_ICON, danger: true,
               onPick: () => {
                 setDeleting(true);
-                offer('Review deleted', () => setDeleting(false), 4500, () =>
+                offer('Review deleted', () => setDeleting(false), () =>
                   void deleteReview(userId, mediaId).then(gone => {
                     if (!gone) {
                       setDeleting(false);
@@ -398,7 +403,7 @@ function useReviewSafety(all: Review[], userId: string, mediaId: number, onChang
           onBlocked={() => hideWho(dialog.who.id, true)}
         />
       )}
-      {toast && createPortal(<Toast text={toast.text} onUndo={toast.undo} onClose={() => setToast(null)} />, document.body)}
+      {toast && createPortal(<Toast text={toast.text} onUndo={toast.undo} ms={4500} onClose={() => setToast(null)} />, document.body)}
     </>
   );
 

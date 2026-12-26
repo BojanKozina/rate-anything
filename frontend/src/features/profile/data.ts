@@ -89,6 +89,7 @@ export function checkName(name: string, current: string, taken: boolean | null =
 
 /** One review of the profile's own, as the page loads them. */
 export type OwnReview = {
+  id: number;
   mediaId: number;
   rating: number;
   /** The title they gave it. */

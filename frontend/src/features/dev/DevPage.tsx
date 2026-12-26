@@ -293,7 +293,7 @@ function Console() {
       )}
       {sure && <SureDialog sure={sure} onCancel={() => setSure(null)} onConfirm={() => { setSure(null); void sure.run(); }} />}
       {act && <ReasonDialog key={act.kind === 'suspend' ? act.user.id : act.review.id} act={act} onCancel={() => setAct(null)} onConfirm={confirm} />}
-      {toast && <Toast text={toast.text} onUndo={toast.undo} onClose={() => setToast(null)} />}
+      {toast && <Toast text={toast.text} onUndo={toast.undo} ms={5000} onClose={() => setToast(null)} />}
     </div>
   );
 }

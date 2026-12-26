@@ -82,5 +82,6 @@ cmake --build build-ship
 
 ## License & Contact
 
-Licensed under the [**GNU General Public License v3.0**](LICENSE).  
+Licensed under the [**GNU General Public License v3.0**](LICENSE), except for a few animated components from [React Bits](https://reactbits.dev) by David Haz. Those keep their own licence (MIT + Commons Clause), which doesn't allow selling them on their own. [THIRD-PARTY.md](THIRD-PARTY.md) lists the files and has the full text.
+
 Questions or feedback: [rateanything@bojankozina.dev](mailto:rateanything@bojankozina.dev)

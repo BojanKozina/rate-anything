@@ -201,6 +201,24 @@ const SKETCH: Record<Kind, () => React.ReactNode> = {
         <Line w="70%" strong /><Pill />
       </div>
     </div>
+  ),
+  soon: () => (
+    <div className="flex h-full flex-col justify-center gap-3">
+      {['21', '40', '63'].map((n, i) => (
+        <div key={n} className="flex items-center gap-3">
+          <Cover i={i} className="h-14 w-10" />
+          <div className="flex flex-1 flex-col gap-2"><Line w="70%" strong /><Line w="40%" /></div>
+          <b className="text-[20px] text-ink/80">{n}</b>
+        </div>
+      ))}
+    </div>
+  ),
+  addsh: () => (
+    <div className="flex h-full items-center gap-3">
+      {[4, 5, 3].map((n, i) => (
+        <div key={i} className="flex flex-1 flex-col items-center gap-2"><Cover i={i} className="aspect-3/2 w-full" /><Stars n={n} /></div>
+      ))}
+    </div>
   )
 };
 

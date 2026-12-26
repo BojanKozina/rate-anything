@@ -65,7 +65,7 @@ describe('diary', () => {
     expect(diary(items, 2026, 'movie').total).toBe(1);
   });
   it('shows the reviewed 5★ things, or every 5★ thing when none is reviewed', () => {
-    const rev = [{ mediaId: 2, rating: 5, headline: null, spoiler: false, body: 'Loved it. More words.', createdAt: '', title: '', type: 'movie' as const, cover: null }];
+    const rev = [{ id: 1, mediaId: 2, rating: 5, headline: null, spoiler: false, body: 'Loved it. More words.', createdAt: '', title: '', type: 'movie' as const, cover: null }];
     expect(bestOf(items, rev, 2026)).toMatchObject([{ item: { mediaId: 2 }, quote: 'Loved it.' }]);
     expect(bestOf(items, [], 2026).map(b => b.item.mediaId)).toEqual([3, 2]); // newest finished first
     expect(bestOf([items[0]], [], 2026).map(b => b.item.mediaId)).toEqual([1]); // no 5★: the top one

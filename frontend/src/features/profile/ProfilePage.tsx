@@ -28,6 +28,7 @@ import type { Draft } from './sidebar';
 import { Diary, Favourites, Nothing, ROW6, ReviewList, Tile } from './main';
 import { ShelfEditor, ShelfGrid, ShelfView } from './shelves';
 import { openLeave } from '@/features/left/data';
+import { ProfileShelves } from '@/features/addons/Shared';
 import { FriendsDrawer, FriendsRow, useRequests } from './friends';
 import type { ShelfDraft } from './shelves';
 import { useAppStatus } from '@/lib/appStatus';
@@ -550,6 +551,7 @@ export default function ProfilePage() {
           <>
             <Favourites favs={favourites} mine={mine} onOpen={open} onPick={setPick}
                         onRemove={slot => void setFavs(favourites.filter(f => f.slot !== slot), 'Removed from your favourites')} />
+            <ProfileShelves key={header.id} who={header} mine={mine} onlyMe={mine && header.visibility === 'private'} />
             <div role="tablist" aria-label="Profile sections" className="flex gap-8 border-b border-ink/12">
               {tabs.map(([id, label, n]) => (
                 <button key={id} type="button" role="tab" aria-selected={tab === id}
@@ -602,7 +604,7 @@ export default function ProfilePage() {
           say={say}
         />
       )}
-      {toast && <Toast text={toast.text} onUndo={toast.undo} onClose={() => setToast(null)} />}
+      {toast && <Toast text={toast.text} onUndo={toast.undo} ms={TOAST_MS} onClose={() => setToast(null)} />}
 
     </Frame>
     </PageLoader>

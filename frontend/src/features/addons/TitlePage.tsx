@@ -14,7 +14,9 @@ import { Foil } from './Foil';
 import { Gallery } from './Gallery';
 import { figuresOf } from './home';
 import { Rated } from './Room';
-import { WithAddon, tintOf, useSaying } from './parts';
+import { FriendsHere } from './Shared';
+import { SAY_MS, WithAddon, tintOf, useSaying } from './parts';
+import { usePulse } from '@/components/pulse';
 import { Picture, kept } from './pictures';
 import { openTitle, trouble } from './runner';
 import { dropItem, itemsOf, saveItems, useStored } from './store';
@@ -61,6 +63,7 @@ function Title({ row, id }: { row: Installed; id: string }) {
   const hit = state?.hit?.id === id ? state.hit : null;
   const now: Page | null = page ?? (saved ? { ...EMPTY, ...saved } : hit ? { ...EMPTY, ...hit } : null);
   const mine: Mine = saved ?? NOTHING;
+  const heart = usePulse(mine.fav);
   const back = () => (getPreviousRoute() ? navigate(-1) : navigate(`/addons/${addon.id}`));
 
   // changes made faster than they are saved must each build on the one before
@@ -71,7 +74,7 @@ function Title({ row, id }: { row: Installed; id: string }) {
     if (!now || !items) return;
     const before = latest.current;
     const { title, subtitle, picture, url, facts } = now;
-    const next: Item = { id, title, subtitle, picture, url, facts, ...NOTHING, ...before, ...(page && { title, subtitle, picture, url, facts }), ...patch, at: Date.now() };
+    const next: Item = { id, title, subtitle, picture, url, facts, ...NOTHING, added: Date.now(), ...before, ...(page && { title, subtitle, picture, url, facts }), ...patch, at: Date.now() };
     try {
       // taking the last thing away takes it off the shelf, except one that exists nowhere else
       if (!worthSaving(next) && !typed) {
@@ -136,9 +139,9 @@ function Title({ row, id }: { row: Installed; id: string }) {
                 {addon.statuses.length > 0 && <StatusMenu addon={addon} value={mine.status} onPick={status => void change({ status })} />}
                 <StarPicker label="Your rating" value={mine.rating} size={36} gap={10} box="h-12" onPick={n => void change({ rating: n === mine.rating ? 0 : n })} />
                 <b className="min-w-7.5 text-[20px] tabular-nums text-gold">{mine.rating || ''}</b>
-                <button type="button" aria-pressed={mine.fav} aria-label={mine.fav ? 'Remove from favourites' : 'Add to favourites'} onClick={() => void change({ fav: !mine.fav })}
+                <button type="button" aria-pressed={mine.fav} aria-label={mine.fav ? 'Remove from favourites' : 'Add to favourites'} onClick={() => { heart.beat(); void change({ fav: !mine.fav }); }}
                         className={`${EDGE} hover:[&_svg]:text-coral ${mine.fav ? '!border-coral bg-[#4a2224] text-[#ffb3b3]' : ''}`}>
-                  <Heart size={18} on={mine.fav} className={mine.fav ? 'text-coral' : ''} />
+                  <span ref={heart.ref} className="block"><Heart size={18} on={heart.shown} className={heart.shown ? 'text-coral' : ''} /></span>
                   {mine.fav ? 'Favourite' : 'Add to favourites'}
                 </button>
                 <DayPicker value={mine.day} onPick={day => void change({ day })} />
@@ -188,6 +191,7 @@ function Title({ row, id }: { row: Installed; id: string }) {
             </div>
             <div className="flex min-w-0 flex-col gap-9">
               <Note value={mine.note} onSave={async note => { await change({ note }); }} />
+              {!typed && <FriendsHere addon={addon} item={id} />}
               {!typed && now.sections.length > 0 && facts.length > 0 && <Facts list={facts} />}
             </div>
           </div>
@@ -205,7 +209,7 @@ function Title({ row, id }: { row: Installed; id: string }) {
           setEditing(false);
         }} />
       )}
-      {say && <Toast text={say.text} onUndo={say.undo} onClose={() => setSay(null)} />}
+      {say && <Toast text={say.text} onUndo={say.undo} ms={SAY_MS} onClose={() => setSay(null)} />}
     </Shell>
   );
 }

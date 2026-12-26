@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router';
 import { Skeleton } from '@/components/Skeleton';
+import { FoldSend } from '@/components/FoldSend';
 import { Cover } from '@/components/controls';
 import { useDialog } from '@/components/overlay';
 import { cachedLibrary, errText, fetchLibrary, libraryOwner, matches } from '@/features/library/api';
@@ -44,7 +45,13 @@ export default function LeaveSomething({ ask, onDone }: { ask: LeaveAsk; onDone:
 /** From a friend it suggests titles; from a title it asks which friend. */
 function LeaveDialog({ ask, onClose, onSent }: { ask: LeaveAsk; onClose: () => void; onSent: (id: number, title: string, name: string) => void }) {
   const navigate = useNavigate();
-  const panel = useDialog(true, onClose);
+  const button = useRef<HTMLButtonElement>(null);
+  /** It is on their shelf, and the plane is still in the air. */
+  const left = useRef<() => void>(undefined);
+  const landed = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(landed.current), []);
+  const close = () => (left.current ?? onClose)();
+  const panel = useDialog(true, close);
   const fixed = ask.media;
   const [friends, setFriends] = useState<FriendRow[] | null>(null);
   const [friend, setFriend] = useState(ask.friend ?? null);
@@ -100,7 +107,7 @@ function LeaveDialog({ ask, onClose, onSent }: { ask: LeaveAsk; onClose: () => v
     const hit = pool?.find(i => i.mediaId === picked);
     return hit && { id: hit.mediaId, title: hit.title, type: hit.type, cover: hit.cover };
   })();
-  const can = !!friend && !!title && !busy;
+  const can = !!friend && !!title;
   const alone = friends?.length === 0;
 
   const send = async () => {
@@ -108,10 +115,12 @@ function LeaveDialog({ ask, onClose, onSent }: { ask: LeaveAsk; onClose: () => v
     setBusy(true);
     setError('');
     try {
-      onSent(await leaveTitle(friend.id, title.id, note), title.title, friend.username);
+      const id = await leaveTitle(friend.id, title.id, note);
+      left.current = () => onSent(id, title.title, friend.username);
     } catch (e) {
       setError(errText(e, 'Could not leave that. Try again.'));
       setBusy(false);
+      throw e;
     }
   };
 
@@ -125,7 +134,7 @@ function LeaveDialog({ ask, onClose, onSent }: { ask: LeaveAsk; onClose: () => v
 
   return createPortal(
     <div className="fixed inset-x-0 bottom-0 top-7 z-70 flex items-center justify-center p-6">
-      <div aria-hidden onClick={onClose} className="absolute inset-0 bg-[rgba(9,7,8,.7)]" />
+      <div aria-hidden onClick={close} className="absolute inset-0 bg-[rgba(9,7,8,.7)]" />
       <div ref={panel} role="dialog" aria-modal="true" aria-label={heading} tabIndex={-1} className={`${PANEL} w-160 [@media(max-height:700px)]:gap-3! [@media(max-height:700px)]:px-6! [@media(max-height:700px)]:py-4!`}>
         <div className="flex items-center gap-4.5">
           {fixed && <Cover src={fixed.cover} alt={fixed.title} className="h-20 w-15 shrink-0 rounded-[5px]" />}
@@ -186,18 +195,19 @@ function LeaveDialog({ ask, onClose, onSent }: { ask: LeaveAsk; onClose: () => v
             <label className="block text-[14px] font-bold text-ink/72">
               Note (optional)
               <input type="text" value={note} maxLength={NOTE_MAX} onChange={e => setNote(e.target.value)} placeholder="Why this one?"
-                onKeyDown={e => { if (e.key === 'Enter') void send(); }} className={`${INPUT} handwritten placeholder:font-sans placeholder:font-semibold`} />
+                onKeyDown={e => { if (e.key === 'Enter') button.current?.click(); }} className={`${INPUT} handwritten placeholder:font-sans placeholder:font-semibold`} />
             </label>
           </>
         )}
 
         {error && <p role="alert" className="text-[14px] text-coral-soft">{error}</p>}
         <div className="flex justify-end gap-2.5">
-          <button type="button" onClick={onClose} className={EDGE}>Cancel</button>
+          <button type="button" onClick={close} className={EDGE}>{busy ? 'Close' : 'Cancel'}</button>
           {alone ? (
             <button type="button" onClick={() => { onClose(); navigate('/profile', { state: { friends: true } }); }} className={CORAL}>Find friends</button>
           ) : (
-            <button type="button" disabled={!can} onClick={() => void send()} className={CORAL}>{friend ? `Leave it for ${name}` : 'Leave it'}</button>
+            <FoldSend ref={button} label={friend ? `Leave it for ${name}` : 'Leave it'} pendingLabel="Sending" successLabel="Left" retryLabel="Try again" disabled={!can && !busy}
+              onSend={send} onSuccess={() => { landed.current = setTimeout(() => left.current?.(), 600); }} />
           )}
         </div>
       </div>

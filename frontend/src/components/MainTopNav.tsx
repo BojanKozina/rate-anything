@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { HugeiconsIcon } from '@hugeicons/react';
+import { Calendar03Icon } from '@hugeicons/core-free-icons';
 import { MENU } from '@/components/controls';
 import { ChevronDown } from '@/components/icons';
 import { closeOnFocusOut, useMenu } from '@/components/overlay';
@@ -128,14 +129,14 @@ export function MainTopNav({ unseenDiscover = 0 }: { unseenDiscover?: number }) 
 
 const ROW = 'flex h-9.5 cursor-pointer items-center gap-2.5 whitespace-nowrap rounded-control px-2.5 text-left text-body font-semibold hover:bg-white/8';
 
-/** The add-ons this account has, and the way to more of them. */
+/** Coming up, the add-ons this account has, and the way to more of them. */
 function More() {
   const navigate = useNavigate();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
   const { data } = useStored(installed, 'installed');
   const { trigger, menu, onKeyDown } = useMenu(open, () => setOpen(false));
-  const here = pathname.startsWith('/addons');
+  const here = pathname.startsWith('/addons') || pathname === '/coming-up';
   const go = (to: string) => {
     setOpen(false);
     if (to !== pathname) navigate(to);
@@ -157,7 +158,11 @@ function More() {
         <ChevronDown className={`transition-transform duration-150 ${open ? 'rotate-180' : ''}`} />
       </button>
       {open && (
-        <div ref={menu} role="menu" aria-label="Add-ons" onKeyDown={onKeyDown} className={`${MENU} left-0 top-11 min-w-48`}>
+        <div ref={menu} role="menu" aria-label="More" onKeyDown={onKeyDown} className={`${MENU} left-0 top-11 min-w-48`}>
+          <button type="button" role="menuitem" data-current={pathname === '/coming-up'} onClick={() => go('/coming-up')} className={ROW}>
+            <HugeiconsIcon icon={Calendar03Icon} size={18} strokeWidth={1.9} />
+            Coming up
+          </button>
           {data?.filter(r => r.on && !r.off).map(({ addon }) => (
             <button key={addon.id} type="button" role="menuitem" data-current={pathname === `/addons/${addon.id}`} onClick={() => go(`/addons/${addon.id}`)} className={ROW}>
               <HugeiconsIcon icon={ICON[addon.icon]} size={18} strokeWidth={1.9} />

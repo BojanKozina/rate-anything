@@ -32,6 +32,14 @@ import { TasteTvPortable } from './tvport';
 import type { TvPortProps } from './tvport';
 import { TasteBingo } from './bingo';
 import { LeftForYou, QuietFriends } from './left';
+import { SoonWidget } from '@/features/soon/SoonWidget';
+import { ShelfWidget } from '@/features/addons/ShelfWidget';
+import { TheirPicture, shelfPath, useLooks } from '@/features/addons/Shared';
+import { isTyped } from '@/features/addons/contract';
+import { tintUp } from '@/features/addons/home';
+import { fetchNews } from '@/features/addons/share';
+import type { News } from '@/features/addons/share';
+import { useStored } from '@/features/addons/store';
 import { cachedRemote, fetchBlurbs, fetchSkipped, skippedKey } from './data';
 import type { FriendEvent } from './data';
 import { Toast } from '@/features/notifications/parts';
@@ -610,7 +618,15 @@ function Friends({ ctx, media, onMedia, w, h }: WidgetProps) {
   const [toast, setToast] = useState<{ text: string; undo: () => void } | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
-  const all = useMemo(() => byMedia(ctx.friends, media), [ctx.friends, media]);
+  const { data: news } = useStored(() => fetchNews(), 'news');
+  const look = useLooks([...new Set(news?.map(n => n.addon))]);
+  const all = useMemo(() => {
+    const own = byMedia(ctx.friends, media).map(f => ({ key: f.key, userId: f.userId, muted: f.muted, user: f.user, avatar: f.avatar, at: f.at, title: f.title, rating: f.rating, own: f as FriendEvent | null, news: null as News | null }));
+    // an add-on's titles are no game, movie or book
+    if (media !== 'all' || !news?.length) return own;
+    const theirs = news.map(n => ({ key: n.key, userId: n.who.id, muted: false, user: n.who.username, avatar: n.who.photo, at: n.at, title: n.title, rating: n.rating, own: null, news: n }));
+    return [...own, ...theirs].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  }, [ctx.friends, media, news]);
   const visible = all.filter(f => !f.muted && !gone.has(f.userId));
   const feed = visible.filter(f => {
     if (!clearedAt) return true;
@@ -670,7 +686,7 @@ function Friends({ ctx, media, onMedia, w, h }: WidgetProps) {
         <EmptyState title="Couldn’t load this" action={{ label: 'Try again', onClick: () => window.dispatchEvent(new Event('ra-friends-activity')) }}>
           {ctx.friendsError}
         </EmptyState>
-      ) : !feed.length && !hidden && !ctx.friends.length ? (
+      ) : !feed.length && !hidden && !ctx.friends.length && !news?.length ? (
         <QuietFriends h={h} />
       ) : !feed.length ? (
         <Blank>
@@ -684,8 +700,12 @@ function Friends({ ctx, media, onMedia, w, h }: WidgetProps) {
         <div className={`-mx-2.5 min-h-0 flex-1 overflow-y-auto [scrollbar-width:none]! ${w >= 7 ? 'grid grid-cols-2 content-start gap-x-1.5' : 'flex flex-col'}`}>
           {feed.map(f => {
             const who: Who = { id: f.userId, username: f.user, colour: null, photo: f.avatar };
+            const of = f.news && look(f.news.addon);
+            const shape = of?.addon?.shape ?? 'square';
+            const did = f.rating > 0 ? (w === 3 ? `★ ${f.rating}` : `gave it ${f.rating} ${f.rating === 1 ? 'star' : 'stars'}`)
+              : !f.news ? DID[f.own!.verb] : f.news.fav ? 'loves it' : of?.addon?.statuses[f.news.status ?? -1] ? `marked it ${of.addon.statuses[f.news.status!]}` : 'added it';
             return (
-              <div key={f.key} {...titled(f)} className="group/row relative grid shrink-0 grid-cols-[38px_minmax(0,1fr)_42px] items-center gap-[13px] rounded-card px-2.5 py-2 hover:bg-ink/5">
+              <div key={f.key} {...(f.own && titled(f.own))} className="group/row relative grid shrink-0 grid-cols-[38px_minmax(0,1fr)_auto] items-center gap-[13px] rounded-card px-2.5 py-2 hover:bg-ink/5">
                 <button
                   type="button"
                   onClick={() => navigate(`/@${f.user}`, { state: { from: 'home' } })}
@@ -707,17 +727,24 @@ function Friends({ ctx, media, onMedia, w, h }: WidgetProps) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => open(f.type, f.mediaId)}
+                  onClick={() => (!f.news ? open(f.own!.type, f.own!.mediaId) : navigate(of!.here && !isTyped(f.news.item) ? `/addons/${f.news.addon}/t/${encodeURIComponent(f.news.item)}` : shelfPath(f.user, f.news.addon), { state: { from: 'home' } }))}
                   title={f.title}
                   className="no-drag col-span-2 grid cursor-pointer grid-cols-subgrid items-center text-left"
                 >
                   <span className="min-w-0">
                     <span className="block truncate text-body font-bold">{f.title}</span>
                     <span className="mt-0.5 block truncate text-meta text-ink/65">
-                      {f.user} {f.rating > 0 ? `gave it ${f.rating} ${f.rating === 1 ? 'star' : 'stars'}` : DID[f.verb]}, {ago(f.at, ctx.now)}
+                      {f.user} {did}, {ago(f.at, ctx.now)}
                     </span>
+                    {f.news && (
+                      <span className="mt-0.5 flex items-center gap-[7px] text-meta text-ink/65">
+                        <i className="size-[9px] shrink-0 rounded-[2px]" style={{ background: tintUp(of?.addon?.color ?? null) }} />
+                        <span className="truncate">{of?.addon?.name ?? f.news.addonName}</span>
+                      </span>
+                    )}
                   </span>
-                  <Cover src={f.cover} alt={f.title} className="aspect-3/4 w-10.5 rounded-[4px]" />
+                  {f.news ? <TheirPicture look={of!} src={f.news.picture} title={f.title} className={`justify-self-end rounded-[4px] ${shape === 'square' ? 'size-12.5' : shape === 'portrait' ? 'h-14.5 w-10' : w === 3 ? 'h-9 w-13.5' : 'h-10 w-15'}`} />
+                    : <Cover src={f.own!.cover} alt={f.title} className="aspect-3/4 w-10.5 justify-self-end rounded-[4px]" />}
                 </button>
                 {/* over the end of the words, so it takes no room until the row is pointed at */}
                 <span className="absolute right-15 top-1/2 -translate-y-1/2 rounded-control bg-overlay opacity-0 focus-within:z-10 focus-within:opacity-100 group-hover/row:opacity-100">
@@ -756,7 +783,7 @@ function Friends({ ctx, media, onMedia, w, h }: WidgetProps) {
       {dialog?.kind === 'report' && (
         <ReportDialog who={dialog.who} blocked={false} onClose={() => setDialog(null)} onBlocked={() => hide(dialog.who.id, true)} />
       )}
-      {toast && createPortal(<Toast text={toast.text} onUndo={toast.undo} onClose={() => setToast(null)} />, document.body)}
+      {toast && createPortal(<Toast text={toast.text} onUndo={toast.undo} ms={4500} onClose={() => setToast(null)} />, document.body)}
     </Pad>
   );
 }
@@ -1650,7 +1677,9 @@ const BODIES: Record<Kind, (p: TvPortProps) => React.ReactElement> = {
   tvport: TasteTvPortable,
   bingo: TasteBingo,
   loose: LooseEnds,
-  left: LeftForYou
+  left: LeftForYou,
+  soon: SoonWidget,
+  addsh: ShelfWidget
 };
 
 export function WidgetBody({ kind, ...props }: TvPortProps & { kind: Kind }) {

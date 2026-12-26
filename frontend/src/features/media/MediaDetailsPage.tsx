@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router';
+import { Fuse } from '@/components/Fuse';
+import { usePulse } from '@/components/pulse';
 import { Cover, Spinner, TOAST, UNDO } from '@/components/controls';
 import { NotFound, ServerError } from '@/components/errors/pages';
 import { ChevronDown, Heart } from '@/components/icons';
@@ -32,6 +34,7 @@ import {
 import type { Asset, Finish, GameDetail, MediaType, ShelfPatch, Status } from '@/features/library/api';
 import { FinishPopup } from '@/features/library/FinishDialog';
 import { MENU_ROW, StatusOptions } from '@/features/library/StatusOptions';
+import { onlyWanted } from '@/features/library/shelf';
 import { answerLeft, choices, openLeave, useLeft } from '@/features/left/data';
 import type { Left } from '@/features/left/data';
 import { Paper, useSay } from '@/features/left/parts';
@@ -84,6 +87,7 @@ function Details({ type }: { type: MediaType }) {
     repost?: boolean;
     discover?: boolean;
     loose?: boolean;
+    soon?: boolean;
     left?: boolean;
     /** Opened from another title's page: that title's name. */
     title?: string;
@@ -116,6 +120,8 @@ function Details({ type }: { type: MediaType }) {
     ? 'loose ends'
     : opener?.left
     ? 'left for you'
+    : opener?.soon
+    ? 'coming up'
     : fromDiscover
       ? (opener?.discoverPath === '/discover/tv' ? 'taste tv' : 'discover')
       : page === 0
@@ -123,7 +129,7 @@ function Details({ type }: { type: MediaType }) {
         : CATS[page - 1];
   const back = () =>
     // one title at a time: each page in the history still knows where it was opened from
-    opener?.title || fromProfile || opener?.loose || opener?.left
+    opener?.title || fromProfile || opener?.loose || opener?.left || opener?.soon
       ? navigate(-1)
       : fromDiscover
         ? navigate(opener?.discoverPath || '/discover', { state: opener?.discoverState })
@@ -148,6 +154,7 @@ function Details({ type }: { type: MediaType }) {
   /** true = just added, false = just removed, null = no toast. */
   const [favNote, setFavNote] = useState<boolean | null>(null);
   const [pop, setPop] = useState(false);
+  const heart = usePulse(!!game?.mine?.favourited);
   const favTimer = useRef<number | null>(null);
   /** Set when hearting an unshelved game had to create the shelf row, so Undo can
    *  take it back out instead of leaving a Not started game nobody added. */
@@ -301,10 +308,10 @@ function Details({ type }: { type: MediaType }) {
 
   // search results open here before being added, so there may be no shelf row at all
   const shelved = !!game.mine;
-  /** Nothing to shelve until it exists. A row that is already on a shelf keeps every
+  /** Before it is out it can only be waited for. A row with more on it than that keeps every
    *  control it had: dates move, and stranding somebody's row because a provider
    *  pushed a release back would be worse than the thing this prevents. */
-  const shelvable = out.released || shelved;
+  const early = !out.released && !myReview && (!game.mine || onlyWanted(game.mine));
   const untouched = !status || status === STATUS.notStarted;
   const tooLong = !!over(draft.title, TITLE_MAX) || !!over(draft.body, BODY_MAX);
 
@@ -320,7 +327,7 @@ function Details({ type }: { type: MediaType }) {
     });
     setComposing(true);
   };
-  const write = !shelvable ? null : () => (untouched && !myReview ? setAsking({ write: true }) : openCompose());
+  const write = early ? null : () => (untouched && !myReview ? setAsking({ write: true }) : openCompose());
   writeNow.current = () => (composing ? composer.current?.querySelector('input')?.focus() : write?.());
 
   // optimistic: the control should move under the cursor, not after a round-trip
@@ -377,7 +384,6 @@ function Details({ type }: { type: MediaType }) {
     setPop(next);
     // the upsert creates the row if liking is the first thing you do here
     const fresh = !game!.mine;
-    if (fresh && !shelvable) return; // a heart is the other way onto a shelf
     const ok = await patchMine(fresh ? { favourited: next, status: STATUS.notStarted } : { favourited: next });
     if (!ok) return;
     addedByHeart.current = fresh;
@@ -615,14 +621,14 @@ function Details({ type }: { type: MediaType }) {
               {/* measured on the row itself: its width does not follow the window's */}
               <div className="@container">
                 <div className="flex flex-wrap items-center gap-3.5 pb-[18px] @min-[822px]:@max-[975px]:gap-3 pt-6.5">
-                  <StatusMenu
+                  {!early && <><StatusMenu
                     value={status}
                     type={type}
                     disabled={!shelved}
                     onPick={s => (s === STATUS.finished ? setAsking({}) : void patchMine({ status: s }))}
                     onRemove={shelved ? () => setConfirming(true) : undefined}
                   />
-                  <span className="flex items-center gap-2.5" title={shelvable ? undefined : `It is not out yet, so there is no ${type} to rate`}>
+                  <span className="flex items-center gap-2.5" >
                     <StarPicker
                       label="Your rating"
                       value={rating}
@@ -631,25 +637,19 @@ function Details({ type }: { type: MediaType }) {
                       size={36}
                       gap={10}
                       box="h-12"
-                      disabled={!shelvable}
                     />
-                    <b className="min-w-7.5 text-[20px] tabular-nums text-gold">{(shelvable && peek) || rating || ''}</b>
+                    <b className="min-w-7.5 text-[20px] tabular-nums text-gold">{peek || rating || ''}</b>
                   </span>
                   <button
                     type="button"
                     aria-pressed={!!game.mine?.favourited}
                     aria-label={game.mine?.favourited ? 'Remove from favourites' : 'Add to favourites'}
                     title={game.mine?.favourited ? 'Remove from favourites' : 'Add to favourites'}
-                    onClick={() => void toggleFav(!game.mine?.favourited)}
-                    disabled={!shelvable}
+                    onClick={() => { heart.beat(); void toggleFav(!game.mine?.favourited); }}
                     className={`${EDGE} @min-[822px]:@max-[975px]:!px-2.5 hover:[&_svg]:text-coral ${game.mine?.favourited ? '!border-coral bg-[#4a2224] text-[#ffb3b3]' : ''}`}
                   >
                     <span className="relative">
-                      <Heart
-                        size={18}
-                        on={game.mine?.favourited}
-                        className={`${game.mine?.favourited ? 'text-coral' : ''} ${pop ? 'motion-safe:animate-[favPop_.45s_ease-out]' : ''}`}
-                      />
+                      <span ref={heart.ref} className="block"><Heart size={18} on={heart.shown} className={heart.shown ? 'text-coral' : ''} /></span>
                       {pop && (
                         <span aria-hidden className="motion-reduce:hidden">
                           {Array.from({ length: 8 }, (_, i) => (
@@ -660,7 +660,7 @@ function Details({ type }: { type: MediaType }) {
                     </span>
                     {/* only the heart where the words would push the last buttons onto a second line */}
                     <span className="@min-[822px]:@max-[975px]:hidden">{game.mine?.favourited ? 'Favourite' : 'Add to favourites'}</span>
-                  </button>
+                  </button></>}
   
                   <span className="flex items-center gap-2.5 @min-[822px]:ml-auto">
                     <button
@@ -672,8 +672,8 @@ function Details({ type }: { type: MediaType }) {
                     </button>
                     {shelved && <MoreMenu userId={userId} mediaId={mediaId} onLeave={() => openLeave({ media: { id: mediaId, title: game.name, type, cover } })} onRemove={() => setConfirming(true)} />}
                     {/* one button, two steps: onto the shelf first, then what you thought of it */}
-                    <button type="button" onClick={() => (shelved || myReview ? write?.() : void patchMine({ status: STATUS.notStarted }))} disabled={!write} className={CORAL}>
-                      {!shelvable ? out.label : myReview ? 'Edit review' : shelved ? 'Write a review' : 'Add to shelf'}
+                    <button type="button" onClick={() => (shelved || myReview ? write?.() : void patchMine({ status: STATUS.notStarted }))} disabled={early && shelved} className={early && shelved ? EDGE : CORAL}>
+                      {early && shelved ? 'On your shelf' : myReview ? 'Edit review' : shelved ? 'Write a review' : 'Add to shelf'}
                     </button>
                   </span>
                 </div>
@@ -742,7 +742,7 @@ function Details({ type }: { type: MediaType }) {
                   <dl className="grid grid-cols-[84px_minmax(0,1fr)] gap-x-3 gap-y-3 text-[15px]">
                     {credits.map(c => <Fact key={c.role} label={c.role}>{c.names.join(', ')}</Fact>)}
                     {year && (
-                      <Fact label={type === 'book' ? 'published' : 'released'}>
+                      <Fact label={!out.released ? 'comes out' : type === 'book' ? 'published' : 'released'}>
                         {/* the import stores 1 January when only the year is known */}
                         {game.releaseDate!.endsWith('-01-01') ? year : new Date(`${game.releaseDate!.slice(0, 10)}T12:00:00`).toLocaleDateString(undefined, {
                           year: 'numeric', month: 'long', day: 'numeric'
@@ -798,6 +798,7 @@ function Details({ type }: { type: MediaType }) {
           <Heart size={16} on={favNote} className="shrink-0 text-coral" />
           <span>{game.name} {favNote ? 'added to' : 'removed from'} favourites</span>
           <button type="button" onClick={undoFav} className={UNDO}>Undo</button>
+          <Fuse ms={3200} of={favNote} />
         </div>
       )}
     </Shell>

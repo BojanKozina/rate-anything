@@ -39,7 +39,7 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
   const [state, setState] = useState<'loading' | 'ready' | 'error'>(feed ? 'ready' : 'loading');
   const [error, setError] = useState('');
   const [tab, setTab] = useState<Tab>('all');
-  const [toast, setToast] = useState<{ text: string; undo?: () => void } | null>(null);
+  const [toast, setToast] = useState<{ text: string; ms: number; undo?: () => void } | null>(null);
   /** Dismissed here and now, so the row goes before the write lands. */
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
 
@@ -69,7 +69,7 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
     drop();
     said.current = { ms, end };
     setToast({
-      text,
+      text, ms,
       undo: undo && (() => {
         said.current = null;
         drop();
@@ -126,6 +126,7 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
     if (!note.read && note.kind !== 'request') touch([note.key]);
     if ((note.kind === 'accepted' || note.kind === 'request') && note.who) return (navigate(`/@${note.who.username}`), onClose());
     if (note.kind === 'left') return (navigate('/left', { state: { media: note.media?.id } }), onClose());
+    if (note.addon) return (navigate(`/addons/${note.addon.id}/t/${encodeURIComponent(note.addon.item)}`), onClose());
     if (note.media) {
       const to = `/${note.media.type}s/${note.media.id}`;
       if (to !== pathname) navigate(to, { state: openedHere() });
@@ -226,7 +227,7 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
             <Empty title="Notifications are paused" body="Turn them back on in notification settings." />
           ) : !groups.length ? (
             <Empty title={tab === 'requests' ? 'No requests waiting' : 'You’re all caught up'}
-                   body="Friend requests, friends rating things you have and your streak will show up here." />
+                   body="Friend requests, likes, friends rating things you have and new releases show up here." />
           ) : groups.map(([name, notes]) => (
             <section key={name} aria-label={name}>
               <h3 className="mx-2.5 mb-1.5 mt-3.5 text-[14px] font-bold text-ink/60">{name}</h3>
@@ -243,7 +244,7 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
           ))}
         </div>
         {/* inside the panel, or Tab could never get to Undo */}
-        {toast && <Toast text={toast.text} onUndo={toast.undo} onClose={drop} onHold={hold} />}
+        {toast && <Toast text={toast.text} onUndo={toast.undo} ms={toast.ms} onClose={drop} onHold={hold} />}
       </div>
     </>
   );

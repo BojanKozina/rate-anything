@@ -1,6 +1,6 @@
 /**
  * Add-ons and their ratings on this computer: IndexedDB, one set per account. What someone
- * wants backed up goes on to backup.ts from here; nothing else leaves.
+ * wants backed up goes on to backup.ts from here, and what friends may see to share.ts; nothing else leaves.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { storedUserId } from '@/lib/storedUser';
@@ -10,6 +10,7 @@ import { checkAddon, checkItem, isTyped, newerOf } from './contract';
 import type { Item } from './contract';
 import type { Offer } from './registry';
 import { openTitle } from './runner';
+import { CHANGED, changed, evenShared, tellFriends } from './share';
 
 export type Installed = Offer & {
   code: string;
@@ -18,9 +19,6 @@ export type Installed = Offer & {
   /** Why the list switched it off, or null. */
   off: string | null;
 };
-
-const CHANGED = 'ra-addons';
-const changed = () => window.dispatchEvent(new Event(CHANGED));
 
 let opening: Promise<IDBDatabase> | null = null;
 const open = () =>
@@ -127,6 +125,7 @@ export async function saveItems(addon: string, items: Item[]) {
   const ids = new Set(items.map(i => i.id));
   writeGone(owner, readGone(owner).filter(([a, id]) => a !== addon || !ids.has(id)));
   mirror(() => push(addon, items));
+  tellFriends(owner, addon, items);
 }
 
 /** How many were taken in; the ones already here and newer are left alone. */
@@ -147,6 +146,7 @@ export async function dropItem(addon: string, id: string) {
       writeGone(owner, readGone(owner).filter(([a, i, when]) => a !== addon || i !== id || when !== at));
     });
   }
+  tellFriends(owner, addon, [], [id]);
   changed();
 }
 
@@ -160,7 +160,9 @@ export async function dropAll(addon: string) {
     await running.catch(() => {});
   }
   if (await backupOn()) await empty(addon, Date.now());
+  const ids = (await tx<{ id: string }[]>('items', 'readonly', s => s.getAll(under(owner, addon)))).map(i => i.id);
   await tx('items', 'readwrite', s => s.delete(under(owner, addon)));
+  tellFriends(owner, addon, [], ids);
   writeGone(owner, readGone(owner).filter(([a]) => a !== addon));
   changed();
 }
@@ -171,6 +173,9 @@ export async function forgetOwner(owner: string) {
   await tx('installed', 'readwrite', s => s.delete(under(owner)));
   localStorage.removeItem(goneKey(owner));
 }
+
+/** On opening the add-on: friends get what they missed. */
+export const catchUp = async (row: Installed) => evenShared(row.addon.id, await itemsOf(row));
 
 const syncing = new Map<string, Promise<number>>();
 const halted = new Set<string>();
@@ -211,7 +216,7 @@ async function even(row: Installed, owner: string, key: string): Promise<number>
       // deleted meanwhile, or someone else is signed in
       if (halted.has(key) || (await me()) !== owner) return 0;
       // it may have been rated here again while this was on its way
-      if (!(await itemsOf(row, owner)).some(i => i.id === k.id)) await keep(id, [{ title, subtitle, picture, url, facts, ...k }], owner);
+      if (!(await itemsOf(row, owner)).some(i => i.id === k.id)) await keep(id, [{ title, subtitle, picture, url, facts, added: k.at, ...k }], owner);
       left--;
       failed = 0;
     } catch (e) {
@@ -240,7 +245,10 @@ export async function findPictures(row: Installed) {
       const { picture } = await openTitle(row, id);
       // read again: it may have been rated, or taken off, while this was on its way
       const now = picture && (await itemsOf(row)).find(i => i.id === id);
-      if (now) await keep(addon.id, [{ ...now, picture }]);
+      if (now) {
+        await keep(addon.id, [{ ...now, picture }]);
+        tellFriends(await me(), addon.id, [{ ...now, picture }]);
+      }
       failed = 0;
     } catch (e) {
       console.warn('[RateAnything] no picture yet', id, e);

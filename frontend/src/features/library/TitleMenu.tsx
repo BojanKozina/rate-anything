@@ -16,6 +16,7 @@ import type { LibraryItem, ShelfPatch, Status } from './api';
 import { FinishPopup } from './FinishDialog';
 import { MENU_SAVED, ROOM, isTextField, place } from './menuTag';
 import type { MenuSaved, Tagged } from './menuTag';
+import { onlyWanted } from './shelf';
 import { partSaved } from './useLooseEnds';
 
 type Open = {
@@ -220,9 +221,9 @@ export default function TitleMenu() {
     }
     return { uid, id: mediaId, t: { ...t, id: mediaId }, release, was };
   };
-  /** For anything that puts a title on a shelf: not before it exists. */
+  /** For anything but waiting for a title: not before it exists. */
   const out = (r: Ready) => {
-    if (!r.was && !releaseState(r.release).released) throw new Error('This isn’t out yet.');
+    if ((!r.was || onlyWanted(r.was)) && !releaseState(r.release).released) throw new Error('This isn’t out yet.');
     return r;
   };
 
@@ -261,7 +262,8 @@ export default function TitleMenu() {
   });
 
   const pick = (t: Tagged, s: Status) => run(async () => {
-    const r = out(await ready(t));
+    const got = await ready(t);
+    const r = s === STATUS.notStarted ? got : out(got);
     if (s === STATUS.finished) return ask(r);
     if (s !== r.was?.status) (await change(r, { status: s }, SAID[s](t)))();
   });
@@ -302,7 +304,7 @@ export default function TitleMenu() {
   const own = open && cachedLibrary().find(same(open.t));
   const release = own?.releaseDate ?? facts?.release ?? null;
   // until the date is known it is taken to be out; saving checks again
-  const soon = !own && !!release && !releaseState(release).released;
+  const soon = (!own || onlyWanted(own)) && !!release && !releaseState(release).released;
   const act = (work: () => unknown) => () => {
     close();
     void work();
@@ -341,7 +343,7 @@ export default function TitleMenu() {
             {STATUS_ORDER.map(s => {
               const on = s === own?.status;
               return (
-                <button key={s} type="button" role="menuitemradio" data-item aria-checked={on} tabIndex={-1} disabled={soon}
+                <button key={s} type="button" role="menuitemradio" data-item aria-checked={on} tabIndex={-1} disabled={soon && s !== STATUS.notStarted}
                   onClick={act(() => (on && s !== STATUS.finished ? undefined : pick(open.t, s)))} className={ROW}>
                   <span className="h-2 w-2 shrink-0 rounded-[2px]" style={{ background: STATUS_META[s].dot }} />
                   {statusLabel(s, open.t.type)}

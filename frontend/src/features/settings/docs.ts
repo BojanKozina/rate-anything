@@ -4,11 +4,16 @@
  * Links: 'mail' is the contact address, 'data' is Settings → Your data, anything
  * else is another document here.
  */
+import tmdb from '@/assets/credits/tmdb.svg';
+import igdb from '@/assets/credits/igdb.svg';
+import hardcover from '@/assets/credits/hardcover.png';
+import saucer from '@/assets/credits/saucer.png';
+
 export type DocKey = 'credits' | 'terms' | 'privacy' | 'guide';
 /** An https URL opens outside the app, with ↗. */
 export type DocLink = [label: string, to: DocKey | 'mail' | 'data' | `https://${string}`];
 export type DocSection = [heading: string, paragraphs: string[], extra?: { links?: DocLink[]; notice?: string }];
-export type Source = { name: string; mark: string; bg: string; fg: string; what: string; notice: string; url: string; host: string };
+export type Source = { name: string; logo: string; /** A narrow logo looks lost at the edge of its column. */ centred?: boolean; what: string; notice: string; url: string; host: string };
 export type Doc = { title: string; meta: string; intro?: string; introLinks?: DocLink[]; summary?: string[]; sources?: Source[]; sections: DocSection[] };
 
 export const CONTACT = 'rateanything@bojankozina.dev';
@@ -17,17 +22,32 @@ export const DOC_PATH: Record<DocKey, string> = { terms: '/terms', privacy: '/pr
 
 export const GITHUB = 'https://github.com/BojanKozina/rate-anything';
 
+/**
+ * What the popup about new terms says, once to every account made before `id`. Changing the
+ * texts below in a way people should know about means a new `id`, new sentences and new dates.
+ */
+export const CHANGE: { id: string; from: string; docs: ('terms' | 'privacy')[]; points: string[] } = {
+  id: '2026-12-25',
+  from: '1 January 2027',
+  docs: ['privacy'],
+  points: [
+    'People who can see your reviews can like them. Everyone sees how many likes a review has, and only its writer sees who they came from.',
+    'You can let friends see an add-on shelf: its titles with your stars, status and hearts, never your notes. It stays off until you turn it on in Settings.'
+  ]
+};
+
 export const DOCS: Record<DocKey, Doc> = {
   credits: { title: 'Credits', meta: 'The people and projects RateAnything stands on.',
     sources: [
-      { name: 'TMDB', mark: 'TMDB', bg: '#0D253F', fg: '#90CEA1', what: 'Movie information and posters.', notice: 'This product uses the TMDB API but is not endorsed or certified by TMDB.', url: 'https://www.themoviedb.org', host: 'themoviedb.org' },
-      { name: 'IGDB', mark: 'IGDB', bg: '#2A1B3D', fg: '#C9B8FF', what: 'Game information and cover art, via IGDB.com.', notice: '', url: 'https://www.igdb.com', host: 'igdb.com' },
-      { name: 'Hardcover', mark: 'HC', bg: '#2B2014', fg: '#F0D9A8', what: 'Book information and covers.', notice: '', url: 'https://hardcover.app', host: 'hardcover.app' }
+      { name: 'TMDB', logo: tmdb, what: 'Movie information and posters.', notice: 'This product uses the TMDB API but is not endorsed or certified by TMDB.', url: 'https://www.themoviedb.org', host: 'themoviedb.org' },
+      { name: 'IGDB', logo: igdb, what: 'Game information and cover art, via IGDB.com.', notice: '', url: 'https://www.igdb.com', host: 'igdb.com' },
+      { name: 'Hardcover', logo: hardcover, what: 'Book information and covers.', notice: '', url: 'https://hardcover.app', host: 'hardcover.app' },
+      { name: 'Saucer', logo: saucer, centred: true, what: 'The C++ webview library the desktop app runs on.', notice: '', url: 'https://github.com/saucer/saucer', host: 'github.com/saucer/saucer' }
     ],
     sections: [
       ['Add-ons', ['Add-ons are made by other people and credit their own sources, on the About page of each one.']],
       ['Covers and artwork', ['Covers, posters and artwork belong to their creators and publishers. They’re shown here to help you recognise what you’re rating.']],
-      ['Built with', ['React, TypeScript and Vite, with a lot of help from the open-source community. The desktop app runs on Saucer, a modern C++ webview library. Icons are drawn for RateAnything.'], { links: [['Saucer on GitHub', 'https://github.com/saucer/saucer']] }],
+      ['Built with', ['React, TypeScript and Vite, with a lot of help from the open-source community. Icons are drawn for RateAnything.', 'Thank you to React Bits by David Haz, for the moving backgrounds, the rotating words and a few of the buttons.'], { links: [['React Bits', 'https://reactbits.dev']] }],
       ['Made by', ['Bojan Kozina, in Mostar. RateAnything is free and open source, so you can read the code, report bugs or send fixes. Thanks to everyone who tested early builds and rated things they probably shouldn’t admit to.'], { links: [['RateAnything on GitHub', GITHUB]] }]
     ] },
   terms: { title: 'Terms of service', meta: 'Last updated 15 December 2026',
@@ -45,10 +65,10 @@ export const DOCS: Record<DocKey, Doc> = {
     summary: ['We collect only what the app needs to work.', 'We don’t sell your data and don’t show ads.', 'You choose who sees your profile: everyone, friends, or only you.', 'You can download or delete everything, any time.'],
     sections: [
       ['Who runs this', ['This copy of RateAnything is run by Bojan Kozina, who is responsible for your data (the data controller). For anything about your privacy, email us.', 'The code is open source, so you can check how it works or run your own copy.'], { links: [['rateanything@bojankozina.dev', 'mail'], ['Source code on GitHub', GITHUB]] }],
-      ['What we collect', ['Your email, username and password (stored hashed). Everything you add: ratings, reviews, shelves, diary entries and favourites. Your friends, requests, and who you’ve muted or blocked.', 'For security, we keep a list of signed-in devices with the browser, rough location from your IP address and when they were last used.']],
+      ['What we collect', ['Your email, username and password (stored hashed). Everything you add: ratings, reviews, shelves, diary entries, favourites and the reviews you like. Your friends, requests, and who you’ve muted or blocked.', 'For security, we keep a list of signed-in devices with the browser, rough location from your IP address and when they were last used.']],
       ['What we use it for', ['To run your account, show your profile to the people you allow, build your feed and notifications, and make recommendations from what you’ve rated.', 'Under the GDPR, we process your account and library data to provide the service you signed up for, and keep basic device and IP logs only to protect accounts from people who shouldn’t be in them.', 'We never sell your data and we don’t use it for advertising.']],
-      ['Who can see what', ['Your profile visibility (Public, Friends or Only me) decides who sees your diary, reviews and shelves. Your username and avatar are always visible so friends can find you.']],
-      ['Who else is involved', ['Our database and sign-in run on Supabase, and we use Resend to send account emails like verification and password resets. They handle data only to run the app.', 'Searches for games, films and books go through our servers, so TMDB, IGDB and Hardcover don’t see who searched. Pictures load straight from their servers, and some book covers from Goodreads’, which means they can see your IP address when your app shows one. Trailers and their pictures come from YouTube, which belongs to Google, and it sees the same. The app also asks GitHub whether there’s a new version.', 'Add-ons work differently. They are made by other people, and the list of them is read from GitHub. An add-on’s searches and details go straight between your app and the websites it names before you install it; those can see your IP address and what you searched for. An add-on never sees your account, your library or your ratings, and its own About page says what its author does with your data.', 'What you rate in an add-on is kept on your computer. If you turn on the backup, we also store which title it was, your stars, status, date and whether it’s a favourite. Only you can read it, notes and titles you typed in are never part of it, and turning the backup off deletes it. When you take a title off, the backup keeps only which title it was, so that your other computers take it off too.']],
+      ['Who can see what', ['Your profile visibility (Public, Friends or Only me) decides who sees your diary, reviews and shelves. Your username and avatar are always visible so friends can find you.', 'People who can see your reviews can like them. Everyone sees how many likes a review has, and only its writer sees who they came from.', 'Your add-on shelves are only for you until you let friends see one in Settings → Add-ons. They then see its titles, also the ones you typed in, with your stars, status and hearts. They never see your notes, and with a profile set to Only me they see nothing.']],
+      ['Who else is involved', ['Our database and sign-in run on Supabase, and we use Resend to send account emails like verification and password resets. They handle data only to run the app.', 'Searches for games, films and books go through our servers, so TMDB, IGDB and Hardcover don’t see who searched. Pictures load straight from their servers, and some book covers from Goodreads’, which means they can see your IP address when your app shows one. Trailers and their pictures come from YouTube, which belongs to Google, and it sees the same. The app also asks GitHub whether there’s a new version.', 'Add-ons work differently. They are made by other people, and the list of them is read from GitHub. An add-on’s searches and details go straight between your app and the websites it names before you install it; those can see your IP address and what you searched for. An add-on never sees your account, your library or your ratings, and its own About page says what its author does with your data.', 'What you rate in an add-on is kept on your computer. If you turn on the backup, we also store which title it was, your stars, status, date and whether it’s a favourite. Only you can read it, notes and titles you typed in are never part of it, and turning the backup off deletes it. When you take a title off, the backup keeps only which title it was, so that your other computers take it off too.', 'If you let friends see a shelf, we store its titles, the links to their pictures, your stars, status and hearts, and when you last changed each one. Turning it off deletes them. A friend’s app loads those pictures from the websites the add-on names, and only if they have that add-on themselves.']],
       ['How long we keep it', ['As long as you have an account. Deleting your account removes your data straight away, and add-on ratings on the computer you delete it from. Encrypted database backups rotate automatically and are overwritten within 30 days.']],
       ['Your rights', ['You can see, download, correct or delete your data at any time from Settings → Your data. If you’re in the EU, the GDPR gives you these rights too, plus the right to complain to your data protection authority.'], { links: [['Settings', 'data'], ['Terms of service', 'terms']] }]
     ] },

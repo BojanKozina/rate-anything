@@ -7,23 +7,46 @@
 import { CONTACT } from '@/features/settings/docs';
 import { useEffect, useState } from 'react';
 import { Close, Flame } from '@/components/icons';
+import { Fuse } from '@/components/Fuse';
 import { Cover, TOAST, UNDO, SMALL } from '@/components/controls';
 import { initialOf, swatchOf } from '@/features/profile/data';
 import { when } from './data';
-import type { Note } from './data';
+import type { Note, Person } from './data';
+import { HugeiconsIcon } from '@hugeicons/react';
+import { Calendar03Icon } from '@hugeicons/core-free-icons';
+import { TheirPicture, useLooks } from '@/features/addons/Shared';
+import { Face as Avatar } from '@/components/Face';
 import { titled } from '@/features/library/menuTag';
 
 const FACE = 'flex h-11 w-11 shrink-0 items-center justify-center rounded-full text-[17px] font-bold text-[#151213]';
 
 function Face({ note }: { note: Note }) {
   if (note.kind === 'removed') return <span aria-hidden className={`${FACE} bg-coral-soft`}>!</span>;
+  if (note.kind === 'out') return <span aria-hidden className={`${FACE} rounded-panel! bg-raised text-ink`}><HugeiconsIcon icon={Calendar03Icon} size={22} strokeWidth={2} /></span>;
   if (!note.who) return <span aria-hidden className={`${FACE} rounded-panel! bg-[#3a2325] text-coral-soft`}><Flame size={24} /></span>;
+  if (note.who2) {
+    return (
+      <span aria-hidden className="relative size-11 shrink-0">
+        <Photo p={note.who} size={36} />
+        <span className="absolute left-3 top-3 rounded-full ring-3 ring-[#1f1a1b]"><Photo p={note.who2} size={32} /></span>
+      </span>
+    );
+  }
   const { username, avatar, colour } = note.who;
   return (
     <span aria-hidden className={FACE} style={{ background: avatar ? `url(${avatar}) center/cover no-repeat, var(--color-raised)` : swatchOf(username, colour)[2] }}>
       {!avatar && initialOf(username)}
     </span>
   );
+}
+
+const Photo = ({ p, size }: { p: Person; size: number }) => <Avatar p={{ username: p.username, photo: p.avatar, colour: p.colour }} size={size} />;
+
+/** The picture of an add-on's title, in its own shape. */
+function AddonPicture({ of }: { of: NonNullable<Note['addon']> }) {
+  const look = useLooks([of.id])(of.id);
+  const shape = look.addon?.shape ?? 'square';
+  return <TheirPicture look={look} src={of.picture} title={of.title} className={`rounded-[4px] ${shape === 'wide' ? 'h-9 w-13.5' : shape === 'square' ? 'size-10' : 'h-12 w-9'}`} />;
 }
 
 /** One notice. A request ends in its two answers, anything else in a way to dismiss it. */
@@ -46,10 +69,11 @@ export function Row({ note, onOpen, onDismiss, onAccept, onIgnore, onRepost }: {
           <b>{note.lead}</b>{note.rest}
           {note.removed?.note && <span className="block text-ink/78">“{note.removed.note}”</span>}
           {note.removed && <span className="block text-ink/78">{note.removed.next}</span>}
-          <span className="mt-0.5 block text-[13px] text-ink/58">{asks && note.meta ? note.meta : when(note.at)}</span>
+          <span className="mt-0.5 block text-[13px] text-ink/58">{(asks || note.kind === 'out') && note.meta ? note.meta : when(note.at)}</span>
         </span>
       </button>
       {note.media && !note.removed && <span {...titled({ ...note.media, mediaId: note.media.id })} className="shrink-0"><Cover src={note.media.cover} alt={note.media.title} className="h-12 w-9 rounded-[4px] ring-1 ring-ink/13" /></span>}
+      {note.addon && <AddonPicture of={note.addon} />}
       {asks ? (
         <span className="flex shrink-0 gap-1.5">
           <button type="button" aria-label={`Accept ${note.who?.username}`} onClick={onAccept} className={`${SMALL} border-coral bg-coral text-ink-inverse hover:border-coral-hover hover:bg-coral-hover`}>Accept</button>
@@ -86,23 +110,27 @@ export function Empty({ mark = '✓', title, body, children }: { mark?: string; 
 
 // --------------------------------------------------------------------------- toast
 
-export function Toast({ text, action = 'Undo', onUndo, onClose, onHold }: {
+export function Toast({ text, action = 'Undo', onUndo, ms, onClose, onHold }: {
   text: string;
   action?: string;
   onUndo?: () => void;
+  /** How long the message stays: with it, a line shows the time left for Undo. */
+  ms?: number;
   onClose: () => void;
   /** The pointer or the keyboard is on it: whoever runs the clock should stop it. */
   onHold?: (on: boolean) => void;
 }) {
+  const [held, setHeld] = useState(false);
+  const hold = onHold && ((on: boolean) => { setHeld(on); onHold(on); });
   return (
     <div
       role="status"
       data-toast
       className={TOAST}
-      onMouseEnter={() => onHold?.(true)}
-      onMouseLeave={() => onHold?.(false)}
-      onFocus={() => onHold?.(true)}
-      onBlur={() => onHold?.(false)}
+      onMouseEnter={() => hold?.(true)}
+      onMouseLeave={() => hold?.(false)}
+      onFocus={() => hold?.(true)}
+      onBlur={() => hold?.(false)}
     >
       {text}
       {onUndo && (
@@ -113,6 +141,7 @@ export function Toast({ text, action = 'Undo', onUndo, onClose, onHold }: {
       <button type="button" onClick={onClose} aria-label="Dismiss" className="cursor-pointer text-ground/50 hover:text-ground">
         <Close size={13} />
       </button>
+      {onUndo && ms && <Fuse ms={ms} of={onUndo} held={held} />}
     </div>
   );
 }

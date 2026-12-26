@@ -216,16 +216,18 @@ export default function SearchScreen({ start, onClose }: { start: OpenSearch; on
       );
     }
     if (status) return <span className="truncate text-meta font-semibold text-white/65">{statusLabel(status, row.type)}</span>;
-    // nothing goes on a shelf before it exists
-    if (!releaseState(row.releaseDate).released) return <span className="text-meta font-semibold text-white/65">Upcoming</span>;
     return (
       <>
+        {!releaseState(row.releaseDate).released && <span className="text-meta font-semibold text-white/65">Not out yet</span>}
         <button type="button" aria-label={`${statusLabel(STATUS.notStarted, row.type)}: ${row.title}`} onClick={() => void save(row, STATUS.notStarted)} className={SMALL}>
           Want
         </button>
-        <button type="button" aria-label={`${statusLabel(STATUS.finished, row.type)}: ${row.title}`} onClick={() => setFinishing(row)} className={SMALL}>
-          {statusLabel(STATUS.finished, row.type)}
-        </button>
+        {/* before it is out it can only be waited for */}
+        {releaseState(row.releaseDate).released && (
+          <button type="button" aria-label={`${statusLabel(STATUS.finished, row.type)}: ${row.title}`} onClick={() => setFinishing(row)} className={SMALL}>
+            {statusLabel(STATUS.finished, row.type)}
+          </button>
+        )}
       </>
     );
   };

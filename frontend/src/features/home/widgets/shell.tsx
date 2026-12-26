@@ -238,7 +238,7 @@ export function Head({
   bare,
   children
 }: {
-  title: string;
+  title: React.ReactNode;
   media: Media;
   onMedia: (m: Media) => void;
   bare?: boolean;
@@ -258,20 +258,22 @@ export function Head({
 export function EmptyState({
   title,
   children,
-  action
+  action,
+  other
 }: {
   title: string;
   children: React.ReactNode;
   action?: { label: string; onClick: () => void };
+  other?: { label: string; onClick: () => void };
 }) {
   return (
     <div className="my-auto flex max-w-107.5 flex-col items-start gap-1.5">
       <span className="text-[clamp(20px,6.6cqh,24px)] font-bold leading-[1.1] tracking-[-0.025em]">{title}</span>
       <p className="text-[clamp(14px,4cqh,15px)] leading-[1.4] text-ink/68 [text-wrap:pretty]">{children}</p>
       {action && (
-        <button type="button" onClick={action.onClick} className={`mt-1.5 ${SMALL}`}>
-          {action.label}
-        </button>
+        <span className="mt-1.5 flex flex-wrap gap-2">
+          {[action, other].map(a => a && <button key={a.label} type="button" onClick={a.onClick} className={SMALL}>{a.label}</button>)}
+        </span>
       )}
     </div>
   );

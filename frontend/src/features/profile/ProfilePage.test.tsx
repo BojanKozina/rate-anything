@@ -104,7 +104,7 @@ const profile = (p: Partial<Profile> = {}): Profile => ({
   tie: 'none',
   locked: false,
   items: [item({ mediaId: 1 })],
-  reviews: [{ mediaId: 1, rating: 5, headline: null, spoiler: false, body: 'Ruined me in the best way.', createdAt: '2026-12-04T10:00:00Z', title: 'Item 1', type: 'game', cover: null }],
+  reviews: [{ id: 1, mediaId: 1, rating: 5, headline: null, spoiler: false, body: 'Ruined me in the best way.', createdAt: '2026-12-04T10:00:00Z', title: 'Item 1', type: 'game', cover: null }],
   favourites: [{ kind: 'game', slot: 0, mediaId: 1, title: 'Item 1', cover: null }],
   shelves: [],
   hiddenShelves: 0,

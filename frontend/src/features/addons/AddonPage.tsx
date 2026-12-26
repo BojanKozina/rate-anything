@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { useLocation, useNavigate } from 'react-router';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { HiddenRail } from '@/components/HiddenRail';
@@ -17,12 +18,13 @@ import type { Addon, Hit, Item } from './contract';
 import { Foil } from './Foil';
 import { inRoom, one, roomsOf, topOf, totalOf, under } from './home';
 import { ICON } from './icons';
-import { BadgeTag, WithAddon, useSaying } from './parts';
+import { BadgeTag, SAY_MS, WithAddon, useSaying } from './parts';
 import { Picture } from './pictures';
 import { fromComputer, install } from './registry';
+import { Stats } from './Stats';
 import { Browse, Rated, Room, Tile, roomShade } from './Room';
 import { openTitle, searchAddon, trouble } from './runner';
-import { dropItem, findPictures, importItems, itemsOf, saveItems, sync, useStored } from './store';
+import { catchUp, dropItem, findPictures, importItems, itemsOf, saveItems, sync, useStored } from './store';
 import type { Installed } from './store';
 import TypedDialog from './TypedDialog';
 
@@ -82,7 +84,7 @@ function Shelf({ row }: { row: Installed }) {
     }
   };
   // on opening the page only: every save mirrors itself
-  useEffect(() => { void even().then(() => findPictures(row)).catch(e => console.warn('[RateAnything] pictures', e)); }, [addon.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { void even().then(() => catchUp(row)).catch(e => console.warn('[RateAnything] friends see an older shelf', e)).then(() => findPictures(row)).catch(e => console.warn('[RateAnything] pictures', e)); }, [addon.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (enough) void backupOn().then(on => setOffer(on === null)).catch(() => {});
   }, [enough]);
@@ -115,7 +117,7 @@ function Shelf({ row }: { row: Installed }) {
       const page = await openTitle(row, h.id).catch(e => { console.warn('[RateAnything] added without its details', h.id, e); return null; });
       const { title, subtitle, picture, url, facts } = page ?? { ...h, url: null, facts: [] };
       if (!(await itemsOf(row)).some(i => i.id === h.id)) {
-        await saveItems(addon.id, [{ id: h.id, title, subtitle, picture, url, facts, ...NOTHING, status: 0, at: Date.now() }]);
+        await saveItems(addon.id, [{ id: h.id, title, subtitle, picture, url, facts, ...NOTHING, status: 0, at: Date.now(), added: Date.now() }]);
         setSay({ text: `Added to ${addon.statuses[0]}`, undo: () => { setSay(null); void dropItem(addon.id, h.id).catch(fail); } });
       }
     } catch (e) { fail(e); }
@@ -320,6 +322,8 @@ function Shelf({ row }: { row: Installed }) {
                     <b>{name}</b>{n}
                   </button>
                 ))}
+                <button type="button" onClick={() => { flushSync(() => { clear(); pick('all'); }); document.getElementById('addon-stats')?.scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' }); }}
+                        className="h-13 shrink-0 cursor-pointer whitespace-nowrap text-body font-bold text-ink/72 -outline-offset-2! hover:text-ink">Stats</button>
               </div>
               {(top.length > 0 || total) && (
                 <p className="flex min-w-0 gap-4 overflow-hidden whitespace-nowrap text-[14px] text-ink/72 max-[1100px]:hidden">
@@ -330,9 +334,9 @@ function Shelf({ row }: { row: Installed }) {
               )}
             </div>
           )}
-          {filter === 'all' && !finding ? rooms.map((r, i) => (
+          {filter === 'all' && !finding ? <>{rooms.map((r, i) => (
             <Room key={r.key} addon={addon} room={r} at={i} empty={!shelf.length} onOpen={open} onAll={() => pick(r.key)} />
-          )) : (
+          ))}{shelf.length > 0 && <Stats addon={addon} shelf={shelf} at={rooms.length} />}</> : (
             <section aria-label="Your shelf" style={roomShade(0)} className={BAND}>
               {list.length ? (
                 <ul className={GRID[addon.shape]}>
@@ -352,14 +356,14 @@ function Shelf({ row }: { row: Installed }) {
       {typing !== null && (
         <TypedDialog addon={addon} start={typing} onClose={() => setTyping(null)} onSave={async (title, facts, status) => {
           // a plain random id: crypto.randomUUID is missing where the page is not a secure one
-          const item: Item = { id: `own:${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, title, subtitle: '', picture: null, url: null, facts, ...NOTHING, status, at: Date.now() };
+          const item: Item = { id: `own:${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, title, subtitle: '', picture: null, url: null, facts, ...NOTHING, status, at: Date.now(), added: Date.now() };
           await saveItems(addon.id, [item]);
           setTyping(null);
           clear();
           setSay({ text: status === null ? 'Added to your shelf' : `Added to ${addon.statuses[status]}` });
         }} />
       )}
-      {say && <Toast text={say.text} onUndo={say.undo} onClose={() => setSay(null)} />}
+      {say && <Toast text={say.text} onUndo={say.undo} ms={SAY_MS} onClose={() => setSay(null)} />}
     </div>
   );
 }

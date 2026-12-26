@@ -9,6 +9,7 @@ import { CoverTint } from '@/components/coverTint';
 import { Seg } from '@/components/Seg';
 import { Stars } from '@/components/stars';
 import { closeOnFocusOut, useMenu } from '@/components/overlay';
+import { useLikes } from '@/features/media/likes';
 import { DROP } from '@/features/media/parts';
 import { MENU_ROW } from '@/features/library/StatusOptions';
 import { STATUS } from '@/features/library/shelf';
@@ -393,6 +394,7 @@ export function ReviewList({ reviews, onOpen, mine, username, onEdit, onDelete }
   onEdit: (r: OwnReview) => void;
   onDelete: (r: OwnReview) => void;
 }) {
+  const like = useLikes(reviews.map(r => r.id));
   if (!reviews.length) {
     return (
       <Nothing title="No reviews yet">
@@ -411,6 +413,7 @@ export function ReviewList({ reviews, onOpen, mine, username, onEdit, onDelete }
             <span className="flex flex-wrap items-center gap-x-3.5"><b className="text-[20px]">{r.title}</b><Stars n={r.rating} size={15} /></span>
             <span className={`text-[14px] ${DIM}`}>{TYPE_NAME[r.type]}, {dayText(r.createdAt)}</span>
             {(r.body || r.headline) && <Words r={r} hide={r.spoiler && !mine} />}
+            {like(r.id, mine)}
           </div>
           {mine && (
             <span className="flex gap-2">

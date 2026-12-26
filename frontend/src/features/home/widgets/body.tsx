@@ -10,7 +10,7 @@ import { memo } from 'react';
 import { Tile } from './shell';
 import { WidgetBody } from './widgets';
 import { NAMES } from './layout';
-import type { Kind, Media, Age } from './layout';
+import type { Kind, Media, Age, Patch } from './layout';
 import { WidgetBoundary } from './boundary';
 
 /**
@@ -31,9 +31,10 @@ export const Body = memo(function Body({
   h,
   seed,
   dials,
+  addon,
   onMedia,
   onAge,
-  onTvState
+  onPatch
 }: {
   kind: Kind;
   ctx: React.ComponentProps<typeof WidgetBody>['ctx'];
@@ -43,9 +44,10 @@ export const Body = memo(function Body({
   h: number;
   seed?: number;
   dials?: number[];
+  addon?: string;
   onMedia: (kind: Kind, media: Media) => void;
   onAge: (kind: Kind, age: Age) => void;
-  onTvState?: (kind: Kind, patch: { seed: number; dials: number[] }) => void;
+  onPatch?: (kind: Kind, patch: Patch) => void;
 }) {
   return (
     <Tile>
@@ -61,7 +63,8 @@ export const Body = memo(function Body({
         h={h}
         savedSeed={seed}
         savedDials={dials}
-        onTvState={onTvState ? p => onTvState(kind, p) : undefined}
+        addon={addon}
+        onPatch={onPatch ? p => onPatch(kind, p) : undefined}
       />
       </WidgetBoundary>
     </Tile>

@@ -1,3 +1,4 @@
+import { usePulse } from '@/components/pulse';
 import { useEffect, useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { CATEGORIES, typeOf } from './homeData';
@@ -67,6 +68,7 @@ export function ShelfCard({ item }: { item: LibraryItem }) {
   const titleId = useId();
   const [open, setOpen] = useState(false);
   const [err, setErr] = useState('');
+  const heart = usePulse(item.favourited);
   const { trigger, menu, onKeyDown } = useMenu(open, () => setOpen(false));
 
   const { status } = item;
@@ -103,10 +105,10 @@ export function ShelfCard({ item }: { item: LibraryItem }) {
           type="button"
           aria-pressed={item.favourited}
           aria-label={`${item.favourited ? 'Remove from' : 'Add to'} favourites: ${item.title}`}
-          onClick={() => void save({ favourited: !item.favourited })}
+          onClick={() => { heart.beat(); void save({ favourited: !item.favourited }); }}
           className="absolute right-2 top-2 z-20 flex h-9 w-9 cursor-pointer items-center justify-center rounded-control bg-ground/80 text-white opacity-0 transition-opacity focus-visible:opacity-100 group-hover:opacity-100"
         >
-          <Heart size={18} on={item.favourited} className={item.favourited ? 'text-coral' : ''} />
+          <span ref={heart.ref} className="block"><Heart size={18} on={heart.shown} className={heart.shown ? 'text-coral' : ''} /></span>
         </button>
       </div>
 

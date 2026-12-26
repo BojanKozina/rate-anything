@@ -34,8 +34,8 @@ export function LegalDoc({ which, onLink }: { which: DocKey; onLink: (to: DocKey
         </>
       )}
       {d.sources?.map(s => (
-        <div key={s.name} className="flex items-center gap-5 border-b border-ink/10 py-4">
-          <span aria-hidden className="flex h-16 w-16 shrink-0 items-center justify-center rounded-panel text-[16px] font-bold" style={{ background: s.bg, color: s.fg }}>{s.mark}</span>
+        <div key={s.name} className="flex items-center gap-7 border-b border-ink/10 py-4">
+          <span className={`flex h-20 w-36 shrink-0 items-center ${s.centred ? 'justify-center' : ''}`}><img src={s.logo} alt="" className="max-h-full max-w-full" /></span>
           <div>
             <b className="text-[18px] text-ink">{s.name}</b>
             <p className="mt-0.5 leading-normal">{s.what} {s.notice}</p>

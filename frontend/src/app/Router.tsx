@@ -14,6 +14,8 @@ const DiscoverPage = lazy(() => import('@/features/discover/DiscoverPage'));
 const MediaDetailsPage = lazy(() => import('@/features/media/MediaDetailsPage'));
 const ProfilePage = lazy(() => import('@/features/profile/ProfilePage'));
 const LoosePage = lazy(() => import('@/features/library/LoosePage'));
+const SharedPage = lazy(() => import('@/features/addons/SharedPage'));
+const SoonPage = lazy(() => import('@/features/soon/SoonPage'));
 const LeftPage = lazy(() => import('@/features/left/LeftPage'));
 const SettingsPage = lazy(() => import('@/features/settings/SettingsPage'));
 const AddonsPage = lazy(() => import('@/features/addons/AddonsPage'));
@@ -49,6 +51,7 @@ export const router = createHashRouter([
           { path: 'discover', element: guarded(<DiscoverPage />) },
           { path: 'discover/tv', element: <Navigate to="/discover?view=tv" replace /> },
           { path: 'loose', element: guarded(<LoosePage />) },
+          { path: 'coming-up', element: guarded(<SoonPage />) },
           { path: 'left', element: guarded(<LeftPage />) },
           { path: 'settings/:section?/:sub?', element: guarded(<SettingsPage />) },
           { path: 'addons', element: guarded(<AddonsPage />) },
@@ -75,6 +78,7 @@ export const router = createHashRouter([
           // mounted — a static route would unmount it and fetch the profile twice.
           // notifications are a panel now; an old link opens home with it open
           { path: 'notifications', element: <Navigate to="/home" replace state={{ notes: true }} /> },
+          { path: ':handle/addons/:addon', element: guarded(<SharedPage />) },
           { path: ':handle', element: guarded(<ProfilePage />) },
           // anything deeper than one segment that matched nothing above
           { path: '*', element: guarded(<NotFound />) }

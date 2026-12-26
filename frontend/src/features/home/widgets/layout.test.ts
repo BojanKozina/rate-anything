@@ -157,8 +157,8 @@ describe('validate', () => {
   });
 
   it('rejects a widget that no longer exists', () => {
-    // a kind dropped in a later release, still sitting in someone's saved layout
-    expect(validate([...good, { kind: 'horoscope', x: 4, y: 0, w: 4, h: 1 }])).toEqual(defaultLayout());
+    // a kind from a newer version, or one dropped since: the rest stays and closes the gap
+    expect(validate([{ kind: 'horoscope', x: 0, y: 0, w: 4, h: 1 }, { ...good[0], y: 1 }])).toEqual(good);
   });
 
   it('rejects a size outside the widget’s limits', () => {

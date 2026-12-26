@@ -41,11 +41,12 @@ export const tintOf = (a: Addon) => (a.color ? `color-mix(in oklab, ${a.color} 2
 
 /** A short message that leaves on its own. */
 export type Say = { text: string; undo?: () => void };
+export const SAY_MS = 6000;
 export function useSaying() {
   const [say, setSay] = useState<Say | null>(null);
   useEffect(() => {
     if (!say) return;
-    const t = setTimeout(() => setSay(null), 6000);
+    const t = setTimeout(() => setSay(null), SAY_MS);
     return () => clearTimeout(t);
   }, [say]);
   const fail = useCallback((e: unknown) => {

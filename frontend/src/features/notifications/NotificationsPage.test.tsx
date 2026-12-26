@@ -66,7 +66,7 @@ const note = (over: Partial<Note> = {}): Note => ({
 const request = (over: Partial<Note> = {}) =>
   note({ key: 'req:u2', kind: 'request', tab: 'requests', media: null, rest: ' wants to be friends.', meta: '2 mutual friends · just now', ...over });
 
-const feed = (notes: Note[]): Feed => ({ me: 'me', notes, prefs: { requests: true, ratings: true, left: true, streak: true, paused: false } });
+const feed = (notes: Note[]): Feed => ({ me: 'me', notes, prefs: { requests: true, ratings: true, left: true, streak: true, likes: true, addons: true, coming: true, paused: false } });
 
 let host: HTMLDivElement;
 let root: Root;
@@ -219,7 +219,7 @@ describe('settings', () => {
   });
 
   it('says it is paused instead of showing anything', async () => {
-    await show({ ...feed([]), prefs: { requests: true, ratings: true, left: true, streak: true, paused: true } });
+    await show({ ...feed([]), prefs: { requests: true, ratings: true, left: true, streak: true, likes: true, addons: true, coming: true, paused: true } });
     expect(text()).toContain('Notifications are paused');
   });
 });

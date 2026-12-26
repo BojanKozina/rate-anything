@@ -10,7 +10,7 @@
  * finish in March" and "did I log something today" are questions about the calendar on
  * the user's wall, and UTC answers them wrong for half the day.
  */
-import { STATUS, ymd } from '@/features/library/shelf';
+import { STATUS, releaseState, ymd } from '@/features/library/shelf';
 import type { Precision, Status } from '@/features/library/shelf';
 import { AGE_DEFAULT } from './layout';
 import type { Age, Media } from './layout';
@@ -343,17 +343,20 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  *  calendar months: the widget is a nudge, not an anniversary. */
 export const AGE_DAYS: Record<Age, number> = { week: 7, month: 30, half: 182, year: 365 };
 
+/** Could be started today: one that isn't out yet can't. */
+const waiting = (i: Logged) => (i.status === STATUS.shelved || i.status === STATUS.notStarted) && releaseState(i.releaseDate ?? null).released;
+
 /** Shelved or never started, and sitting there longer than `age`. Oldest first. */
 export function backlog(items: readonly Logged[], now = new Date(), age: Age = AGE_DEFAULT): Logged[] {
   const cutoff = now.getTime() - AGE_DAYS[age] * DAY_MS;
   return items
-    .filter(i => (i.status === STATUS.shelved || i.status === STATUS.notStarted) && new Date(i.addedAt).getTime() < cutoff)
+    .filter(i => waiting(i) && new Date(i.addedAt).getTime() < cutoff)
     .sort((a, b) => a.addedAt.localeCompare(b.addedAt));
 }
 
 /** Everything that could be started: the pool the spinner draws from. */
 export const spinPool = (items: readonly Logged[]) =>
-  items.filter(i => i.status === STATUS.shelved || i.status === STATUS.notStarted);
+  items.filter(waiting);
 
 /** In progress, most recently shelved first. */
 export const inProgress = (items: readonly Logged[]) =>

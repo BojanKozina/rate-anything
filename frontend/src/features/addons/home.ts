@@ -25,6 +25,15 @@ export function shade(color: string | null): number[] {
   return c.map(v => Math.round(Math.min(255, v)));
 }
 
+/** Its colour light enough for a bar or a small square: the hue is all that is kept of it. */
+export function tintUp(color: string | null): string {
+  const [r, g, b] = shade(color).map(v => v / 255);
+  const [max, min] = [Math.max(r, g, b), Math.min(r, g, b)];
+  const d = max - min;
+  const hue = !d ? 0 : max === r ? ((g - b) / d + 6) % 6 : max === g ? (b - r) / d + 2 : (r - g) / d + 4;
+  return `hsl(${Math.round(hue * 60)} 42% 64%)`;
+}
+
 /** Its colour from nearly black to its brightest: what moves behind the page is made of these. */
 export function glow(color: string | null): string[] {
   const c = shade(color);
@@ -85,13 +94,13 @@ export function roomsOf(addon: Addon, shelf: Item[], lead: Item | null): Room[] 
 export const beside = (shape: Addon['shape'], n: number, at: number) =>
   n <= 2 || (shape === 'portrait' && (n === 3 || (n === 4 && at === 0))) || (shape === 'square' && n === 3 && at === 0);
 
-/** The three most common answers on the shelf to the detail the author picked. */
-export function topOf(addon: Addon, shelf: Item[]): [string, number][] {
+/** The `most` most common answers on the shelf to the detail the author picked. */
+export function topOf(addon: Addon, shelf: Item[], most = 3): [string, number][] {
   if (!addon.countBy) return [];
   const n = new Map<string, number>();
   for (const i of shelf) {
     const v = i.facts.find(f => f.label === addon.countBy)?.value;
     if (v) n.set(v, (n.get(v) ?? 0) + 1);
   }
-  return [...n].sort((a, b) => b[1] - a[1]).slice(0, 3);
+  return [...n].sort((a, b) => b[1] - a[1]).slice(0, most);
 }

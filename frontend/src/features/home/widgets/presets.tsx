@@ -11,7 +11,8 @@ import type { Kind, Rows, Widget } from './layout';
 const KCOLOR: Record<Kind, string> = {
   continue: 'coral', tvport: 'mint', streak: 'coral', year: 'games', taste: 'books', friends: 'mint',
   hot: 'movies', qrate: 'gold', spin: 'games', twin: 'mint', favs: 'coral', ratings: 'gold',
-  because: 'movies', bingo: 'books', otd: 'books', nudge: 'movies', loose: 'coral', left: 'ink'
+  because: 'movies', bingo: 'books', otd: 'books', nudge: 'movies', loose: 'coral', left: 'ink',
+  soon: 'games', addsh: 'gold'
 };
 
 /** The layout at a glance: one coloured block per widget on a twelve-column grid. */

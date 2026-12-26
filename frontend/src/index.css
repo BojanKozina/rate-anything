@@ -525,14 +525,14 @@ to { transform: rotate(30deg); }
   border-color: #ff7171;
   background: #ff7171 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23210d0d' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 100%;
 }
-.fav-ray { position: absolute; left: 8px; top: 4px; width: 2.5px; height: 9px; border-radius: 2px; background: #ff7171; animation: favRay 0.5s ease-out both; }
+.fav-ray { position: absolute; left: 8px; top: 4px; width: 2.5px; height: 9px; border-radius: 2px; background: #ff7171; animation: favRay 0.5s 0.22s ease-out both; }
 @keyframes galleryIn { from { opacity: 0.4; transform: scale(0.97); } }
 @keyframes galleryGlow { from { opacity: 0; } }
 @keyframes favRay {
   from { opacity: 1; transform: rotate(var(--a)) translateY(-8px) scaleY(0.3); }
   to { opacity: 0; transform: rotate(var(--a)) translateY(-24px); }
 }
-@keyframes favPop { 0% { transform: scale(0.4); } 45% { transform: scale(1.35); } 72% { transform: scale(0.92); } }
+@keyframes likeRoll { from { transform: translateY(var(--roll)); opacity: 0; } }
 @keyframes tourCover { from { opacity: 0; transform: translateY(22px); } }
 @keyframes finishIn { from { opacity: 0; transform: translateY(26px) scale(0.97); } }
 

@@ -5,7 +5,7 @@ import { beside, count, figuresOf, glow, luminance, one, roomsOf, shade, topOf, 
 
 const file = { id: 'cars', name: 'Cars', about: 'x', icon: 'car', statuses: ['Dream car', 'Driven'], manual: true };
 const cars = checkAddon({ ...file, word: ['car', 'cars'], countBy: 'Country' });
-const item = (id: string, p: Partial<Item> = {}): Item => ({ id, title: id, subtitle: '', picture: null, url: null, facts: [], ...NOTHING, at: 1, ...p });
+const item = (id: string, p: Partial<Item> = {}): Item => ({ id, title: id, subtitle: '', picture: null, url: null, facts: [], ...NOTHING, at: 1, added: 1, ...p });
 
 it.each(['#fff200', '#ffffff', '#05060a', '#000000', '#0000ff', '#c0453b', null])('keeps light text readable on %s', c => {
   const l = luminance(shade(c));

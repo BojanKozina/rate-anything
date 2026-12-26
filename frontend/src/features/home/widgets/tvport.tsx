@@ -15,6 +15,7 @@ import {
   selectBalancedSeeds
 } from '@/features/discover/tasteTv';
 import { SMALL } from './shell';
+import type { Patch } from './layout';
 import type { WidgetProps } from './widgets';
 import { titled } from '@/features/library/menuTag';
 
@@ -31,10 +32,12 @@ const KEY = 'no-drag h-8 shrink-0 cursor-pointer rounded-control bg-coral px-[13
 export type TvPortProps = WidgetProps & {
   savedSeed?: number;
   savedDials?: number[];
-  onTvState?: (patch: { seed: number; dials: number[] }) => void;
+  /** The chosen add-on, for the widget that shows one. */
+  addon?: string;
+  onPatch?: (patch: Patch) => void;
 };
 
-export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPortProps) {
+export function TasteTvPortable({ ctx, savedSeed, savedDials, onPatch }: TvPortProps) {
   const navigate = useNavigate();
   const reduced = useReducedMotion();
 
@@ -132,7 +135,7 @@ export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPor
       setDialsBySeed(prev => ({ ...prev, [activeSeed.id]: next4 }));
       setChannel(0);
       if (!quiet) {
-        onTvState?.({ seed: activeSeed.id, dials: next4 });
+        onPatch?.({ seed: activeSeed.id, dials: next4 });
         const nextVals = [...fullVals];
         const targetDim = slots[slot];
         if (targetDim != null) nextVals[targetDim] = c;
@@ -140,7 +143,7 @@ export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPor
         if (beforeTop !== afterTop) setFlipCount(f => f + 1);
       }
     },
-    [activeSeed, pool, dials4, ranked, onTvState, fullVals, slots]
+    [activeSeed, pool, dials4, ranked, onPatch, fullVals, slots]
   );
 
   const cycleSeed = () => {
@@ -152,8 +155,8 @@ export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPor
     setFlipCount(f => f + 1);
     if (nextSeed) {
       const next4 = dialsBySeed[nextSeed.id];
-      if (next4) onTvState?.({ seed: nextSeed.id, dials: next4 });
-      else onTvState?.({ seed: nextSeed.id, dials: [80, 60, 65, 60] });
+      if (next4) onPatch?.({ seed: nextSeed.id, dials: next4 });
+      else onPatch?.({ seed: nextSeed.id, dials: [80, 60, 65, 60] });
     }
   };
 
@@ -289,7 +292,7 @@ export function TasteTvPortable({ ctx, savedSeed, savedDials, onTvState }: TvPor
                   if (activeSeed) {
                     const next4 = [...dials4];
                     next4[slotIdx] = nextVal;
-                    onTvState?.({ seed: activeSeed.id, dials: next4 });
+                    onPatch?.({ seed: activeSeed.id, dials: next4 });
                   }
                   if (ranked[0]?.id !== d.topBefore) setFlipCount(f => f + 1);
                 }}

@@ -153,13 +153,16 @@ it('stars wait for the finish answer when it was never begun', async () => {
   expect(h.calls).toEqual([['set', 'me', 1, { status: 'finished', finished: { at: null, precision: null }, rating: 0.5 }]]);
 });
 
-it('nothing goes on a shelf before it is out', async () => {
+it('before it is out a title can only be waited for', async () => {
   h.lib = [];
   h.release = '2999-01-01';
   await right('new');
-  await press(row('Want to watch'));
+  await press(row('Watched'));
   expect(h.calls).toEqual([]);
   expect(document.body.textContent).toContain('This isn’t out yet.');
+  await right('new');
+  await press(row('Want to watch'));
+  expect(h.calls).toHaveLength(1);
 });
 
 it('Open details goes there and closes it', async () => {

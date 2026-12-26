@@ -8,7 +8,9 @@
 import { useEffect, useState } from 'react';
 import { supabase } from '@/lib/supabaseClient';
 import { FRESH_MS, cachedLibrary, fetchLibrary, libraryOwner } from '@/features/library/api';
-import { ALL_ON, badgeCount, keyOf, removedBecause, removedNext, requestMeta, stars, streakNotes, yourSide } from './data';
+import { installed, itemsOf } from '@/features/addons/store';
+import { fetchNews } from '@/features/addons/share';
+import { ALL_ON, addonNotes, badgeCount, keyOf, names, outNotes, removedBecause, removedNext, requestMeta, stars, streakNotes, yourSide } from './data';
 import type { Note, Person, Prefs } from './data';
 import type { LibraryItem } from '@/features/library/api';
 import type { MediaType } from '@/features/library/labels';
@@ -17,7 +19,7 @@ export type Feed = { me: string; notes: Note[]; prefs: Prefs };
 
 type NotifRow = {
   id: number;
-  kind: 'request' | 'accepted' | 'rated' | 'picked' | 'left';
+  kind: 'request' | 'accepted' | 'rated' | 'picked' | 'left' | 'liked';
   actor_id: string | null;
   media_id: number | null;
   rating: number | null;
@@ -46,8 +48,8 @@ const who = (id: string, r?: ActorRow): Person => ({
   colour: r?.avatar_color ?? null
 });
 
-/** Maps client note keys to `public.notifications.id` so markRead/dismiss/restore write to the right row. */
-const notifIdByKey = new Map<string, number>();
+/** Maps client note keys to the rows of `public.notifications` that markRead/dismiss/restore write to; likes of one review share a key. */
+const notifIdByKey = new Map<string, number[]>();
 let notifIdOwner = '';
 
 /**
@@ -153,7 +155,7 @@ async function askFeed(me: string): Promise<Feed> {
     if (r.kind === 'request') {
       if (!prefs.requests) continue;
       const key = keyOf.request(r.actor_id);
-      notifIdByKey.set(key, r.id);
+      notifIdByKey.set(key, [r.id]);
       notes.push({
         key,
         kind: 'request',
@@ -169,7 +171,7 @@ async function askFeed(me: string): Promise<Feed> {
     } else if (r.kind === 'accepted') {
       if (!prefs.requests) continue;
       const key = keyOf.accepted(r.actor_id);
-      notifIdByKey.set(key, r.id);
+      notifIdByKey.set(key, [r.id]);
       notes.push({
         key,
         kind: 'accepted',
@@ -187,7 +189,7 @@ async function askFeed(me: string): Promise<Feed> {
       const m = mediaMap.get(r.media_id);
       if (!m) continue;
       const key = r.kind === 'picked' ? keyOf.picked(r.actor_id, r.media_id) : keyOf.rated(r.actor_id, r.media_id);
-      notifIdByKey.set(key, r.id);
+      notifIdByKey.set(key, [r.id]);
       const yours = yourSide(mine.get(r.media_id), r.rating === null ? null : Number(r.rating));
       notes.push({
         key,
@@ -206,7 +208,7 @@ async function askFeed(me: string): Promise<Feed> {
       const m = mediaMap.get(r.media_id);
       if (!prefs.left || !m) continue;
       const key = keyOf.left(r.actor_id, r.media_id);
-      notifIdByKey.set(key, r.id);
+      notifIdByKey.set(key, [r.id]);
       notes.push({
         key,
         kind: 'left',
@@ -221,6 +223,23 @@ async function askFeed(me: string): Promise<Feed> {
     }
   }
 
+  // everyone who liked one review is one notice
+  const likes = new Map<number, NotifRow[]>();
+  for (const r of rows) if (r.kind === 'liked' && r.media_id !== null && r.actor_id) likes.set(r.media_id, [...(likes.get(r.media_id) ?? []), r]);
+  for (const [media, by] of prefs.likes && !prefs.paused ? likes : []) {
+    const m = mediaMap.get(media);
+    if (!m) continue;
+    const key = keyOf.liked(media, Math.max(...by.map(r => r.id)));
+    notifIdByKey.set(key, by.map(r => r.id));
+    const people = by.map(r => who(r.actor_id!, actors.get(r.actor_id!)));
+    notes.push({
+      key, kind: 'liked', tab: 'activity', at: by[0].created_at, who: people[0], who2: people[1],
+      media: { id: m.id, title: m.name, type: m.media_type, cover: coverMap.get(m.id) ?? null },
+      lead: names(people.map(p => p.username)), rest: ` liked your review of ${m.name}.`, read: by.every(r => !!r.read_at)
+    });
+  }
+  if (prefs.addons && !prefs.paused) for (const n of await addonNews()) addSeen(n);
+  if (prefs.coming) for (const n of outNotes(items, now)) addSeen(n);
   if (prefs.streak) for (const n of streakNotes(items, now)) addSeen(n);
 
   // a removed review is always told, paused or not: only dismissing hides it.
@@ -249,12 +268,29 @@ async function askFeed(me: string): Promise<Feed> {
   return value;
 }
 
+/** Your add-on shelves are on this computer, so only here can it be told which titles you share. */
+async function addonNews(): Promise<Note[]> {
+  try {
+    const news = await fetchNews();
+    if (!news.length) return [];
+    const mine = new Set<string>();
+    for (const row of await installed()) {
+      if (row.on && row.off === null && news.some(n => n.addon === row.addon.id)) for (const i of await itemsOf(row)) mine.add(`${row.addon.id}/${i.id}`);
+    }
+    return addonNotes(news, (addon, item) => mine.has(`${addon}/${item}`));
+  } catch (e) {
+    // the rest of the notices matter more
+    console.warn('[RateAnything] add-on news', e);
+    return [];
+  }
+}
+
 // -------------------------------------------------------------------- the writes
 
 /** Read and dismissed are the same upsert; only the column differs. */
 async function mark(me: string, keys: readonly string[], patch: { read_at?: string | null; dismissed_at?: string | null }) {
   if (!keys.length) return;
-  const tableIds = keys.map(k => notifIdByKey.get(k)).filter((id): id is number => id !== undefined);
+  const tableIds = keys.flatMap(k => notifIdByKey.get(k) ?? []);
   const seenKeys = keys.filter(k => !notifIdByKey.has(k));
 
   const ops: PromiseLike<unknown>[] = [];

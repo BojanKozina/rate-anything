@@ -7,7 +7,7 @@ import { afterEach, beforeEach, expect, test, vi } from 'vitest';
 
 const { detail, shelf } = vi.hoisted(() => ({ detail: vi.fn(), shelf: vi.fn() }));
 vi.mock('@/lib/supabaseClient', () => ({
-  supabase: { auth: { getSession: async () => ({ data: { session: { user: { id: 'me' } } } }) } }
+  supabase: { rpc: async (name: string) => (name === 'review_likes_for' ? { data: [], error: null } : { data: null, error: new Error('not here') }), auth: { getSession: async () => ({ data: { session: { user: { id: 'me' } } } }) } }
 }));
 vi.mock('@/features/profile/safety', async original => ({
   ...(await original<typeof import('@/features/profile/safety')>()),

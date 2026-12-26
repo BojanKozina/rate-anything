@@ -16,6 +16,7 @@ import { BIG, InstallAnother, SIDE, glide } from './InstallAnother';
 import { BADGE, BadgeTag, reaches, useSaying } from './parts';
 import { fetchList, install, refresh, showcaseOf } from './registry';
 import type { Offer } from './registry';
+import { shares } from './share';
 import { dropAll, installed, itemsOf, uninstall, useStored } from './store';
 import { Wall } from './Wall';
 
@@ -38,6 +39,7 @@ export default function AddonsPage() {
   /** Removed during this visit: those stay in the list, to put back. */
   const [gone, setGone] = useState<string[]>([]);
   const [quiet, setQuiet] = useState(readQuiet);
+  const { data: shared } = useStored(() => shares(), 'shares');
   const { data: mine, failed, retry } = useStored(async () => {
     const rows = await installed();
     return Promise.all(rows.map(async r => {
@@ -92,7 +94,7 @@ export default function AddonsPage() {
           {/* far bigger than the names below, or it reads as one more add-on */}
           <h1 className="-ml-[3px] text-[clamp(60px,6.4vw,112px)] font-extrabold leading-[0.95] tracking-[-0.045em]">Add-ons</h1>
           <p className="mt-4.5 max-w-[36em] text-[17px] leading-[1.5] text-ink/82">
-            More things to rate, made by other people. What you rate there is only for you: friends don’t see it and Discover doesn’t use it.
+            More things to rate, made by other people. Only you see what you rate there, unless you let friends see a shelf in Settings. Notes always stay private, and Discover doesn’t use any of it.
           </p>
         </div>
         <div className="flex shrink-0 gap-2.5 pt-2">
@@ -139,7 +141,7 @@ export default function AddonsPage() {
             ...(hidden ? [{ label: 'Show the warning again', go: () => hush(a.id, false) }] : []),
             ...(on ? [{ label: 'Remove this add-on', go: () => setAsking({
               title: `Remove ${a.name}?`,
-              text: `It leaves the More menu and its pages stop opening.${count ? ` Your saved ${count === 1 ? 'title is' : 'titles are'} kept for when you install it again.` : ''}`,
+              text: `It leaves the More menu and its pages stop opening.${count ? ` Your saved ${count === 1 ? 'title is' : 'titles are'} kept for when you install it again.` : ''}${shared?.has(a.id) ? ' Friends still see your shelf until you turn that off in Settings.' : ''}`,
               keep: 'Keep it', act: 'Remove',
               go: () => {
                 hush(a.id, false);

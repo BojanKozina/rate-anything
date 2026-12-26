@@ -18,6 +18,7 @@ import type { OpenSearch } from './openAdd';
 
 const SearchScreen = lazy(() => import('./SearchScreen'));
 const Tour = lazy(() => import('@/features/tour/Tour'));
+const TermsChanged = lazy(() => import('@/features/settings/TermsChanged').then(m => ({ default: m.TermsChanged })));
 const LeaveSomething = lazy(() => import('@/features/left/LeaveDialog'));
 const TitleMenu = lazy(() => import('@/features/library/TitleMenu'));
 const NotificationsPanel = lazy(() => import('@/features/notifications/NotificationsPage'));
@@ -211,6 +212,7 @@ export default function TopBar() {
       )}
       <Suspense fallback={null}>
         <TitleMenu />
+        <TermsChanged />
       </Suspense>
       {notes && (
         <Suspense fallback={null}>

@@ -88,7 +88,12 @@ export type Mine = {
   version: Version | null;
 };
 /** What is kept on this computer: enough to show the shelf without asking anyone. */
-export type Item = Hit & Pick<Page, 'url' | 'facts'> & Mine & { at: number };
+export type Item = Hit & Pick<Page, 'url' | 'facts'> & Mine & {
+  /** The last change. */
+  at: number;
+  /** When it came onto the shelf. Older ones only know their last change. */
+  added: number;
+};
 
 export const NOTHING: Mine = { status: null, rating: 0, day: null, fav: false, note: '', version: null };
 export const TITLE_MAX = 200;
@@ -147,11 +152,11 @@ export function checkAddon(raw: unknown, strict = false): Addon {
   const doors = groups.map((g: unknown): Group => {
     if (!isObject(g) || (strict && Object.keys(g).some(k => !['name', 'find', 'picture'].includes(k))) || !exact(g.name, 30) || (g.find !== undefined && !exact(g.find, 60))) return no('A group is a name of up to 30 characters, and if you like a picture and what to find.');
     // null is how an installed one was stored
-    if (g.picture != null && !picture(g.picture, hosts)) no(`The picture of "${g.name}" has to be an https link to one of the hosts.`);
-    return { name: g.name, find: (g.find as string | undefined) ?? g.name, picture: picture(g.picture, hosts) };
+    if (g.picture != null && !safePicture(g.picture, hosts)) no(`The picture of "${g.name}" has to be an https link to one of the hosts.`);
+    return { name: g.name, find: (g.find as string | undefined) ?? g.name, picture: safePicture(g.picture, hosts) };
   });
   if (!Array.isArray(showcase) || showcase.length > 8 || new Set(showcase).size < showcase.length) return no('The showcase is a list of up to 8 different pictures.');
-  const wall = showcase.map((p: unknown) => (typeof p === 'string' && p.length <= 100 && PICTURE_FILE.test(p) ? p : picture(p, hosts) ?? no(`"${String(p).slice(0, 80)}" in the showcase has to be a png, jpg or webp file in your folder, or an https link to one of the hosts.`)));
+  const wall = showcase.map((p: unknown) => (typeof p === 'string' && p.length <= 100 && PICTURE_FILE.test(p) ? p : safePicture(p, hosts) ?? no(`"${String(p).slice(0, 80)}" in the showcase has to be a png, jpg or webp file in your folder, or an https link to one of the hosts.`)));
   if (new Set(doors.map(d => d.name)).size < doors.length) no('Two groups have the same name.');
   if (art !== null && !(Array.isArray(art) && art.length === 4 && art.every(n => typeof n === 'number' && n >= 0 && n <= 100) && art[2] > 0 && art[3] > 0 && art[0] + art[2] <= 100 && art[1] + art[3] <= 100)) no('"art" is four percentages: left, top, width and height.');
   if (total !== null && !(isObject(total) && exact(total.word, 20) && exact(total.fact, 40) && (statuses as string[]).includes(total.status as string))) no('"total" needs a word, the name of a detail (fact) and one of the statuses.');
@@ -169,7 +174,7 @@ const link = (v: unknown): string | null => {
   return u.protocol === 'https:' && !u.username && !u.password ? u.href : null;
 };
 /** Only from the listed websites: an address is also a way to send something out. */
-const picture = (v: unknown, hosts: string[]): string | null => {
+export const safePicture = (v: unknown, hosts: string[]): string | null => {
   const l = link(v);
   return l && hosts.includes(new URL(l).hostname) && !new URL(l).port ? l : null;
 };
@@ -202,7 +207,7 @@ export function cleanHits(raw: unknown, addon: Addon): Hit[] {
     const title = line(h.title, TITLE_MAX);
     if (!ID.test(id) || isTyped(id) || !title || seen.has(id)) return null;
     seen.add(id);
-    return { id, title, subtitle: line(h.subtitle, 120), picture: picture(h.picture, addon.hosts) };
+    return { id, title, subtitle: line(h.subtitle, 120), picture: safePicture(h.picture, addon.hosts) };
   });
 }
 
@@ -212,7 +217,7 @@ export function cleanPage(raw: unknown, addon: Addon): Page {
   return {
     title,
     subtitle: line(raw.subtitle, 200),
-    picture: picture(raw.picture, addon.hosts),
+    picture: safePicture(raw.picture, addon.hosts),
     url: link(raw.url),
     facts: facts(raw.facts),
     tags: Array.isArray(raw.tags) ? [...new Set(raw.tags.slice(0, 20).map(t => line(t, 40)).filter(Boolean))] : [],
@@ -224,13 +229,13 @@ export function cleanPage(raw: unknown, addon: Addon): Page {
       const rows = list(l.rows, 200, r => {
         const t = line(r.title, 200);
         const id = String(r.id ?? '');
-        return t ? { title: t, meta: line(r.meta, 80), text: prose(r.text, 1500), find: addon.hosts.length ? line(r.find, 100) : '', shine: shineOf(r.shine), id: ID.test(id) && !isTyped(id) ? id : '', picture: picture(r.picture, addon.hosts) } : null;
+        return t ? { title: t, meta: line(r.meta, 80), text: prose(r.text, 1500), find: addon.hosts.length ? line(r.find, 100) : '', shine: shineOf(r.shine), id: ID.test(id) && !isTyped(id) ? id : '', picture: safePicture(r.picture, addon.hosts) } : null;
       });
       const has = addon.statuses.indexOf(String(l.versions ?? ''));
       return rows.length ? { title: line(l.title, 60) || 'More', versions: has < 0 ? null : has, rows } : null;
     }),
     gallery: list(raw.gallery, 24, g => {
-      const p = picture(g.picture, addon.hosts);
+      const p = safePicture(g.picture, addon.hosts);
       return p ? { picture: p, caption: line(g.caption, 200) } : null;
     }),
     credit: line(raw.credit, 400)
@@ -262,15 +267,18 @@ export function checkItem(raw: unknown, addon: Addon): Item | null {
   const id = String(raw.id ?? '');
   const title = line(raw.title, TITLE_MAX);
   if (!ID.test(id) || !title) return null;
+  const time = (v: unknown, instead: number) => (typeof v === 'number' && v > 0 && v <= Date.now() ? v : instead);
+  const at = time(raw.at, Date.now());
   return {
     id,
     title,
     subtitle: line(raw.subtitle, 200),
-    picture: picture(raw.picture, addon.hosts),
+    picture: safePicture(raw.picture, addon.hosts),
     url: link(raw.url),
     facts: facts(raw.facts),
     ...cleanMine(raw, addon),
-    at: typeof raw.at === 'number' && raw.at > 0 && raw.at <= Date.now() ? raw.at : Date.now()
+    at,
+    added: time(raw.added, at)
   };
 }
 

@@ -7,6 +7,9 @@
  * sentences, and nothing here touches the network.
  */
 import { STATUS, ymd } from '@/features/library/shelf';
+import { isTyped } from '@/features/addons/contract';
+import type { News } from '@/features/addons/share';
+import { hash } from '@/features/home/widgets/layout';
 import { logDays } from '@/features/home/widgets/stats';
 import type { Logged } from '@/features/home/widgets/stats';
 import type { LibraryItem } from '@/features/library/api';
@@ -19,7 +22,7 @@ export type Person = {
   colour: string | null;
 };
 
-export type Kind = 'request' | 'accepted' | 'rated' | 'picked' | 'left' | 'streak' | 'streakEnded' | 'removed';
+export type Kind = 'request' | 'accepted' | 'rated' | 'picked' | 'left' | 'liked' | 'addon' | 'out' | 'streak' | 'streakEnded' | 'removed';
 
 export type Note = {
   /** Stable name for the event, so read and dismissed survive a reload. */
@@ -28,7 +31,11 @@ export type Note = {
   tab: 'requests' | 'activity';
   at: string;
   who: Person | null;
+  /** Shown behind the first one when several did the same. */
+  who2?: Person;
   media: { id: number; title: string; type: MediaType; cover: string | null } | null;
+  /** What a friend rated in an add-on. */
+  addon?: { id: string; item: string; title: string; picture: string | null };
   /** The bold opening of the sentence. */
   lead: string;
   /** The rest of it, already read for whole or half stars. */
@@ -42,8 +49,8 @@ export type Note = {
   removed?: { note: string | null; next: string; canRepost: boolean };
 };
 
-export type Prefs = { requests: boolean; ratings: boolean; left: boolean; streak: boolean; /** Settings → Pause all notifications. */ paused: boolean };
-export const ALL_ON: Prefs = { requests: true, ratings: true, left: true, streak: true, paused: false };
+export type Prefs = { requests: boolean; ratings: boolean; left: boolean; streak: boolean; likes: boolean; addons: boolean; coming: boolean; /** Settings → Pause all notifications. */ paused: boolean };
+export const ALL_ON: Prefs = { requests: true, ratings: true, left: true, streak: true, likes: true, addons: true, coming: true, paused: false };
 
 export const keyOf = {
   request: (who: string) => `req:${who}`,
@@ -51,6 +58,11 @@ export const keyOf = {
   rated: (who: string, media: number) => `rat:${who}:${media}`,
   picked: (who: string, media: number) => `pick:${who}:${media}`,
   left: (who: string, media: number) => `left:${who}:${media}`,
+  // the newest like is in it: one more after you put it away is news again
+  liked: (media: number, newest: number) => `liked:${media}:${newest}`,
+  // an add-on's ids can be longer than a key may be
+  addon: (who: string, addon: string, item: string) => `adn:${who}:${hash(`${addon}/${item}`)}`,
+  out: (media: number) => `out:${media}`,
   streak: (dayKey: string) => `streak:${dayKey}`,
   streakEnded: (dayKey: string) => `streakend:${dayKey}`,
   // the time is in it: removed again after a repost is a new notice
@@ -121,6 +133,41 @@ export function yourSide(item: LibraryItem | undefined, theirs?: number | null):
   if (item.status === STATUS.gaveUp) return ' You gave up on it.';
   if (item.status === STATUS.shelved) return ' You shelved it.';
   return " You've finished it.";
+}
+
+/** "zoka", "zoka and mara", "zoka, mara and 3 others". */
+export function names(all: readonly string[]): string {
+  const [a = 'Someone', b, ...more] = all;
+  if (!b) return a;
+  return more.length ? `${a}, ${b} and ${more.length} ${more.length === 1 ? 'other' : 'others'}` : `${a} and ${b}`;
+}
+
+/** What friends loved in an add-on, for the titles that are on your shelf there too. */
+export function addonNotes(news: readonly News[], have: (addon: string, item: string) => boolean): Note[] {
+  return news.filter(n => n.rating >= 4.5 && !isTyped(n.item) && have(n.addon, n.item)).map(n => ({
+    key: keyOf.addon(n.who.id, n.addon, n.item),
+    kind: 'addon', tab: 'activity', at: n.at,
+    who: { id: n.who.id, username: n.who.username, avatar: n.who.photo, colour: n.who.colour },
+    media: null, addon: { id: n.addon, item: n.item, title: n.title, picture: n.picture },
+    lead: n.who.username, rest: ` rated ${n.title} ★ ${stars(n.rating)} in ${n.addonName}.`, read: false
+  }));
+}
+
+/** For a week after a title you waited for came out. */
+const OUT_DAYS = 7;
+export function outNotes(items: readonly LibraryItem[], now = new Date()): Note[] {
+  const today = ymd(now);
+  const since = ymd(new Date(now.getFullYear(), now.getMonth(), now.getDate() - OUT_DAYS + 1));
+  return items.flatMap((i): Note[] => {
+    const day = i.releaseDate?.slice(0, 10);
+    // the edges of a year are how a source says it knows nothing closer; and only what was there before it came out was waited for
+    if (!day || day > today || day < since || /-(01-01|12-31)$/.test(day) || ymd(new Date(i.addedAt)) >= day || i.status === STATUS.finished || i.status === STATUS.gaveUp) return [];
+    return [{
+      key: keyOf.out(i.mediaId), kind: 'out', tab: 'activity', at: new Date(`${day}T00:00:00`).toISOString(), who: null,
+      media: { id: i.mediaId, title: i.title, type: i.type, cover: i.cover },
+      lead: i.title, rest: day === today ? ' is out today.' : ' is out now.', meta: day === today ? 'today' : undefined, read: false
+    }];
+  });
 }
 
 // ---------------------------------------------------------------------- the streak

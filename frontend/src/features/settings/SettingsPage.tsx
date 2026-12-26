@@ -11,6 +11,7 @@ import { useDialog } from '@/components/overlay';
 import { errText } from '@/features/library/api';
 import { signOut } from '@/features/auth/signOut';
 import { emailError } from '@/features/auth/authUi';
+import { HoldButton } from '@/components/HoldButton';
 import { savePrefs } from '@/features/notifications/api';
 import { ALL_ON } from '@/features/notifications/data';
 import type { Prefs } from '@/features/notifications/data';
@@ -61,6 +62,9 @@ const NOTIFS: [keyof Omit<Prefs, 'paused'>, string, string][] = [
   ['requests', 'Friend requests', 'When someone wants to be friends, or accepts.'],
   ['ratings', 'Friends rating things', 'When a friend rates something highly, or picks a new top 4.'],
   ['left', 'Friends leaving you things', 'When a friend leaves a title on your shelf.'],
+  ['likes', 'Likes on your reviews', 'When someone likes a review you wrote.'],
+  ['addons', 'Friends rating in add-ons', 'When a friend loves something on your add-on shelf too.'],
+  ['coming', 'New releases', 'When a title on your shelf comes out.'],
   ['streak', 'Streak reminders', 'A nudge before your streak ends.']
 ];
 const ABOUT: [DocKey, string][] = [['credits', 'TMDB, IGDB, Hardcover'], ['terms', ''], ['privacy', ''], ['guide', '']];
@@ -367,10 +371,16 @@ export default function SettingsPage() {
   );
 
   const setPrefs = (p: Prefs) => me && void patch({ prefs: p }, () => savePrefs(me.id, p));
+  const anyNotif = !!me && NOTIFS.some(([k]) => me.prefs[k]);
   const notifications = me && (
     <>
       <h2 className={H}>Notifications</h2>
         <div className={`${GROUP} ${me.prefs.paused ? 'opacity-45' : ''}`}>
+          <div className={GROUP_ROW}>
+            <RowText t="All notifications" d="Turns everything below on or off." />
+            <Switch on={anyNotif && !me.prefs.paused} disabled={me.prefs.paused} label="All notifications"
+                    onFlip={() => setPrefs({ ...me.prefs, ...Object.fromEntries(NOTIFS.map(([k]) => [k, !anyNotif])) })} />
+          </div>
           {NOTIFS.map(([k, t, d]) => (
             <div key={k} className={GROUP_ROW}>
               <RowText t={t} d={d} />
@@ -514,7 +524,7 @@ export default function SettingsPage() {
           onConfirm={() => void confirm()}
         />
       )}
-      {toast && <Toast text={toast.text} onUndo={toast.undo} onClose={() => setToast(null)} />}
+      {toast && <Toast text={toast.text} onUndo={toast.undo} ms={4000} onClose={() => setToast(null)} />}
     </>
   );
 }
@@ -531,7 +541,7 @@ function Confirm({ modal, email, newEmail, others, username, delName, setDelName
     device: { t: `Log out of ${modal.kind === 'device' ? modal.dev.name : ''}?`, a: 'Log out', l: ['Whoever is using it will have to log in again within the hour.', 'Nothing on your account is lost.'] },
     others: { t: 'Log out everywhere else?', a: `Log out ${others} ${others === 1 ? 'device' : 'devices'}`, l: ['Every device except this one gets logged out.', 'If you don’t recognise one of them, change your password too.'] },
     logout: { t: 'Log out of RateAnything?', a: 'Log out', no: 'Cancel', l: ['You can log back in at any time. Nothing on your account is lost.'] },
-    delete: { t: 'Delete your account?', a: 'Delete forever', l: ['Your account is deleted the moment you press the button.', 'Your ratings, reviews, shelves, diary and friends are gone for good.', 'There’s no way to get any of it back. Download your data first if you want a copy.'] }
+    delete: { t: 'Delete your account?', a: 'Hold to delete forever', l: ['Hold the button down until it’s full, and your account is deleted.', 'Your ratings, reviews, shelves, diary and friends are gone for good.', 'There’s no way to get any of it back. Download your data first if you want a copy.'] }
   }[modal.kind] as { t: string; a: string; no?: string; l: string[] };
   const blocked = busy || (modal.kind === 'delete' && (delName.trim().toLowerCase() !== username || !delPw));
 
@@ -557,9 +567,11 @@ function Confirm({ modal, email, newEmail, others, username, delName, setDelName
         {error && <p role="alert" className="text-[14px] font-bold text-coral-soft">{error}</p>}
         <div className="flex justify-end gap-2.5">
           <button type="button" className={EDGE} onClick={onClose}>{c.no ?? 'Cancel'}</button>
-          <button type="button" aria-disabled={blocked} className={`${CORAL} ${blocked ? OFF : ''}`} onClick={() => !blocked && onConfirm()}>
-            {busy ? 'Working…' : c.a}
-          </button>
+          {modal.kind === 'delete' ? <HoldButton label={c.a} busyLabel="Working…" busy={busy} disabled={blocked && !busy} onHold={onConfirm} /> : (
+            <button type="button" aria-disabled={blocked} className={`${CORAL} ${blocked ? OFF : ''}`} onClick={() => !blocked && onConfirm()}>
+              {busy ? 'Working…' : c.a}
+            </button>
+          )}
         </div>
       </div>
     </div>

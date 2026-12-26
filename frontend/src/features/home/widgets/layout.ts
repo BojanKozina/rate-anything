@@ -9,7 +9,7 @@
 
 export const KINDS = [
   'continue', 'year', 'friends', 'taste', 'ratings', 'streak', 'favs', 'otd', 'nudge', 'spin',
-  'hot', 'because', 'twin', 'qrate', 'tvport', 'bingo', 'loose', 'left'
+  'hot', 'because', 'twin', 'qrate', 'tvport', 'bingo', 'loose', 'left', 'soon', 'addsh'
 ] as const;
 export type Kind = (typeof KINDS)[number];
 
@@ -37,7 +37,11 @@ export type Widget = {
   kind: Kind; x: number; y: number; w: number; h: number; media: Media; age?: Age;
   /** Optional saved Taste TV — Portable seed id and 4 dial positions (0–100). */
   seed?: number; dials?: number[];
+  /** Which add-on's shelf that widget shows. */
+  addon?: string;
 };
+/** What a widget may save about itself. */
+export type Patch = Pick<Widget, 'seed' | 'dials' | 'addon'>;
 
 export const COLS = 12;
 export const ROW_H = 182;
@@ -61,7 +65,9 @@ export const NAMES: Record<Kind, string> = {
   tvport: 'Taste TV — Portable',
   bingo: 'Taste bingo',
   loose: 'Loose ends',
-  left: 'Left for you'
+  left: 'Left for you',
+  soon: 'Coming up',
+  addsh: 'Add-on shelf'
 };
 
 export const DESC: Record<Kind, string> = {
@@ -82,7 +88,9 @@ export const DESC: Record<Kind, string> = {
   tvport: 'A tiny Taste TV for Home: four dials, one pick.',
   bingo: 'A new card of themes every month. Finish things to fill it.',
   loose: 'Series you started, with the next one ready.',
-  left: 'Titles friends left for you, with their note.'
+  left: 'Titles friends left for you, with their note.',
+  soon: 'What’s out next, starting with yours.',
+  addsh: 'Your newest titles from one add-on.'
 };
 
 /** [minW, maxW, minH, maxH] in grid cells. */
@@ -104,7 +112,9 @@ export const LIM: Record<Kind, [number, number, number, number]> = {
   tvport: [4, 4, 2, 2],
   bingo: [4, 6, 2, 3],
   loose: [4, 12, 1, 2],
-  left: [4, 8, 1, 2]
+  left: [4, 8, 1, 2],
+  soon: [3, 8, 1, 2],
+  addsh: [3, 12, 1, 2]
 };
 
 /** The size a widget arrives at from the add sheet. */
@@ -112,7 +122,7 @@ export const DEF_SIZE: Record<Kind, [number, number]> = {
   continue: [8, 2], year: [4, 2], friends: [4, 2], taste: [8, 2], ratings: [4, 1],
   streak: [12, 1], favs: [8, 1], otd: [4, 1], nudge: [4, 1], spin: [4, 1],
   hot: [4, 1], because: [8, 2], twin: [4, 1], qrate: [4, 1], tvport: [4, 2], bingo: [4, 2],
-  loose: [8, 1], left: [4, 1]
+  loose: [8, 1], left: [4, 1], soon: [4, 2], addsh: [4, 2]
 };
 
 /** Named sizes, shown on the resize label and the add sheet's size buttons. */
@@ -188,7 +198,9 @@ export const LAYOUTS: [string, Rows][] = [
     ['otd', 0, 10, 4, 1],
     ['nudge', 4, 10, 8, 1],
     ['loose', 0, 11, 8, 1],
-    ['left', 8, 11, 4, 1]
+    ['left', 8, 11, 4, 1],
+    ['soon', 0, 12, 4, 2],
+    ['addsh', 4, 12, 8, 2]
   ]],
   ['Stats', [
     ['streak', 0, 0, 12, 2],
@@ -377,8 +389,8 @@ const isAge = (v: unknown): v is Age => AGES.includes(v as Age);
  *
  * All-or-nothing on purpose: a layout is a single arrangement, and silently dropping
  * the one tile that failed would leave a hole the user never made and cannot explain.
- * A column that gained a widget in a later release also lands here, which is the right
- * outcome — the stored layout predates it and has nowhere to put it.
+ * A widget this version has never heard of is the exception: it was put there by a newer
+ * one on another computer, and the rest of the home is still theirs.
  */
 export function validate(raw: unknown): Widget[] {
   // an empty one was emptied on purpose; nobody starts with it, a new account has no layout at all
@@ -389,9 +401,10 @@ export function validate(raw: unknown): Widget[] {
 
   for (const row of raw) {
     if (!row || typeof row !== 'object') return defaultLayout();
-    const { kind, x, y, w, h, media, age, seed, dials } = row as Record<string, unknown>;
+    const { kind, x, y, w, h, media, age, seed, dials, addon } = row as Record<string, unknown>;
 
-    if (!KINDS.includes(kind as Kind) || seen.has(kind as string)) return defaultLayout();
+    if (typeof kind === 'string' && !KINDS.includes(kind as Kind)) continue;
+    if (typeof kind !== 'string' || seen.has(kind)) return defaultLayout();
     if (![x, y, w, h].every(n => Number.isInteger(n))) return defaultLayout();
 
     const box = { x: x as number, y: y as number, w: w as number, h: h as number };
@@ -415,11 +428,13 @@ export function validate(raw: unknown): Widget[] {
       // same reasoning as media: a filter nobody can read is not worth a reset
       ...(isAge(age) ? { age } : {}),
       ...(validSeed !== undefined ? { seed: validSeed } : {}),
-      ...(validDials !== undefined ? { dials: validDials } : {})
+      ...(validDials !== undefined ? { dials: validDials } : {}),
+      ...(typeof addon === 'string' && /^[a-z0-9.-]{2,70}$/.test(addon) ? { addon } : {})
     });
   }
 
-  return out;
+  // a skipped one leaves a gap, and nothing else ever leaves one
+  return out.length < raw.length ? compactUp(out) : out;
 }
 
 /** Stable per-tile jitter, so the wiggle does not run in lockstep across the grid. */

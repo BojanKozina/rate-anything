@@ -1,3 +1,4 @@
+// From React Bits, Copyright (c) 2026 David Haz, under its own licence: see THIRD-PARTY.md.
 'use client';
 
 import { useEffect, useMemo, useRef } from 'react';

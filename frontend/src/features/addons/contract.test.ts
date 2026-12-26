@@ -8,7 +8,7 @@ import { policy } from './runner';
 
 const file = { id: 'cars', name: 'Cars', about: 'Models.', icon: 'car', statuses: ['Dream car', 'Driven'], hosts: ['api.example.com'], manual: true, fields: ['Year'] };
 const cars = checkAddon(file);
-const item = (p: Partial<Item> = {}): Item => ({ id: '1', title: 'Golf', subtitle: '', picture: null, url: null, facts: [], ...NOTHING, rating: 4.5, at: 1000, ...p });
+const item = (p: Partial<Item> = {}): Item => ({ id: '1', title: 'Golf', subtitle: '', picture: null, url: null, facts: [], ...NOTHING, rating: 4.5, at: 1000, added: 1000, ...p });
 
 describe('an add-on file', () => {
   it.each([

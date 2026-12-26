@@ -15,7 +15,7 @@ The code is open source on [GitHub](https://github.com/BojanKozina/rate-anything
 
 ## What we collect
 
-Your email, username and password (stored hashed). Everything you add: ratings, reviews, shelves, diary entries and favourites. Your friends, requests, and who you’ve muted or blocked.
+Your email, username and password (stored hashed). Everything you add: ratings, reviews, shelves, diary entries, favourites and the reviews you like. Your friends, requests, and who you’ve muted or blocked.
 
 For security, we keep a list of signed-in devices with the browser, rough location from your IP address and when they were last used.
 
@@ -31,6 +31,10 @@ We never sell your data and we don’t use it for advertising.
 
 Your profile visibility (Public, Friends or Only me) decides who sees your diary, reviews and shelves. Your username and avatar are always visible so friends can find you.
 
+People who can see your reviews can like them. Everyone sees how many likes a review has, and only its writer sees who they came from.
+
+Your add-on shelves are only for you until you let friends see one in **Settings → Add-ons**. They then see its titles, also the ones you typed in, with your stars, status and hearts. They never see your notes, and with a profile set to Only me they see nothing.
+
 ## Who else is involved
 
 Our database and sign-in run on Supabase, and we use Resend to send account emails like verification and password resets. They handle data only to run the app.
@@ -40,6 +44,8 @@ Searches for games, films and books go through our servers, so TMDB, IGDB and Ha
 Add-ons work differently. They are made by other people, and the list of them is read from GitHub. An add-on’s searches and details go straight between your app and the websites it names before you install it; those can see your IP address and what you searched for. An add-on never sees your account, your library or your ratings, and its own About page says what its author does with your data.
 
 What you rate in an add-on is kept on your computer. If you turn on the backup, we also store which title it was, your stars, status, date and whether it’s a favourite. Only you can read it, notes and titles you typed in are never part of it, and turning the backup off deletes it. When you take a title off, the backup keeps only which title it was, so that your other computers take it off too.
+
+If you let friends see a shelf, we store its titles, the links to their pictures, your stars, status and hearts, and when you last changed each one. Turning it off deletes them. A friend’s app loads those pictures from the websites the add-on names, and only if they have that add-on themselves.
 
 ## How long we keep it
 

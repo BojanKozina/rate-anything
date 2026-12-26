@@ -171,22 +171,21 @@ export function useLooseEnds() {
     return () => clearTimeout(t);
   }, [who, finished]);
 
-  const [ends, away] = useMemo(() => {
-    if (!held || held.who !== who) return [null, []];
+  const [ends, away, series] = useMemo(() => {
+    if (!held || held.who !== who) return [null, [], null];
     const shelf = libraryOwner() === who ? new Map(cachedLibrary().map(i => [i.mediaId, i])) : null;
-    const all = looseEnds(
-      held.series.map(s => ({
-        ...s,
-        parts: s.parts.map(p => {
-          const mine = shelf?.get(p.mediaId ?? -1);
-          return shelf ? { ...p, status: mine?.status ?? null, rating: mine?.rating ?? 0 } : p;
-        })
-      }))
-    );
+    const known: SeriesParts[] = held.series.map(s => ({
+      ...s,
+      parts: s.parts.map(p => {
+        const mine = shelf?.get(p.mediaId ?? -1);
+        return shelf ? { ...p, status: mine?.status ?? null, rating: mine?.rating ?? 0 } : p;
+      })
+    }));
+    const all = looseEnds(known);
     const put = new Set(held.away);
-    return [all.filter(s => !put.has(s.id)), all.filter(s => put.has(s.id))];
+    return [all.filter(s => !put.has(s.id)), all.filter(s => put.has(s.id)), known.filter(s => !put.has(s.id))];
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [version, who]);
 
-  return { ends, away, failed: failed && !ends, retry: () => loadSeries(who) };
+  return { ends, away, /** All of them, finished ones too, without what was put away. */ series, version, failed: failed && !ends, retry: () => loadSeries(who) };
 }

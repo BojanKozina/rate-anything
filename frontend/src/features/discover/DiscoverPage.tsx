@@ -3,6 +3,7 @@ import { useLocation, useNavigate, useSearchParams } from 'react-router';
 import { markDiscoverSeen } from '@/components/MainTopNav';
 import { Seg } from '@/components/Seg';
 import { ChevronLeft, ChevronRight } from '@/components/icons';
+import { Fuse } from '@/components/Fuse';
 import { CORAL, Cover, QUIET, TOAST, UNDO } from '@/components/controls';
 import { exportMlDebugReport } from '@/features/dev/mlReport';
 import { openAdd } from '@/app/layout/openAdd';
@@ -746,6 +747,7 @@ export default function DiscoverPage() {
         <div role="status" className={TOAST}>
           We won’t suggest {gone.pick.pickTitle} again
           <button type="button" onClick={() => void undoDismiss()} className={UNDO}>Undo</button>
+          <Fuse ms={6000} of={gone} />
         </div>
       )}
     </div>

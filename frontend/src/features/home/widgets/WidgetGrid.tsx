@@ -9,6 +9,7 @@
  * leaves stays a gap, and dropping on another tile pushes it down rather than
  * swapping or refusing.
  */
+import { Fuse } from '@/components/Fuse';
 import { CORAL, GHOST, TOAST, UNDO } from '@/components/controls';
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import GridLayout, { calcGridItemPosition, useContainerWidth, verticalCompactor } from 'react-grid-layout';
@@ -42,7 +43,7 @@ import {
   resolve,
   sizeName
 } from './layout';
-import type { Age, Kind, Media, Widget } from './layout';
+import type { Age, Kind, Media, Patch, Widget } from './layout';
 import { today } from './widgets';
 import { Body, IGNORE } from './body';
 import { BIN_H, scroller, useDragIn } from './dragIn';
@@ -62,7 +63,7 @@ const BIN_OPEN = 84;
  *  never move a tile, so they are compared separately. */
 const shape = (l: readonly Widget[]) =>
   JSON.stringify(
-    l.map(w => [w.kind, w.x, w.y, w.w, w.h, w.media, w.age ?? '', w.seed ?? null, w.dials ?? null])
+    l.map(w => [w.kind, w.x, w.y, w.w, w.h, w.media, w.age ?? '', w.seed ?? null, w.dials ?? null, w.addon ?? ''])
   );
 
 /**
@@ -433,10 +434,10 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
     [commit]
   );
 
-  const setTvState = useCallback(
-    (kind: Kind, patch: { seed: number; dials: number[] }) => {
+  const setPatch = useCallback(
+    (kind: Kind, patch: Patch) => {
       const l = asItStands.current;
-      if (l) commit(l.map(w => (w.kind === kind ? { ...w, seed: patch.seed, dials: patch.dials } : w)));
+      if (l) commit(l.map(w => (w.kind === kind ? { ...w, ...patch } : w)));
     },
     [commit]
   );
@@ -881,9 +882,10 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
                         h={sizing?.kind === w.kind ? sizing.h : w.h}
                         seed={w.seed}
                         dials={w.dials}
+                        addon={w.addon}
                         onMedia={setMedia}
                         onAge={setAge}
-                        onTvState={setTvState}
+                        onPatch={setPatch}
                       />
                     </div>
 
@@ -949,6 +951,7 @@ export default function WidgetGrid({ items, userId, editing, onEditing }: Props)
           >
             Undo
           </button>
+          <Fuse ms={4500} of={applied} />
         </div>
       )}
 
