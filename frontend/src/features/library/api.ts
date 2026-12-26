@@ -687,10 +687,16 @@ export async function setShelfState(
 
   const { error } = await writeRow(userId, mediaId, patch, stamped);
   if (error) {
-    // Put back this row only. Restoring the whole list would also undo a different
-    // write that succeeded while this one was in flight.
+    // Put back only what this write changed: another one, on this title or a different
+    // one, may have been saved while this was in flight.
     if (touched && cached) {
-      cache = cache.map(i => (i.mediaId === mediaId ? cached : i));
+      const { status, finishedAt, finishedPrecision, rating, ratedAt, favourited } = cached;
+      const old = {
+        ...(patch.status ? { status, finishedAt, finishedPrecision } : {}),
+        ...(wrote.rating === undefined ? {} : { rating, ratedAt }),
+        ...(patch.favourited === undefined ? {} : { favourited })
+      };
+      cache = cache.map(i => (i.mediaId === mediaId ? { ...i, ...old } : i));
       published();
     }
     throw error;
@@ -720,12 +726,13 @@ async function writeRow(userId: string, mediaId: number, patch: ShelfPatch, stam
 }
 
 async function shelfRow(userId: string, mediaId: number) {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('user_media')
     .select('status, finished_at')
     .eq('user_id', userId)
     .eq('media_id', mediaId)
     .maybeSingle();
+  if (error) throw error; // not knowing the old finish date must not replace it
   return data
     ? { status: data.status as Status, finishedAt: (data.finished_at as string | null) ?? null }
     : null;

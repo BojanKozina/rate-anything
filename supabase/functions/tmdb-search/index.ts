@@ -240,9 +240,10 @@ serve(async req => {
     const take = deep ? 40 : 20;
     const genreOf = await genres(token);
     const q = `/search/movie?query=${encodeURIComponent(query.trim())}&include_adult=false&language=en-US`;
-    // one page is 20; "Search deeper" wants more than that, so it asks for a second
+    // one page is 20; "Search deeper" wants more than that, so it asks for a second. Only the
+    // second may fail quietly: without the first, "nothing found" would be a lie
     const pages = await Promise.all(
-      (deep ? [1, 2] : [1]).map(p => ask(`${q}&page=${p}`, token).catch(() => ({ results: [] })))
+      [ask(`${q}&page=1`, token), ...(deep ? [ask(`${q}&page=2`, token).catch(() => ({ results: [] }))] : [])]
     );
 
     const results = pages

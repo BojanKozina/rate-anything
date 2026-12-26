@@ -156,7 +156,7 @@ export async function fromLink(text: string): Promise<Offer> {
   if (typeof commit?.sha !== 'string' || !SHA.test(commit.sha)) throw new Error('GitHub didn’t say which version that is.');
   const base = raw(at.repo, commit.sha, at.path);
   const addon = under(at.repo.split('/')[0], await json(`${base}addon.json`));
-  const { blocked } = await fetchList().catch(() => ({ blocked: new Map<string, string>() }));
+  const { blocked } = await fetchList().catch(() => { throw new Error('Could not check that this add-on is safe to install. Try again.'); });
   if (blocked.has(addon.id)) throw new Error('This add-on has been blocked.');
   return { addon, base, badge: 'link' };
 }

@@ -85,14 +85,13 @@ export class NoSuchUser extends Error {}
  */
 let kept: { key: string; value: Profile } | null = null;
 export const cachedProfile = (username: string | null) =>
-  kept && kept.key === (username ?? '') ? kept.value : null;
+  kept && (username === null ? kept.value.mine : kept.key === username) ? kept.value : null;
 export const clearProfileCache = () => {
   kept = null;
 };
 const keep = (username: string | null, value: Profile) => {
-  kept = { key: username ?? '', value };
   // reachable under both names, so /profile and /@me share one cached answer
-  if (username === null) kept = { key: value.header.username, value };
+  kept = { key: username ?? value.header.username, value };
   return value;
 };
 
@@ -344,7 +343,7 @@ export async function saveProfile(me: string, patch: ProfilePatch) {
   if (patch.username) {
     await supabase.auth.updateUser({ data: { username: patch.username } }).catch(() => {});
   }
-  if (typeof window !== 'undefined') window.dispatchEvent(new Event('ra-friends-changed'));
+  notifyFriendsChanged();
 }
 
 /**
@@ -356,6 +355,7 @@ export async function saveFavourites(favs: { kind: MediaType; slot: number; medi
   // one call, one transaction: a failed insert cannot leave the Top 4 empty
   const { error } = await supabase.rpc('save_favourites', { favs });
   if (error) throw error;
+  clearProfileCache();
 }
 
 // ---------------------------------------------------------------------- shelves
@@ -367,12 +367,14 @@ export async function saveShelf(s: { id: number | null; name: string; descriptio
     shelf: s.id, name: s.name, description: s.description, is_private: s.private, items: s.items
   });
   if (error) throw error;
+  clearProfileCache();
   return data as number;
 }
 
 export async function deleteShelf(id: number) {
   const { error } = await supabase.rpc('delete_shelf', { shelf: id });
   if (error) throw error;
+  clearProfileCache();
 }
 
 export const PHOTO_MAX = 2 * 1024 * 1024;

@@ -111,6 +111,9 @@ export function hasEmbedSignal(params: {
   return false;
 }
 
+/** Least a text's own words must add to a theme. Quiet dramas reach 0.001, adventures 0.03 and up. */
+const WORDS_SAY = 0.02;
+
 function predictTextScores(text: string): number[] {
   const tokens = tokenize(text);
   const tf = new Map<number, number>();
@@ -139,12 +142,15 @@ function predictTextScores(text: string): number[] {
   for (const [idx, w] of vec) vec.set(idx, w / norm);
 
   return M.themes.map((tname, k) => {
-    let s = M.intercepts[k] ?? 0;
+    const base = M.intercepts[k] ?? 0;
+    let said = 0;
     for (const [featIdx, weight] of M.weights[tname] ?? []) {
       const xv = vec.get(featIdx);
-      if (xv !== undefined) s += xv * weight;
+      if (xv !== undefined) said += xv * weight;
     }
-    return Math.max(0, Math.min(1, s));
+    // The starting score of Action & Adventure (0.65, most training text was games) passes
+    // every bar by itself, so any text got it. The words have to point there too.
+    return said < WORDS_SAY ? 0 : Math.max(0, Math.min(1, base + said));
   });
 }
 

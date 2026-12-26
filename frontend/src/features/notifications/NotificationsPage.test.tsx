@@ -168,6 +168,14 @@ describe('reading and dismissing', () => {
     expect(text()).toContain('elsewhere');
   });
 
+  it('brings a row back and says so when dismissing it fails', async () => {
+    dismiss.mockRejectedValueOnce(new Error('The server said no.'));
+    await show(feed([note()]));
+    await click(byLabel('Dismiss notification'));
+    expect(byLabel('Dismiss notification')).toBeTruthy();
+    expect(text()).toContain('The server said no.');
+  });
+
   it('takes a dismissed row away at once, and puts it back on Undo', async () => {
     await show(feed([note({})]));
     await click(byLabel('Dismiss notification'));

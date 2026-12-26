@@ -1287,9 +1287,11 @@ function Nudge({ ctx, media, onMedia, age, onAge, w, h }: WidgetProps) {
     () => backlog(byMedia(ctx.items, media), ctx.now, age),
     [ctx.items, ctx.now, media, age]
   );
+  const [failed, setFailed] = useState('');
   const reset = () => {
     setSeen([]);
     setDone({ kept: 0, dropped: 0 });
+    setFailed('');
   };
   // widening the window brings back items already judged, so the run starts over
   useResetOn(`${media}/${age}`, reset);
@@ -1348,11 +1350,12 @@ function Nudge({ ctx, media, onMedia, age, onAge, w, h }: WidgetProps) {
         </Aside>
       )}
     >
-      <Sub>Since {new Date(item.addedAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</Sub>
+      <Sub>{failed ? <span role="alert" className="text-coral-soft">{failed}</span> : <>Since {new Date(item.addedAt).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</>}</Sub>
       <Acts>
         <button
           type="button"
           onClick={() => {
+            setFailed('');
             setSeen(s => [...s, item.mediaId]);
             setDone(d => ({ ...d, kept: d.kept + 1 }));
           }}
@@ -1363,7 +1366,12 @@ function Nudge({ ctx, media, onMedia, age, onAge, w, h }: WidgetProps) {
         <button
           type="button"
           onClick={async () => {
-            await ctx.setStatus(item, STATUS.gaveUp);
+            setFailed('');
+            try {
+              await ctx.setStatus(item, STATUS.gaveUp);
+            } catch (e) {
+              return setFailed(errText(e, 'Could not save that.'));
+            }
             setSeen(s => [...s, item.mediaId]);
             setDone(d => ({ ...d, dropped: d.dropped + 1 }));
           }}
@@ -1390,6 +1398,7 @@ function Spin({ ctx, media, onMedia, w, h }: WidgetProps) {
   const [pick, setPick] = useState<number | null>(null);
   /** What "Start it" started. Held here, because starting it takes it out of the pool. */
   const [started, setStarted] = useState<Logged | null>(null);
+  const [failed, setFailed] = useState('');
   /** The covers going past, the one being left first and the one being landed on last. */
   const [reel, setReel] = useState<Logged[] | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -1398,6 +1407,7 @@ function Spin({ ctx, media, onMedia, w, h }: WidgetProps) {
     setPick(null);
     setStarted(null);
     setReel(null);
+    setFailed('');
   });
   useEffect(() => clearTimeout(timer.current), [media]);
 
@@ -1422,6 +1432,7 @@ function Spin({ ctx, media, onMedia, w, h }: WidgetProps) {
   const spin = () => {
     const others = pool.filter(i => i.mediaId !== item.mediaId);
     if (reel || !others.length) return;
+    setFailed('');
     const to = anyOf(others);
     const land = () => {
       setPick(to.mediaId);
@@ -1451,7 +1462,9 @@ function Spin({ ctx, media, onMedia, w, h }: WidgetProps) {
         }
       >
         <Sub>
-          {reel
+          {failed
+            ? <span role="alert" className="text-coral-soft">{failed}</span>
+            : reel
             ? 'Let’s see'
             : started
               ? `${statusLabel(STATUS.inProgress, item.type)} now. Good pick.`
@@ -1471,8 +1484,13 @@ function Spin({ ctx, media, onMedia, w, h }: WidgetProps) {
             disabled={!!reel}
             onClick={async () => {
               if (started) return open(item.type, item.mediaId);
-              await ctx.setStatus(item, STATUS.inProgress);
-              setStarted(item);
+              setFailed('');
+              try {
+                await ctx.setStatus(item, STATUS.inProgress);
+                setStarted(item);
+              } catch (e) {
+                setFailed(errText(e, 'Could not save that.'));
+              }
             }}
             className={SMALL}
           >
@@ -1548,16 +1566,22 @@ function QuickRate({ ctx, media, onMedia, w, h }: WidgetProps) {
       return next;
     });
 
+  /** It didn't save: back in the queue, and nothing claims otherwise. */
+  const undone = (it: Logged) => {
+    mark(it.mediaId, false);
+    setLast(l => (l?.item.mediaId === it.mediaId ? null : l));
+  };
+
   const give = async (it: Logged, stars: number) => {
     mark(it.mediaId, true);
     setLast({ item: it, stars });
-    await ctx.rate(it.mediaId, stars).catch(() => mark(it.mediaId, false));
+    await ctx.rate(it.mediaId, stars).catch(() => undone(it));
   };
 
   const skip = async (it: Logged) => {
     mark(it.mediaId, true);
     setLast({ item: it, stars: null });
-    await ctx.skip(it.mediaId, true).catch(() => mark(it.mediaId, false));
+    await ctx.skip(it.mediaId, true).catch(() => undone(it));
   };
 
   const undo = async () => {

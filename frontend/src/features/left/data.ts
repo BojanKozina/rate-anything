@@ -6,6 +6,7 @@
  */
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { supabase } from '@/lib/supabaseClient';
+import { storedUserId } from '@/lib/storedUser';
 import {
   FRESH_MS, STATUS, cachedLibrary, errText, fetchLibrary, libraryOwner, onLibraryChange, removeFromLibrary, restoreShelf, setShelfState, shelveMedia, statusLabel
 } from '@/features/library/api';
@@ -129,7 +130,7 @@ async function answer(id: number, how: Answer | null) {
 /** What friends left you and what you left them. `inbox` is null until it is known. */
 export function useLeft() {
   useSyncExternalStore(subscribe, () => stamp);
-  const [who, setWho] = useState(held?.who ?? '');
+  const [who, setWho] = useState(() => (held && held.who === storedUserId() ? held.who : ''));
   useEffect(() => {
     let alive = true;
     const ask = async (force: boolean) => {

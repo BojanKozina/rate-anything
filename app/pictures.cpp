@@ -128,7 +128,10 @@ namespace
         std::ifstream in(file, std::ios::binary | std::ios::ate);
         if (!in)
             return std::nullopt;
-        std::vector<std::uint8_t> bytes(static_cast<std::size_t>(in.tellg()));
+        const auto size = static_cast<std::streamoff>(in.tellg());
+        if (size <= 0)
+            return std::nullopt;
+        std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
         in.seekg(0);
         in.read(reinterpret_cast<char *>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
         return in && !bytes.empty() ? std::optional{std::move(bytes)} : std::nullopt;
@@ -168,8 +171,14 @@ struct picture_cache::state
         for (auto it = fs::recursive_directory_iterator(root, ec); !ec && it != fs::recursive_directory_iterator(); it.increment(ec))
         {
             std::error_code own;
-            if (it->is_regular_file(own))
-                all.push_back({it->path(), it->file_size(own), it->last_write_time(own)});
+            if (!it->is_regular_file(own))
+                continue;
+            const auto size = it->file_size(own);
+            if (own) // the size is then the largest number there is, and would empty the folder
+                continue;
+            const auto seen = it->last_write_time(own);
+            if (!own)
+                all.push_back({it->path(), size, seen});
         }
         return all;
     }

@@ -56,7 +56,7 @@ export const supabase = createClient(supabaseUrl, supabasePublishableKey, {
 /** True when the API answers at all: the offline banner and the 503 page ask this. */
 export async function reachable(): Promise<boolean> {
   try {
-    const r = await fetch(`${supabaseUrl}/auth/v1/health`, { headers: { apikey: supabasePublishableKey } });
+    const r = await fetch(`${supabaseUrl}/auth/v1/health`, { headers: { apikey: supabasePublishableKey }, signal: AbortSignal.timeout(8_000) });
     markOnline();
     return r.ok;
   } catch {

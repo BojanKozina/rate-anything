@@ -136,13 +136,21 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
     openAdd();
   };
 
+  /** Shown at once; if the save fails, `back` puts it as it was and the panel says so. */
+  const save = (work: Promise<unknown>, back: () => void) =>
+    void work.then(clearFeedCache, e => {
+      back();
+      say(errText(e, 'That did not save.'), DISMISS_MS);
+    });
+
   const hide = (note: Note) => {
-    setGone(g => new Set(g).add(note.key));
-    void dismiss(me, note.key).then(clearFeedCache).catch(() => {});
+    const away = () => setGone(g => new Set(g).add(note.key));
+    away();
     say('Notification dismissed', DISMISS_MS, () => {
       back(note.key);
-      void restore(me, note.key).then(clearFeedCache).catch(() => {});
+      save(restore(me, note.key), away);
     });
+    save(dismiss(me, note.key), () => back(note.key));
   };
 
   const back = (key: string) => setGone(g => new Set([...g].filter(k => k !== key)));
@@ -166,18 +174,20 @@ export default function NotificationsPage({ onClose = () => {} }: { onClose?: ()
     const them = note.who.id;
     setGone(g => new Set(g).add(note.key));
     say('Request ignored', DECLINE_MS, () => back(note.key), () =>
-      void dropFriend(me, them).then(clearFeedCache).catch(() => {}));
+      save(dropFriend(me, them), () => back(note.key)));
   };
 
   /** Friend requests stay: they wait on an answer, not on being read. */
   const clearAll = () => {
     const keys = settled.map(n => n.key);
-    setGone(g => new Set([...g, ...keys]));
-    void dismissAll(me, keys).then(clearFeedCache).catch(() => {});
+    const away = () => setGone(g => new Set([...g, ...keys]));
+    const all = () => setGone(g => new Set([...g].filter(k => !keys.includes(k))));
+    away();
     say(`${keys.length} ${keys.length === 1 ? 'notification' : 'notifications'} cleared`, DISMISS_MS, () => {
-      setGone(g => new Set([...g].filter(k => !keys.includes(k))));
-      void restoreAll(me, keys).then(clearFeedCache).catch(() => {});
+      all();
+      save(restoreAll(me, keys), away);
     });
+    save(dismissAll(me, keys), all);
   };
 
   const paused = feed?.prefs.paused;

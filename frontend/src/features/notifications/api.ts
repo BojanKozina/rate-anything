@@ -327,7 +327,7 @@ export const restoreAll = (me: string, keys: readonly string[]) => mark(me, keys
 export async function savePrefs(me: string, prefs: Prefs) {
   const { error } = await supabase.from('profiles').update({ notification_prefs: prefs }).eq('id', me);
   if (error) throw error;
-  if (kept) kept = { ...kept, value: { ...kept.value, prefs } };
+  clearFeedCache(); // what counts has changed, so the bell asks again
 }
 
 /**

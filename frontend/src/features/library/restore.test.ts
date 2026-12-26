@@ -5,7 +5,9 @@ const db = vi.hoisted(() => ({
   user_media: [] as Record<string, unknown>[],
   reviews: [] as Record<string, unknown>[],
   shelves: [] as Record<string, unknown>[],
-  calls: [] as unknown[][]
+  calls: [] as unknown[][],
+  /** A change of this column is refused. */
+  refuse: ''
 }));
 vi.mock('@/lib/supabaseClient', () => ({
   supabase: {
@@ -34,6 +36,7 @@ vi.mock('@/lib/supabaseClient', () => ({
           eq: (k: string, v: unknown) => (where.push([k, v]), u),
           select: () => u,
           then: (res: (v: unknown) => void) => {
+            if (db.refuse && db.refuse in row) return res({ data: null, error: new Error('no') });
             const found = rows().filter(hit);
             found.forEach(r => Object.assign(r, row));
             res({ data: found, error: null });
@@ -131,4 +134,14 @@ it('puts a series away without needing the right to change rows', async () => {
   await loadSeries('me');
   await putAway(5, true);
   expect(db.calls.at(-1)).toEqual(['series_put_away', { user_id: 'me', series_id: 5 }, { onConflict: 'user_id,series_id', ignoreDuplicates: true }]);
+});
+
+it('a stars change that fails leaves a heart that was saved meanwhile', async () => {
+  await load(old({ status: 'finished', favourited: false }));
+  db.refuse = 'rating';
+  const stars = setShelfState('me', 1, { rating: 5 });
+  await setShelfState('me', 1, { favourited: true });
+  await expect(stars).rejects.toThrow();
+  db.refuse = '';
+  expect((await fetchLibrary('me'))[0]).toMatchObject({ rating: 2, favourited: true });
 });
