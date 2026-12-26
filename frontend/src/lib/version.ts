@@ -11,7 +11,8 @@ export const PATCH_NOTES: Record<string, string> = {
   '0.2.1': 'Notification and profile fixes, refreshed presets, and smoother home loading.',
   '0.5.0': 'Add-ons are here: rate cars, D&D monsters, Yu-Gi-Oh! cards, board games, or make your own. Find them under More. Also new: likes on reviews, and Coming up.',
   '0.5.1': 'Minor fixes.',
-  '0.5.2': 'Discover page improvement.'
+  '0.5.2': 'Discover page improvement.',
+  '0.5.3': 'Minor fixes.'
 };
 
 function parseSemver(version: string): [number, number, number] {

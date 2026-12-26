@@ -1,6 +1,6 @@
 ## What's Changed
 
-Discover page improvement.
+Minor fixes.
 
 ## Installation (Windows)
 
@@ -9,7 +9,7 @@ Discover page improvement.
 
 Already have it? Update from inside the app, under Settings.
 
-**Full Changelog**: https://github.com/BojanKozina/rate-anything/compare/v0.5.1...v0.5.2
+**Full Changelog**: https://github.com/BojanKozina/rate-anything/compare/v0.5.2...v0.5.3
 
 Found a bug? Write to me or open an issue.
 
