@@ -51,7 +51,8 @@ export function useNext(state?: object) {
 
   const want = (z: LooseEnd) => {
     const { status, title } = z.next;
-    if (status === STATUS.inProgress) return open(z);
+    // started or shelved is their own choice: it is changed on its page, not by one press here
+    if (status === STATUS.inProgress || status === STATUS.shelved) return open(z);
     return run(z, 'Could not save that. Try again.', async () => {
       const uid = libraryOwner();
       const id = await idOf(z);
@@ -64,8 +65,7 @@ export function useNext(state?: object) {
         setNote({ text: `${title} is off your list`, undo: undo(restore) });
       } else {
         const back = backTo(uid, id, status);
-        // a shelved one keeps its row, so Undo can put it back on the shelf
-        await (status ? setShelfState(uid, id, { status: STATUS.notStarted }) : shelveMedia(uid, id));
+        await shelveMedia(uid, id);
         setNote({ text: `${title} is on your list`, undo: undo(back) });
       }
     });
@@ -98,10 +98,10 @@ type Next = ReturnType<typeof useNext>;
 
 /** What the "Want to…" button says for the next part, and whether it is already on. */
 export function wantState({ next: { status }, type }: LooseEnd) {
-  const on = status === STATUS.inProgress || status === STATUS.notStarted;
+  const on = status === STATUS.inProgress || status === STATUS.notStarted || status === STATUS.shelved;
   return {
     on,
-    label: status === STATUS.inProgress ? `${statusLabel(status, type)} now` : on ? 'On your list' : statusLabel(STATUS.notStarted, type)
+    label: status === STATUS.shelved ? 'Shelved for now' : status === STATUS.inProgress ? `${statusLabel(status, type)} now` : on ? 'On your list' : statusLabel(STATUS.notStarted, type)
   };
 }
 
@@ -114,7 +114,7 @@ export function WantButton({ z, next, size = 's', className = '' }: { z: LooseEn
       aria-label={`${label}: ${title}`}
       disabled={next.busy === z.id}
       onClick={() => void next.want(z)}
-      className={`${B} ${SIZE[size]} ${on ? 'border-mint/60 text-mint' : 'border-ink/20 hover:border-ink/50'} ${className}`}
+      className={`${B} ${SIZE[size]} ${z.next.status === STATUS.shelved ? 'border-ink/20 text-ink/72 hover:border-ink/50' : on ? 'border-mint/60 text-mint' : 'border-ink/20 hover:border-ink/50'} ${className}`}
     >
       {label}
     </button>

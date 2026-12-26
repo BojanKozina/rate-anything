@@ -5,7 +5,12 @@ import { Close, WindowMaximise, WindowMinimise, WindowRestore } from '@/componen
  *  there is no native window to maximise. */
 declare global {
   interface Window {
-    saucer?: { maximized: () => Promise<boolean> };
+    saucer?: {
+      maximized: () => Promise<boolean>;
+      maximize: (on: boolean) => Promise<void>;
+      minimize: (on: boolean) => Promise<void>;
+      close: () => Promise<void>;
+    };
   }
 }
 
@@ -39,16 +44,15 @@ export default function TitleBar() {
       <div className="h-full w-full" data-webview-drag data-webview-maximize="double" />
 
       <div className="flex h-full justify-end">
-        <button data-webview-minimize aria-label="Minimise" className={BTN}>
+        {/* Not saucer's data-webview-close and the like: those act as the mouse goes down, the window
+            is gone before it comes up, and the window behind gets the rest of the click on its own X. */}
+        <button type="button" onClick={() => void window.saucer?.minimize(true)} aria-label="Minimise" className={BTN}>
           <WindowMinimise />
         </button>
 
-        {/* The empty string is load-bearing. Saucer reads this one by value — "" means
-            maximise on a single click, "double" on a double click — while close and
-            minimise only check that the attribute is there. A bare JSX attribute is
-            `true`, which React renders as "true", and Saucer matches neither. */}
         <button
-          data-webview-maximize=""
+          type="button"
+          onClick={() => void window.saucer?.maximized().then(on => window.saucer?.maximize(!on))}
           aria-label={max ? 'Restore down' : 'Maximise'}
           className={BTN}
         >
@@ -57,7 +61,8 @@ export default function TitleBar() {
 
         {/* the one control whose hover is destructive, so it is the one that reddens */}
         <button
-          data-webview-close
+          type="button"
+          onClick={() => void window.saucer?.close()}
           aria-label="Close"
           className={`${BTN} hover:bg-coral hover:text-ink-inverse`}
         >
