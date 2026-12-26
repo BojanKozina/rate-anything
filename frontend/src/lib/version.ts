@@ -9,7 +9,7 @@ export const PATCH_NOTES: Record<string, string> = {
   '0.1.0': 'Initial desktop release.',
   '0.2.0': 'Live Realtime updates, redesigned notifications, and cleaner widgets.',
   '0.2.1': 'Notification and profile fixes, refreshed presets, and smoother home loading.',
-  '0.5.0': 'Add-ons are here: rate cars, D&D monsters, Yu-Gi-Oh! cards, board games, or make your own. Find them under More.'
+  '0.5.0': 'Add-ons are here: rate cars, D&D monsters, Yu-Gi-Oh! cards, board games, or make your own. Find them under More. Also new: likes on reviews, and Coming up.'
 };
 
 function parseSemver(version: string): [number, number, number] {

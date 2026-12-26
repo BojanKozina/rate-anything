@@ -84,8 +84,8 @@ export function Stage({ type, trailers, shots }: { type: MediaType; trailers: As
   return (
     <section>
       <h2 className={`${HEAD} mb-5`}>{title}</h2>
-      <div className={videos.length > 1 ? 'grid gap-7 min-[1181px]:grid-cols-[minmax(0,1fr)_380px]' : ''}>
-        <div className={`relative aspect-video overflow-hidden rounded-panel bg-[#090708] ${videos.length > 1 ? '' : 'max-w-[932px]'}`}>
+      <div className={videos.length > 0 ? 'grid gap-7 min-[1181px]:grid-cols-[minmax(0,1fr)_380px]' : ''}>
+        <div className={`relative aspect-video overflow-hidden rounded-panel bg-[#090708] ${videos.length > 0 ? '' : 'max-w-[932px]'}`}>
           {playing ? (
             <iframe
               title={trailerName(now, at)}
@@ -122,7 +122,7 @@ export function Stage({ type, trailers, shots }: { type: MediaType; trailers: As
           <canvas ref={snow} width={192} height={108} aria-hidden className="tv-static" />
         </div>
 
-        {videos.length > 1 && (
+        {videos.length > 0 && (
           // absolute on a wide window, so a long list scrolls beside the picture instead of outgrowing it
           <div className="relative">
             <div className="flex flex-col gap-1.5 overflow-y-auto max-[1180px]:max-h-75 min-[1181px]:absolute min-[1181px]:inset-0">

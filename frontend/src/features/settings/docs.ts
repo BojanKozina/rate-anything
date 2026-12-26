@@ -27,7 +27,7 @@ export const GITHUB = 'https://github.com/BojanKozina/rate-anything';
  * texts below in a way people should know about means a new `id`, new sentences and new dates.
  */
 export const CHANGE: { id: string; from: string; docs: ('terms' | 'privacy')[]; points: string[] } = {
-  id: '2026-12-25',
+  id: '2026-12-26',
   from: '1 January 2027',
   docs: ['privacy'],
   points: [

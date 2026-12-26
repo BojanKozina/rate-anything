@@ -27,6 +27,7 @@ jobs:
           # the app compares its own version with the newest one: a mismatch asks for an update forever
           $own = (Get-Content frontend/package.json -Raw | ConvertFrom-Json).version
           if ($env:TAG -cne "v$own") { throw "The tag is $env:TAG but frontend/package.json says $own" }
+          if (-not (Select-String -Quiet -SimpleMatch "...$env:TAG" .github/release-notes.md)) { throw ".github/release-notes.md is not about $env:TAG" }
           if (-not $env:URL -or -not $env:KEY) { throw 'The Supabase secrets are missing' }
 
       - name: Setup Node.js
@@ -91,4 +92,4 @@ jobs:
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: releases/*
-          generate_release_notes: true
+          body_path: .github/release-notes.md
