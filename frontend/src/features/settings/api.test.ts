@@ -60,7 +60,7 @@ describe('settings helpers', () => {
 
   it('quotes CSV cells that need it', () => {
     const csv = toCsv([{ title: 'Hello, "World"', type: 'book', rating: 4 }]);
-    expect(csv.split('\n')[1]).toBe('"Hello, ""World""",book,,4,,,');
+    expect(csv.split('\n')[1]).toBe('"Hello, ""World""",book,,4,,,,');
   });
 
   it('treats only the "already registered" answer as taken', () => {

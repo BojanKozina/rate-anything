@@ -307,17 +307,13 @@ export async function hydrateDiscoverCovers(
 }
 
 export async function refillDiscoverCatalog(kind: MediaType, theme: string): Promise<number> {
-  try {
-    const { data, error } = await supabase.functions.invoke('discover-pull', {
-      body: { action: 'refill', kind, theme }
-    });
-    if (error) return 0;
-    const pulled = Number(data?.pulled ?? 0);
-    if (pulled > 0) forgetDiscoverCache();
-    return pulled;
-  } catch {
-    return 0;
-  }
+  const { data, error } = await supabase.functions.invoke('discover-pull', {
+    body: { action: 'refill', kind, theme }
+  });
+  if (error) throw error;
+  const pulled = Number(data?.pulled ?? 0);
+  if (pulled > 0) forgetDiscoverCache();
+  return pulled;
 }
 
 export async function fetchTasteTvPool(seedId: number, wantPerMedium = 24): Promise<TasteTvPool> {

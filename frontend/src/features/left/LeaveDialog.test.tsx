@@ -61,3 +61,16 @@ it('asks which friend when it starts from a title', async () => {
   expect(chosen()).toBe(0);
   expect(send().disabled).toBe(true);
 });
+
+it('closed while sending, it still says it arrived and offers Undo', async () => {
+  await open({ friend: { id: 'ash', username: 'ash', photo: null, colour: null } });
+  let arrive = (_: number) => {};
+  leaveTitle.mockImplementationOnce(() => new Promise<number>(r => { arrive = r; }));
+  await act(async () => document.querySelector<HTMLElement>('[role=radio]')!.click());
+  await act(async () => send().click());
+  await act(async () => [...document.querySelectorAll('button')].find(b => b.textContent === 'Close')!.click());
+  expect(document.querySelector('[role=dialog]')).toBeNull();
+  await act(async () => arrive(7));
+  expect(document.body.textContent).toContain('for ash');
+  expect(document.body.textContent).toContain('Undo');
+});

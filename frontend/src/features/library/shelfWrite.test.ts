@@ -163,6 +163,12 @@ describe('releaseState', () => {
     expect(releaseState('2026-12-07', NOW).released).toBe(true);
   });
 
+  it('goes by the calendar here, not by UTC', () => {
+    const midnight = new Date(2026, 11, 7, 0, 30);
+    expect(releaseState('2026-12-07', midnight).released).toBe(true);
+    expect(releaseState('2026-12-08', new Date(2026, 11, 7, 23, 30)).released).toBe(false);
+  });
+
   it('holds back tomorrow', () => {
     expect(releaseState('2026-12-08', NOW).released).toBe(false);
   });

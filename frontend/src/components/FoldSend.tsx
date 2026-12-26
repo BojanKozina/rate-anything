@@ -25,13 +25,15 @@ const folds = [
   ['M14 18 L14 18 L14 18', 'M12 15 L9 22 L15 18', 'M11 15.5 L16 22 L17 14.5']
 ];
 
-export function FoldSend({ ref, label, pendingLabel, successLabel, retryLabel, disabled, onSend, onSuccess }: {
+export function FoldSend({ ref, label, pendingLabel, successLabel, retryLabel, disabled, about, onSend, onSuccess }: {
   ref?: Ref<HTMLButtonElement>;
   label: string;
   pendingLabel: string;
   successLabel: string;
   retryLabel: string;
   disabled: boolean;
+  /** What is being sent. Another one after a failure starts over. */
+  about: string;
   /** Throwing means it did not go: the button offers to try again. */
   onSend: () => Promise<void>;
   /** The plane is gone. The button stays on `successLabel`. */
@@ -45,6 +47,7 @@ export function FoldSend({ ref, label, pendingLabel, successLabel, retryLabel, d
   }, [label]);
   const reduce = useReducedMotion();
   const [stage, setStage] = useState<Stage>('ready');
+  useEffect(() => setStage(s => (s === 'error' ? 'ready' : s)), [about]);
   const lock = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const version = useRef(0);

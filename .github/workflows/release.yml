@@ -14,6 +14,20 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Check the version and the keys
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+          URL: ${{ secrets.VITE_SUPABASE_URL }}
+          KEY: ${{ secrets.VITE_SUPABASE_PUBLISHABLE_KEY }}
+        run: |
+          # the app compares its own version with the newest one: a mismatch asks for an update forever
+          $own = (Get-Content frontend/package.json -Raw | ConvertFrom-Json).version
+          if ($env:TAG -cne "v$own") { throw "The tag is $env:TAG but frontend/package.json says $own" }
+          if (-not $env:URL -or -not $env:KEY) { throw 'The Supabase secrets are missing' }
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
@@ -32,7 +46,7 @@ jobs:
         run: dotnet tool install -g vpk --version 1.2.161
 
       - name: Setup MSVC
-        uses: ilammy/msvc-dev-cmd@v1
+        uses: ilammy/msvc-dev-cmd@0b201ec74fa43914dc39ae48a89fd1d8cb592756 # v1
         with:
           arch: x64
 
@@ -44,6 +58,8 @@ jobs:
         run: |
           npm ci
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run lint
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm test
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run build
@@ -51,6 +67,7 @@ jobs:
       - name: Configure & build desktop app
         run: |
           cmake -S . -B build-ship -G Ninja -DCMAKE_BUILD_TYPE=Release -DRA_EMBED_FRONTEND=ON
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           cmake --build build-ship
 
       - name: Package installer with Velopack
@@ -64,10 +81,14 @@ jobs:
           New-Item -ItemType Directory -Force -Path publish | Out-Null
           Copy-Item build-ship/RateAnything.exe publish/
           Copy-Item build-ship/velopack_libc.dll publish/
-          vpk pack -u RateAnything -v $version -p publish -e RateAnything.exe -o releases --icon app/resources/app.ico --splashImage app/resources/splash.png --packTitle "RateAnything"
+          Copy-Item LICENSE publish/LICENSE.txt
+          node notices.mjs publish/THIRD-PARTY.txt
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          # Setup installs WebView2 and the C++ runtime where they are missing
+          vpk pack -u RateAnything -v $version -p publish -e RateAnything.exe -o releases --icon app/resources/app.ico --splashImage app/resources/splash.png --packTitle "RateAnything" --framework webview2,vcredist144-x64
 
       - name: Upload GitHub Release assets
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           files: releases/*
           generate_release_notes: true

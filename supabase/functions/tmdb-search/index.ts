@@ -4,6 +4,8 @@
 //   supabase functions deploy tmdb-search
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { scoreMediaML } from '../_shared/ml.ts';
+import { Busy, ask as upstream, refusal } from '../_shared/upstream.ts';
+import { catalogItem } from '../_shared/catalog.ts';
 import { adminClient, saveHit, saveSeries, seriesDue } from '../_shared/save.ts';
 import { movieSeries } from '../_shared/series.ts';
 import type { Collection, Series } from '../_shared/series.ts';
@@ -11,7 +13,8 @@ import type { Collection, Series } from '../_shared/series.ts';
 // Wildcard on purpose, same reasoning as igdb-search: the budget below is the guard.
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type'
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Expose-Headers': 'Retry-After'
 };
 
 /** Per-caller budget, same shape as igdb-search. A list search costs two TMDB
@@ -79,7 +82,7 @@ type Movie = {
 let genreNames: Map<number, string> | null = null;
 
 async function ask(path: string, token: string) {
-  const res = await fetch(`https://api.themoviedb.org/3${path}`, {
+  const res = await upstream(`https://api.themoviedb.org/3${path}`, {
     headers: { Authorization: `Bearer ${token}`, accept: 'application/json' }
   });
   if (!res.ok) {
@@ -169,8 +172,56 @@ function hit(m: Movie, genreOf: Map<number, string>) {
   };
 }
 
+const film = (id: string | number, token: string): Promise<Movie> =>
+  ask(`/movie/${id}?language=en-US&append_to_response=videos,credits,images,keywords&include_image_language=en,null`, token);
+
+/** TMDB lets nobody keep its data longer than 6 months, so an hourly job in the database asks for
+ *  this. claim_old_movies() hands out only films that are due, so it needs no signing in: calling
+ *  it more often finds nothing to do. One that fails is handed out again a day later. */
+async function refreshOld(token: string) {
+  const admin = adminClient();
+  const { data, error } = await admin.rpc('claim_old_movies');
+  if (error) throw new Error('Could not read which films are due');
+  const due = (data ?? []) as { id: number; external_id: string }[];
+  if (!due.length) return { due: 0, refreshed: 0 };
+  const names = await genres(token);
+  const one = async (d: (typeof due)[number]) => {
+    try {
+      // null: TMDB no longer has it. People's ratings hang on ours, so it stays as it is
+      const m = await film(d.external_id, token).catch(e => {
+        if (e instanceof Error && e.message === 'TMDB 404') return null;
+        throw e;
+      });
+      const h = m && hit(m, names);
+      const { error } = await admin.rpc('refresh_movie', {
+        p_media_id: d.id,
+        // the main poster only: ten for every film would fill the database
+        p_item: h && catalogItem('movie', { ...h, covers: h.covers.slice(0, 1) })
+      });
+      if (error) throw error;
+      return true;
+    } catch (e) {
+      console.error('refresh', d.external_id, e);
+      return false;
+    }
+  };
+  let refreshed = 0;
+  for (let i = 0; i < due.length; i += 5) refreshed += (await Promise.all(due.slice(i, i + 5).map(one))).filter(Boolean).length;
+  return { due: due.length, refreshed };
+}
+
 serve(async req => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS });
+
+  if (new URL(req.url).searchParams.has('refresh')) {
+    try {
+      const token = Deno.env.get('TMDB_API_READ_ACCESS_TOKEN');
+      if (!token) throw new Error('TMDB_API_READ_ACCESS_TOKEN not set');
+      return new Response(JSON.stringify(await refreshOld(token)), { headers: { ...CORS, 'Content-Type': 'application/json' } });
+    } catch (err) {
+      return refusal(err, CORS);
+    }
+  }
 
   // the key every copy of the app carries opens the gate too, but it is nobody
   const sub = caller(req);
@@ -178,10 +229,7 @@ serve(async req => {
     return new Response(JSON.stringify({ error: 'Sign in required' }), { status: 401, headers: { ...CORS, 'Content-Type': 'application/json' } });
   }
   if (overBudget(sub)) {
-    return new Response(JSON.stringify({ error: 'Too many searches just now. Try again in a minute.' }), {
-      status: 429,
-      headers: { ...CORS, 'Content-Type': 'application/json' }
-    });
+    return refusal(new Busy(60), CORS);
   }
 
   try {
@@ -218,11 +266,7 @@ serve(async req => {
     // the per-result detail fetch never runs across a whole page of search results.
     // A word instead of a number ("popular") is another page of TMDB, not a film.
     if (Number.isInteger(Number(id)) && Number(id) > 0) {
-      const m = await ask(
-        `/movie/${Number(id)}?language=en-US` +
-          '&append_to_response=videos,credits,images,keywords&include_image_language=en,null',
-        token
-      );
+      const m = await film(Number(id), token);
       const result = hit(m, await genres(token));
       // searches leave adult films out, so a made-up request can't add one either
       const mediaId = save && !m.adult ? await saveHit(adminClient(), 'movie', result) : null;
@@ -231,7 +275,7 @@ serve(async req => {
       });
     }
 
-    if (!query || typeof query !== 'string' || query.trim().length < 2) {
+    if (!query || typeof query !== 'string' || !query.trim()) {
       return new Response(JSON.stringify({ results: [] }), {
         headers: { ...CORS, 'Content-Type': 'application/json' }
       });
@@ -239,7 +283,7 @@ serve(async req => {
 
     const take = deep ? 40 : 20;
     const genreOf = await genres(token);
-    const q = `/search/movie?query=${encodeURIComponent(query.trim())}&include_adult=false&language=en-US`;
+    const q = `/search/movie?query=${encodeURIComponent(query.trim().slice(0, 100))}&include_adult=false&language=en-US`;
     // one page is 20; "Search deeper" wants more than that, so it asks for a second. Only the
     // second may fail quietly: without the first, "nothing found" would be a lie
     const pages = await Promise.all(
@@ -257,9 +301,6 @@ serve(async req => {
       headers: { ...CORS, 'Content-Type': 'application/json' }
     });
   } catch (err) {
-    return new Response(JSON.stringify({ error: String(err instanceof Error ? err.message : err) }), {
-      status: 500,
-      headers: { ...CORS, 'Content-Type': 'application/json' }
-    });
+    return refusal(err, CORS);
   }
 });

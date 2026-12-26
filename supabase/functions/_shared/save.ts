@@ -1,4 +1,4 @@
-import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.121.0';
 import { SOURCE, catalogItem } from './catalog.ts';
 import type { Hit, MediaType, SeriesRow } from './catalog.ts';
 import type { Series } from './series.ts';

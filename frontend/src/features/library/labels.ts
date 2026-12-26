@@ -72,6 +72,9 @@ export const year = (d: string | null) => (d ? String(d).slice(0, 4) : null);
 /** Supabase rejects with a plain {message, code, hint} object, not an Error, so
  *  `e instanceof Error` silently loses the only useful part. */
 export const errText = (e: unknown, fallback: string): string => {
+  // one of our functions refused: its message only says "non-2xx status code"
+  if (e instanceof Error && e.name === 'FunctionsHttpError')
+    return (e as { context?: Response }).context?.status === 429 ? 'Too many requests just now. Try again in a minute.' : fallback;
   const m = e && typeof e === 'object' ? (e as { message?: unknown }).message : null;
   return typeof m === 'string' && m ? m : fallback;
 };

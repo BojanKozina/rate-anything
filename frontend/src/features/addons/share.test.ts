@@ -16,7 +16,7 @@ vi.mock('@/lib/supabaseClient', () => ({
 }));
 import { NOTHING, checkAddon } from './contract';
 import type { Item } from './contract';
-import { canShare, evenShared, readTheirs, shares, tellFriends, toSent } from './share';
+import { canShare, evenShared, readTheirs, shares, takeBackGone, tellFriends, toSent } from './share';
 
 const cars = checkAddon({ id: 'cars', name: 'Cars', about: 'Cars', icon: 'car', statuses: ['Driven'], hosts: ['pics.example.com'] });
 const item = (id: string, p: Partial<Item> = {}): Item => ({ id, title: id, subtitle: '', picture: null, url: null, facts: [], ...NOTHING, status: 0, at: 9, added: 9, ...p });
@@ -66,4 +66,23 @@ it('a title taken off while offline is taken back later, unless it is on the she
   expect([db.sent, db.taken]).toEqual([['back'], ['gone']]);
   expect(localStorage.length).toBe(0);
   vi.useRealTimers();
+});
+
+it('takes a title back although a minute-old answer said the add-on is not shared', async () => {
+  db.on = [];
+  await shares(true);
+  db.on = [{ addon: 'cars', name: 'Cars' }]; // switched on at another computer
+  tellFriends('me', 'cars', [], ['golf']);
+  await vi.waitFor(() => expect(localStorage.length).toBe(0));
+  expect(db.taken).toEqual(['golf']);
+});
+
+it('takes back what was removed offline without its page being opened', async () => {
+  db.down = true;
+  tellFriends('me', 'cars', [], ['golf']);
+  await takeBackGone();
+  expect(localStorage.length).toBe(1);
+  db.down = false;
+  await takeBackGone();
+  expect([db.taken, localStorage.length]).toEqual([['golf'], 0]);
 });

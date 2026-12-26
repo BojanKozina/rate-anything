@@ -10,6 +10,7 @@ import { supabase } from '@/lib/supabaseClient';
 import { FRESH_MS, cachedLibrary, fetchLibrary, libraryOwner } from '@/features/library/api';
 import { installed, itemsOf } from '@/features/addons/store';
 import { fetchNews } from '@/features/addons/share';
+import { mutedIds } from '@/features/profile/safety';
 import { ALL_ON, addonNotes, badgeCount, keyOf, names, outNotes, removedBecause, removedNext, requestMeta, stars, streakNotes, yourSide } from './data';
 import type { Note, Person, Prefs } from './data';
 import type { LibraryItem } from '@/features/library/api';
@@ -92,7 +93,7 @@ async function askFeed(me: string): Promise<Feed> {
     notifIdByKey.clear();
     notifIdOwner = me;
   }
-  const [notifRes, seen, profile, items, removed] = await Promise.all([
+  const [notifRes, seen, profile, items, removed, muted] = await Promise.all([
     supabase
       .from('notifications')
       .select('id, kind, actor_id, media_id, rating, read_at, dismissed_at, created_at')
@@ -103,12 +104,14 @@ async function askFeed(me: string): Promise<Feed> {
     supabase.from('notification_seen').select('key, read_at, dismissed_at').eq('user_id', me),
     supabase.rpc('my_settings').maybeSingle<{ notification_prefs: Partial<Prefs> | null }>(),
     libraryOwner() === me && cachedLibrary().length ? cachedLibrary() : fetchLibrary(me),
-    supabase.rpc('my_removed_reviews')
+    supabase.rpc('my_removed_reviews'),
+    mutedIds()
   ]);
   if (notifRes.error) throw notifRes.error;
   if (seen.error) throw seen.error;
 
-  const rows = (notifRes.data ?? []) as NotifRow[];
+  // muting also hides what they did before it; a friend request still needs its answer
+  const rows = ((notifRes.data ?? []) as NotifRow[]).filter(r => r.kind === 'request' || !muted.has(r.actor_id ?? ''));
   const actorIds = [...new Set(rows.map(r => r.actor_id).filter((x): x is string => Boolean(x)))];
   const mediaIds = [...new Set(rows.map(r => r.media_id).filter((x): x is number => x !== null))];
 

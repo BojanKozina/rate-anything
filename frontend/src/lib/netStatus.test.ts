@@ -31,3 +31,12 @@ describe('reached', () => {
     expect(netNow().offline).toBe(true);
   });
 });
+
+it('a search function that crashed does not mean there is no internet', async () => {
+  const broken = watchedFetch(async () => { throw new TypeError('no CORS'); });
+  await watchedFetch(async () => new Response('{}'))('https://x/rest/v1/a');
+  await expect(broken('https://x/functions/v1/tmdb-search')).rejects.toThrow();
+  expect(netNow().offline).toBe(false);
+  await expect(broken('https://x/rest/v1/a')).rejects.toThrow();
+  expect(netNow().offline).toBe(true);
+});

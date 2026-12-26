@@ -47,7 +47,8 @@ export type ShelfPatch = {
  * more often an old film or edition with no recorded day than anything upcoming.
  */
 export function releaseState(releaseDate: string | null, now = new Date()) {
-  if (releaseDate && new Date(releaseDate) > now) return { released: false, label: 'Upcoming' };
+  // by the calendar on the wall: as a moment, a plain day starts at midnight UTC
+  if (releaseDate && releaseDate.slice(0, 10) > ymd(now)) return { released: false, label: 'Upcoming' };
   return { released: true, label: '' };
 }
 

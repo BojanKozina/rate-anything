@@ -42,7 +42,7 @@ export function loadKnown(): Promise<Known[]> {
 }
 
 export function useSoon() {
-  const { series, version, failed: seriesFailed } = useLooseEnds();
+  const { series, version, failed: seriesFailed, retry: retrySeries } = useLooseEnds();
   const [known, setKnown] = useState<Known[] | null>(held?.list ?? null);
   const [failed, setFailed] = useState(false);
   const alive = useRef(true);
@@ -68,7 +68,7 @@ export function useSoon() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [series, version, known, today]
   );
-  return { today, yours, known, failed, loading: (!known && !failed) || (!series && !seriesFailed), retry: load };
+  return { today, yours, known, failed, loading: (!known && !failed) || (!series && !seriesFailed), retry: () => { void load(); if (seriesFailed) void retrySeries(); } };
 }
 /** Yours first, then the best known of the others. */
 export const restOf = (known: Known[] | null, yours: readonly Soon[], today: string) => knownOf(known ?? [], new Set(yours.map(s => s.key)), today);

@@ -82,7 +82,8 @@ export function tellFriends(who: string, addon: string, items: Item[], off: stri
   setGone(who, [...gone(who).filter(([a, i]) => a !== addon || (!saved.has(i) && !away.includes(i))), ...away.map((i): [string, string] => [addon, i])]);
   void next(async () => {
     if ((await me()) !== who) return;
-    if ((await shares()).has(addon)) {
+    // something to take back: a minute-old answer could say it isn't shared, and it would stay up for good
+    if ((await shares(away.length > 0)).has(addon)) {
       await send(addon, items);
       await take(who, addon, away);
     }
@@ -95,7 +96,7 @@ export const evenShared = (addon: string, items: Item[]) => next(async () => {
   const who = await me();
   const late = gone(who).filter(([a]) => a === addon).map(([, i]) => i);
   if (!canShare(addon)) return;
-  if ((await shares()).has(addon)) {
+  if ((await shares(late.length > 0)).has(addon)) {
     const there = new Map((await rowsOf(who, addon, 'item, at')).map(r => [r.item, Date.parse(r.at)]));
     await send(addon, items.filter(i => i.at > (there.get(i.id) ?? 0)));
     const here = new Set(items.filter(counts).map(i => i.id));
@@ -103,6 +104,18 @@ export const evenShared = (addon: string, items: Item[]) => next(async () => {
   }
   setGone(who, gone(who).filter(([a, i]) => a !== addon || !late.includes(i)));
 });
+
+/** What was taken off without internet, also of add-ons nobody opens again. */
+export const takeBackGone = () => next(async () => {
+  const who = await me();
+  const late = gone(who);
+  if (!late.length) return;
+  const on = await shares(true);
+  for (const addon of new Set(late.map(([a]) => a))) {
+    if (on.has(addon)) await take(who, addon, late.filter(([a]) => a === addon).map(([, i]) => i));
+  }
+  setGone(who, gone(who).filter(([a, i]) => !late.some(([x, y]) => x === a && y === i)));
+}).catch(e => console.warn('[RateAnything] friends see an older shelf', e));
 
 /** On sends the whole shelf, off deletes all of it from our database. */
 export const setShared = (addon: Pick<Addon, 'id' | 'name'>, on: boolean, items: Item[] = []) => next(async () => {
@@ -114,8 +127,8 @@ export const setShared = (addon: Pick<Addon, 'id' | 'name'>, on: boolean, items:
   if (on) {
     const { error } = await supabase.from('addon_shares').insert({ addon: addon.id, name: addon.name });
     if (error && error.code !== '23505') throw error; // already on, from another computer
-    // half a shelf is worse than none
-    try { await send(addon.id, items); } catch (e) { await off().catch(() => {}); throw e; }
+    // half a shelf is worse than none, but what another computer shared is not ours to undo
+    try { await send(addon.id, items); } catch (e) { if (!error) await off().catch(() => {}); throw e; }
   } else await off();
   held = null;
   changed();
@@ -182,6 +195,12 @@ export async function friendsWith(addon: Addon, item: string): Promise<(Theirs &
 
 export type News = { key: string; who: Friend; addon: string; addonName: string; item: string; title: string; picture: string | null; rating: number; status: number | null; fav: boolean; at: string };
 let news: { who: string; at: number; got: Promise<News[]> } | null = null;
+/** Who is a friend, muted or blocked has changed. */
+export function forgetNews() {
+  if (!news) return;
+  news = null;
+  changed();
+}
 /** What friends lately did in add-ons, newest first. */
 export async function fetchNews(fresh = false): Promise<News[]> {
   const who = await me();

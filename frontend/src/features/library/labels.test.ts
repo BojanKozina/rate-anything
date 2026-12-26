@@ -118,6 +118,12 @@ describe('errText', () => {
     expect(errText(new Error('network down'), 'nope')).toBe('network down');
   });
 
+  it('never shows what the functions library says', () => {
+    const refused = (status: number) => Object.assign(new Error('Edge Function returned a non-2xx status code'), { name: 'FunctionsHttpError', context: new Response('', { status }) });
+    expect(errText(refused(500), 'Could not open it.')).toBe('Could not open it.');
+    expect(errText(refused(429), 'nope')).toMatch(/^Too many requests/);
+  });
+
   it('falls back on anything without a usable message', () => {
     expect(errText(null, 'Could not save that.')).toBe('Could not save that.');
     expect(errText(undefined, 'nope')).toBe('nope');

@@ -41,18 +41,18 @@ export function retryAfter(v: string | null, now = Date.now()): number | null {
  *  app into maintenance; a search function having a bad minute must not. */
 export function watchedFetch(base: typeof fetch): typeof fetch {
   return async (input, init) => {
+    const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    const core = /\/(rest|auth)\/v1\//.test(url);
     try {
       const r = await base(input, init);
       markOnline();
-      const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
       const wait = retryAfter(r.headers.get('Retry-After'));
-      const core = /\/(rest|auth)\/v1\//.test(url);
       if (r.status === 429 && core) set({ limited: wait ?? 30 });
       else if (r.status === 503 && core) set({ down: { until: wait == null ? null : new Date(Date.now() + wait * 1000) } });
       return r;
     } catch (e) {
-      // a cancelled request says nothing about the connection
-      if (!(e instanceof DOMException && e.name === 'AbortError')) markOffline();
+      // a cancelled request says nothing about the connection, nor does a search function that crashed
+      if ((core || navigator.onLine === false) && !(e instanceof DOMException && e.name === 'AbortError')) markOffline();
       throw e;
     }
   };

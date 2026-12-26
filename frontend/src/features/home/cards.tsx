@@ -3,7 +3,7 @@ import { useEffect, useId, useState } from 'react';
 import { useNavigate } from 'react-router';
 import { CATEGORIES, typeOf } from './homeData';
 import type { CategoryKey } from './homeData';
-import { BTN, CORAL, MENU, SMALL } from '@/components/controls';
+import { BTN, CORAL, Cover, MENU, SMALL } from '@/components/controls';
 import { CoverTint } from '@/components/coverTint';
 import { Heart } from '@/components/icons';
 import { StarPicker, Stars } from '@/components/stars';
@@ -15,26 +15,6 @@ import { FinishPopup } from '@/features/library/FinishDialog';
 import { StatusOptions } from '@/features/library/StatusOptions';
 import { titled } from '@/features/library/menuTag';
 import type { Finish, LibraryItem, Status } from '@/features/library/api';
-
-function Cover({
-  src,
-  alt,
-  ratio = 'aspect-3/4',
-  className = ''
-}: {
-  src: string | null;
-  alt: string;
-  ratio?: string;
-  className?: string;
-}) {
-  return src ? (
-    <img data-cv src={src} alt="" loading="lazy" className={`${ratio} w-full bg-white/6 object-cover ${className}`} />
-  ) : (
-    <div data-cv className={`flex ${ratio} w-full items-end bg-white/6 p-2 ${className}`}>
-      <span className="line-clamp-2 text-micro font-semibold text-white/55">{alt}</span>
-    </div>
-  );
-}
 
 /** The card's own rating control. Not started cannot be rated — the same rule the
  *  details page enforces, since a rating implies you have started the thing. */
@@ -99,7 +79,7 @@ export function ShelfCard({ item }: { item: LibraryItem }) {
     >
       <div className="relative transition-transform duration-300 motion-safe:group-hover:-translate-y-1.5">
         <div className="overflow-hidden rounded-control ring-1 ring-white/13">
-          <Cover src={item.cover} alt={item.title} ratio={item.type === 'book' ? 'aspect-2/3' : 'aspect-3/4'} />
+          <Cover src={item.cover} alt={item.title} className={`w-full ${item.type === 'book' ? 'aspect-2/3' : 'aspect-3/4'}`} />
         </div>
         <button
           type="button"
@@ -206,7 +186,7 @@ export function NowPanel({ item }: { item: LibraryItem }) {
         aria-label={`Open ${item.title}`}
         className="relative h-full w-37.5 shrink-0 cursor-pointer min-[1180px]:w-47"
       >
-        <Cover src={item.cover} alt={item.title} ratio="h-full" />
+        <Cover src={item.cover} alt={item.title} className="size-full" />
       </button>
       <div className="relative flex min-w-0 flex-1 flex-col gap-2 p-5 min-[1180px]:px-7 min-[1180px]:py-6.5">
         <span className="text-body font-bold text-white/80">{statusLabel(item.status, item.type)} now</span>
@@ -279,7 +259,7 @@ export function EmptyShelf({ category, onAdd }: { category: CategoryKey; onAdd: 
             {picks.map(p => (
               <div key={p.id} {...titled({ ...p, mediaId: p.id })} className="min-w-0">
                 <button type="button" onClick={() => navigate(`/${category}/${p.id}`)} className="group block w-full cursor-pointer text-left">
-                  <Cover src={p.cover} alt={p.title} className="rounded-md ring-1 ring-ink/13 transition-transform duration-300 motion-safe:group-hover:-translate-y-1.5" />
+                  <Cover src={p.cover} alt={p.title} className="aspect-3/4 w-full rounded-md ring-1 ring-ink/13 transition-transform duration-300 motion-safe:group-hover:-translate-y-1.5" />
                   <span className="mt-2.5 block truncate text-[15px] font-bold" title={p.title}>{p.title}</span>
                   <span className="mt-0.5 block text-[13px] text-ink/62">{p.releaseDate?.slice(0, 4) ?? 'No year'}</span>
                 </button>

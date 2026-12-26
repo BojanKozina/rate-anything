@@ -28,16 +28,19 @@ export type Offer = {
 const FILES = 'file:';
 export type Listing = { offers: Offer[]; blocked: Map<string, string> };
 
+/** The network's fault, not the add-on's. */
+class Unreachable extends Error {}
+
 async function read(address: string): Promise<string> {
   let r: Response;
   try {
     r = await fetch(address, { cache: 'no-cache', signal: AbortSignal.timeout(10_000) });
   } catch {
-    throw new Error('Could not reach it. Check your connection and try again.');
+    throw new Unreachable('Could not reach it. Check your connection and try again.');
   }
   if (r.status === 404) throw new Error('There’s no add-on at that link. Check it and try again.');
-  if (r.status === 403 && address.startsWith('https://api.github.com/')) throw new Error('GitHub allows 60 look-ups an hour from one connection, and yours are used up. Try again in an hour, or download its addon.json and addon.js and choose “From files”.');
-  if (!r.ok) throw new Error(`Could not read it (${r.status}). Try again in a moment.`);
+  if ((r.status === 403 || r.status === 429) && address.startsWith('https://api.github.com/')) throw new Error('GitHub allows 60 look-ups an hour from one connection, and yours are used up. Try again in an hour, or download its addon.json and addon.js and choose “From files”.');
+  if (!r.ok) throw new Unreachable(`Could not read it (${r.status}). Try again in a moment.`);
   return r.text();
 }
 /** Says where it stops making sense: a forgotten comma is hard to find. */
@@ -81,11 +84,12 @@ export function fetchList(): Promise<Listing> {
     const all = (await json(LIST)) as { addons?: unknown; blocked?: unknown };
     if (!Array.isArray(all?.addons)) throw new Error('The list of add-ons could not be read.');
     // shortcut: one request per add-on, fine for dozens; let the list carry the details past 100
+    let missed = false;
     const offers = await Promise.all(all.addons.slice(0, 200).map(async e => {
       const entry = readEntry(e);
       try {
         if (!entry) throw new Error('The entry breaks the rules of the list.');
-        return await offerOf(entry);
+        return await offerOf(entry).catch(e => { missed ||= e instanceof Unreachable; throw e; });
       } catch (why) {
         console.warn('[RateAnything] add-on left out', e, why);
         return [];
@@ -93,6 +97,8 @@ export function fetchList(): Promise<Listing> {
     }));
     const blocked = new Map((Array.isArray(all.blocked) ? all.blocked : []).flatMap(b =>
       typeof b?.id === 'string' ? [[b.id, String(b.why ?? '').slice(0, 200)] as const] : []));
+    // some didn't answer: whoever looks next asks again
+    if (missed) last = null;
     return { offers: offers.flat().sort((a, b) => a.addon.name.localeCompare(b.addon.name)), blocked };
   })();
   last = { at: Date.now(), got };

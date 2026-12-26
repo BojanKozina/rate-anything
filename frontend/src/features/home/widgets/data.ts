@@ -8,6 +8,7 @@
  */
 import { FRESH_MS, allRows, libraryOwner } from '@/features/library/api';
 import { supabase } from '@/lib/supabaseClient';
+import { forgetNews } from '@/features/addons/share';
 import { mutedIds } from '@/features/profile/safety';
 import { validate } from './layout';
 import type { Widget } from './layout';
@@ -94,6 +95,7 @@ export const clearWidgetCache = () => {
  * comes back from the cache as if nothing happened.
  */
 export const forgetFriends = (userId: string) => {
+  forgetNews();
   recent.delete(friendsKey(userId));
 };
 

@@ -6,10 +6,12 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { buildSemanticPrompt, canonicalThemeOf, embedText, explainMediaText, hasEmbedSignal, scoreMediaML, tagsOf } from '../_shared/ml.ts';
 import { adminClient } from '../_shared/save.ts';
+import { Busy, refusal, timed } from '../_shared/upstream.ts';
 
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type'
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Expose-Headers': 'Retry-After'
 };
 
 const TMDB_IMG = (path: string) => `https://image.tmdb.org/t/p/w780${path}`;
@@ -45,7 +47,7 @@ function caller(req: Request) {
 let igdbTok: { value: string; expires: number } | null = null;
 async function getIgdbToken(id: string, secret: string) {
   if (igdbTok && igdbTok.expires > Date.now() + 60_000) return igdbTok.value;
-  const res = await fetch('https://id.twitch.tv/oauth2/token', {
+  const res = await timed('https://id.twitch.tv/oauth2/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({ client_id: id, client_secret: secret, grant_type: 'client_credentials' })
@@ -59,7 +61,7 @@ async function getIgdbToken(id: string, secret: string) {
 let tmdbGenreNames: Map<number, string> | null = null;
 async function getTmdbGenres(token: string) {
   if (tmdbGenreNames) return tmdbGenreNames;
-  const res = await fetch('https://api.themoviedb.org/3/genre/movie/list?language=en-US', {
+  const res = await timed('https://api.themoviedb.org/3/genre/movie/list?language=en-US', {
     headers: { Authorization: `Bearer ${token}`, accept: 'application/json' }
   });
   if (!res.ok) return new Map<number, string>();
@@ -183,7 +185,7 @@ serve(async req => {
     const body = await req.json();
     // the two bulk dev actions pace themselves; the budget is for app traffic
     if (body.action !== 'backfill_embeddings' && body.action !== 'seed_movies' && body.action !== 'seed_books' && overBudget(sub)) {
-      return json({ error: 'Too many requests just now.' }, 429);
+      return refusal(new Busy(60), CORS);
     }
 
     if (body.action === 'hydrate') {
@@ -215,7 +217,7 @@ serve(async req => {
         if (r.external_source === 'tmdb' && tmdbToken) {
           if (hasGoodCover.has(Number(r.id)) && r.summary) continue;
 
-          const res = await fetch(
+          const res = await timed(
             `https://api.themoviedb.org/3/movie/${encodeURIComponent(String(r.external_id))}?language=en-US&append_to_response=keywords`,
             { headers: { Authorization: `Bearer ${tmdbToken}`, accept: 'application/json' } }
           );
@@ -273,7 +275,7 @@ serve(async req => {
           const cleanTitle = String(r.name ?? '').replace(/\s*\([^)]*\)\s*$/, '').trim();
           if (!cleanTitle) continue;
           const gql = async (query: string, variables: Record<string, unknown>) => {
-            const res = await fetch('https://api.hardcover.app/v1/graphql', {
+            const res = await timed('https://api.hardcover.app/v1/graphql', {
               method: 'POST',
               headers: {
                 Authorization: `Bearer ${hcToken.replace(/^Bearer /i, '')}`,
@@ -296,7 +298,7 @@ serve(async req => {
           // Same rule as the details page: exact title, not newer than our row (its year is
           // often a reprint), and exactly one such book. A search by title alone handed
           // The Martian the cover of The Martian Chronicles.
-          const norm = (t: unknown) => String(t ?? '').replace(/\s*\([^)]*\)\s*$/, '').toLowerCase().replace(/[^a-z0-9]/g, '');
+          const norm = (t: unknown) => String(t ?? '').replace(/\s*\([^)]*\)\s*$/, '').normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
           const ourYear = r.release_date ? Number(String(r.release_date).slice(0, 4)) : null;
           const matched = ((got?.books ?? []) as {
             title?: string | null;
@@ -346,7 +348,7 @@ serve(async req => {
       const page = Math.min(500, Math.max(1, Number(body.page) || 1));
       const from = /^\d{4}$/.test(String(body.yearFrom)) ? String(body.yearFrom) : '2018';
       const tmdb = async (path: string) => {
-        const res = await fetch(`https://api.themoviedb.org/3${path}`, {
+        const res = await timed(`https://api.themoviedb.org/3${path}`, {
           headers: { Authorization: `Bearer ${tmdbToken}`, accept: 'application/json' }
         });
         return res.ok ? await res.json() : null;
@@ -394,7 +396,7 @@ serve(async req => {
       if (!hcToken) return json({ error: 'HARDCOVER_TOKEN not set' }, 500);
       const page = Math.min(500, Math.max(1, Number(body.page) || 1));
       const from = Math.max(1800, Math.min(2100, Number(body.yearFrom) || 2018));
-      const res = await fetch('https://api.hardcover.app/v1/graphql', {
+      const res = await timed('https://api.hardcover.app/v1/graphql', {
         method: 'POST',
         headers: { Authorization: `Bearer ${hcToken.replace(/^Bearer /i, '')}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -487,7 +489,7 @@ serve(async req => {
           if (!cid || !csec) throw new Error('IGDB credentials missing');
           const quoted = tags.map(t => t.replaceAll('\\', '\\\\').replaceAll('"', '\\"'));
           const match = quoted.flatMap(t => [`themes.name ~ "${t}"`, `genres.name ~ "${t}"`, `keywords.name ~ "${t}"`]).join(' | ');
-          const res = await fetch('https://api.igdb.com/v4/games', {
+          const res = await timed('https://api.igdb.com/v4/games', {
             method: 'POST',
             headers: { 'Client-ID': cid, Authorization: `Bearer ${await getIgdbToken(cid, csec)}` },
             body: `fields name, summary, first_release_date, total_rating, total_rating_count, cover.image_id, genres.name, themes.name, keywords.name; where (${match}) & game_type = (0,2,4,8,9,10) & version_parent = null & themes != (42) & total_rating_count >= 25; sort total_rating_count desc; limit 200;`
@@ -519,7 +521,7 @@ serve(async req => {
           const tmdbToken = Deno.env.get('TMDB_API_READ_ACCESS_TOKEN');
           if (!tmdbToken) throw new Error('TMDB token missing');
           const tmdb = async (path: string) => {
-            const res = await fetch(`https://api.themoviedb.org/3${path}`, {
+            const res = await timed(`https://api.themoviedb.org/3${path}`, {
               headers: { Authorization: `Bearer ${tmdbToken}`, accept: 'application/json' }
             });
             if (!res.ok) throw new Error(`TMDB ${res.status}`);
@@ -564,7 +566,7 @@ serve(async req => {
           const hcToken = Deno.env.get('HARDCOVER_TOKEN');
           if (!hcToken) throw new Error('Hardcover token missing');
           const gql = async (query: string, variables: Record<string, unknown>) => {
-            const r = await fetch('https://api.hardcover.app/v1/graphql', {
+            const r = await timed('https://api.hardcover.app/v1/graphql', {
               method: 'POST',
               headers: { Authorization: `Bearer ${hcToken.replace(/^Bearer /i, '')}`, 'Content-Type': 'application/json' },
               body: JSON.stringify({ query, variables })
@@ -736,6 +738,6 @@ serve(async req => {
 
     return json({ error: 'Unknown action' }, 400);
   } catch (err) {
-    return json({ error: String(err instanceof Error ? err.message : err) }, 500);
+    return refusal(err, CORS);
   }
 });

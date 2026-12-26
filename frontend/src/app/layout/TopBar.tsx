@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { takeBackGone } from '@/features/addons/share';
 import { useLocation, useNavigate } from 'react-router';
 import { HugeiconsIcon } from '@hugeicons/react';
 import { Notification01Icon, Search01Icon } from '@hugeicons/core-free-icons';
@@ -67,6 +68,12 @@ export default function TopBar() {
   const badge = useBadge();
   const me = useMe();
   const [shelf, setShelf] = useState(() => ({ uid: libraryOwner(), count: lovedOf(cachedLibrary()).length }));
+  // titles taken off an add-on shelf without internet: friends are told as soon as there is some
+  useEffect(() => {
+    void takeBackGone();
+    window.addEventListener('online', takeBackGone);
+    return () => window.removeEventListener('online', takeBackGone);
+  }, []);
   useEffect(() => onLibraryChange(() => setShelf({ uid: libraryOwner(), count: lovedOf(cachedLibrary()).length })), []);
   const unseen = useDiscoverNewCount(shelf.uid, shelf.count, pathname === '/discover');
 

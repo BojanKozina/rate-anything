@@ -149,7 +149,7 @@ describe('discover api', () => {
     });
   });
 
-  it('deduplicates and gracefully degrades discover-pull calls', async () => {
+  it('deduplicates discover-pull calls, and a failed look for more says so', async () => {
     invoke.mockResolvedValueOnce({
       data: { hydrated: { 42: { cover: 'poster.jpg', summary: 'Synopsis' } } },
       error: null
@@ -161,7 +161,7 @@ describe('discover api', () => {
     expect(out[42]?.cover).toBe('poster.jpg');
 
     invoke.mockRejectedValueOnce(new Error('offline'));
-    await expect(refillDiscoverCatalog('book', 'Dystopian')).resolves.toBe(0);
+    await expect(refillDiscoverCatalog('book', 'Dystopian')).rejects.toThrow('offline');
   });
 
   it('caches constellation calls until library changes or pick is dismissed', async () => {

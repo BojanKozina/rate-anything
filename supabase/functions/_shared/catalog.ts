@@ -115,7 +115,8 @@ export function needsStrip(held: number, expected: number | null): boolean {
 }
 
 export const cleanTitle = (t: string) => t.replace(/\s*\([^)]*\)\s*$/, '').trim();
-const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
+// letters of any alphabet: with only a-z, every Japanese title was the same empty word
+const norm = (s: string) => s.normalize('NFKD').toLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
 
 /**
  * The search result that is the same book as one of our imported rows, or none.
@@ -130,6 +131,7 @@ export function pickBook<T extends Pick<Hit, 'title' | 'year' | 'developers'>>(
   results: T[]
 ): T | null {
   const target = norm(cleanTitle(ours.name));
+  if (!target) return null;
   const authors = ours.authors.map(norm).filter(Boolean);
   const same = results.filter(
     r => norm(cleanTitle(r.title)) === target && !(ours.year && r.year && Number(r.year) > ours.year + 2)

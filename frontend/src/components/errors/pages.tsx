@@ -7,7 +7,7 @@ import type { ReactNode } from 'react';
 import { useNavigate } from 'react-router';
 import { swatchOf } from '@/features/profile/data';
 import { useNet } from '@/lib/netStatus';
-import { reachable } from '@/lib/supabaseClient';
+import { getRemember, reachable } from '@/lib/supabaseClient';
 import { checkAndInstallUpdate } from '@/lib/version';
 import { Digits, Mug, Rope, Shelf, Snow } from './shelf';
 
@@ -340,7 +340,7 @@ export function UpdateRequired({ current, minVersion, releaseUrl }: {
           <div className="es-upd" data-busy={phase === 'updating'}><Mug face="eyes" /><b>{minVersion}</b></div>
         </Shelf>
       }
-      fine={detail || 'Takes about a minute. You won’t need to log in again.'}
+      fine={detail || `Takes about a minute.${getRemember() ? ' You won’t need to log in again.' : ''}`}
     >
       <button type="button" data-main onClick={() => void updateNow()} disabled={phase === 'updating'} className={MAIN}>
         {phase === 'updating' ? <><Spin /> Downloading…</> : `Download ${minVersion}`}

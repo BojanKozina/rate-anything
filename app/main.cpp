@@ -1,5 +1,6 @@
 #include <saucer/smartview.hpp>
 #include <saucer/window.hpp>
+#include <atomic>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -63,7 +64,10 @@ namespace
             fs::copy(old, half, fs::copy_options::recursive, ec);
             if (!ec)
                 fs::rename(half, folder, ec);
-            return ec ? old : folder;
+            if (!ec)
+                return folder;
+            fs::remove_all(half, ec);
+            return old;
         }
         // right after an update the previous version may still be letting go of it
         for (int i = 0; i < 15; ++i)
@@ -79,14 +83,40 @@ namespace
 } // namespace
 #endif
 
+/// Said out loud: without it the app just never appears.
+void cannot_start()
+{
+#ifdef _WIN32
+    MessageBoxW(nullptr,
+                L"RateAnything needs Microsoft Edge WebView2, and it could not be started.\n\n"
+                L"Install the WebView2 Runtime from microsoft.com, then open RateAnything again.",
+                L"RateAnything", MB_OK | MB_ICONERROR);
+#endif
+}
+
 coco::stray start(saucer::application *app)
 {
-    auto window  = saucer::window::create(app).value();
+    auto made = saucer::window::create(app);
+    if (!made)
+    {
+        cannot_start();
+        app->quit();
+        co_return;
+    }
+    auto window = std::move(*made);
 #if defined(_WIN32) && defined(RA_EMBED_FRONTEND)
     auto webview = saucer::smartview::create({.window = window, .storage_path = storage_folder()});
 #else
     auto webview = saucer::smartview::create({.window = window});
 #endif
+
+    // no WebView2 on this computer
+    if (!webview)
+    {
+        cannot_start();
+        app->quit();
+        co_return;
+    }
 
     const saucer::color background_color{0x0B, 0x09, 0x09, 0xFF};
     const saucer::size  min_window_size{960, 640};
@@ -114,12 +144,14 @@ coco::stray start(saucer::application *app)
     {
         std::mutex mu;
         bool alive{true};
+        std::atomic<bool> updating{false};
     };
     auto guard = std::make_shared<AppGuard>();
 
     // rapic://p/<add-on>?<picture address, encoded>; the page only asks for listed websites
+    std::error_code no_temp; // a broken temp folder must not stop the app
     auto pictures = std::make_shared<picture_cache>(
-        data_folder().value_or(fs::temp_directory_path() / L"RateAnythingData") / L"pictures", 500ull * 1024 * 1024);
+        data_folder().value_or(fs::temp_directory_path(no_temp) / L"RateAnythingData") / L"pictures", 500ull * 1024 * 1024);
     webview->handle_scheme("rapic", [app, pictures, guard](saucer::scheme::request request, saucer::scheme::executor exec) {
         const auto raw   = request.url().string();
         const auto start = raw.find("://p/");
@@ -179,8 +211,12 @@ coco::stray start(saucer::application *app)
     // The worker thread can outlive the event loop; it only hands results back via
     // app->post while the app is still alive, and resolve/quit run on the main thread.
     webview->expose("check_and_install_update", [app, guard](saucer::executor<std::string> exec) {
+        // one at a time: two would write into the same download
+        if (guard->updating.exchange(true))
+            return exec.resolve("error:An update is already on its way.");
         std::thread([app, guard, exec = std::move(exec)]() mutable {
             auto finish = [&](std::string result, bool restart) {
+                guard->updating = false;
                 std::lock_guard lock(guard->mu);
                 if (!guard->alive)
                     return;
@@ -204,7 +240,13 @@ coco::stray start(saucer::application *app)
                     return;
                 }
                 manager.DownloadUpdates(*update);
-                manager.WaitExitThenApplyUpdates(*update, true, true);
+                {
+                    // closed meanwhile: it must not open again by itself
+                    std::lock_guard lock(guard->mu);
+                    if (!guard->alive)
+                        return;
+                    manager.WaitExitThenApplyUpdates(*update, true, true);
+                }
                 finish("restarting", true);
             }
             catch (const std::exception &e)
@@ -238,10 +280,8 @@ int main()
         HWND existing = FindWindowW(nullptr, L"RateAnything");
         if (existing)
         {
-            if (IsIconic(existing))
-            {
-                ShowWindow(existing, SW_RESTORE);
-            }
+            // still hidden when its page never loaded
+            ShowWindow(existing, IsIconic(existing) ? SW_RESTORE : SW_SHOW);
             SetForegroundWindow(existing);
         }
         CloseHandle(mutex);

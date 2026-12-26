@@ -122,12 +122,14 @@ export async function exportData(): Promise<Export> {
   const addons = (await Promise.all((await installed()).map(async r => ({ r, items: await itemsOf(r) }))))
     .filter(a => a.items.length)
     .map(({ r, items }) => ({ name: r.addon.name, ...JSON.parse(toFile(r.addon, items)) }));
-  return { ...(data as Export), addons_on_this_computer: addons, ...((await backupOn()) && { addon_backup: await backupRows() }) };
+  // asked from the server: it may have been turned on at another computer
+  const backup = (await backupOn(true)) ? (await backupRows()).map(r => ({ ...r, rating: r.rating === null ? null : r.rating / 2 })) : null;
+  return { ...(data as Export), addons_on_this_computer: addons, ...(backup && { addon_backup: backup }) };
 }
 
 /** The library as CSV: one row per thing, the columns of the first. */
 export function toCsv(rows: Record<string, unknown>[]): string {
-  const cols = ['title', 'type', 'status', 'rating', 'rated_at', 'finished_at', 'added_at'];
+  const cols = ['title', 'type', 'status', 'rating', 'rated_at', 'finished_at', 'added_at', 'favourite'];
   const cell = (v: unknown) => {
     const s = v == null ? '' : String(v);
     return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;

@@ -6,6 +6,7 @@ import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { scoreMediaML } from '../_shared/ml.ts';
 import { adminClient, saveHit, saveSeries, seriesDue } from '../_shared/save.ts';
 import { gameSeries } from '../_shared/series.ts';
+import { Busy, ask as upstream, refusal } from '../_shared/upstream.ts';
 import type { SeriesGame } from '../_shared/series.ts';
 
 // Stays a wildcard on purpose. The callers are a Vite dev server and a desktop
@@ -14,7 +15,8 @@ import type { SeriesGame } from '../_shared/series.ts';
 // what actually stops this function's IGDB quota being spent by someone else.
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type'
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Expose-Headers': 'Retry-After'
 };
 
 /** Per-caller budget. IGDB allows four requests a second in total and one search here
@@ -72,7 +74,7 @@ async function appToken(id: string, secret: string) {
   // Body, not query string. Twitch accepts either, but URLs are the part of a request
   // that gets written to logs — by proxies, by platforms, by error trackers — and this
   // one carries the client secret.
-  const res = await fetch('https://id.twitch.tv/oauth2/token', {
+  const res = await upstream('https://id.twitch.tv/oauth2/token', {
     method: 'POST',
     headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
@@ -96,10 +98,7 @@ serve(async req => {
     return new Response(JSON.stringify({ error: 'Sign in required' }), { status: 401, headers: { ...CORS, 'Content-Type': 'application/json' } });
   }
   if (overBudget(sub)) {
-    return new Response(JSON.stringify({ error: 'Too many searches just now. Try again in a minute.' }), {
-      status: 429,
-      headers: { ...CORS, 'Content-Type': 'application/json' }
-    });
+    return refusal(new Busy(60), CORS);
   }
 
   try {
@@ -114,7 +113,7 @@ serve(async req => {
     // fetch so there are still that many left after the filters below.
     const take = hasSingleId ? 1 : deep ? 40 : 20;
     const fetchLimit = deep ? 120 : 50;
-    if (!series && !hasSingleId && (!query || typeof query !== 'string' || query.trim().length < 2)) {
+    if (!series && !hasSingleId && (!query || typeof query !== 'string' || !query.trim())) {
       return new Response(JSON.stringify({ results: [] }), {
         headers: { ...CORS, 'Content-Type': 'application/json' }
       });
@@ -143,7 +142,7 @@ serve(async req => {
 
     // Backslash first: escaping only the quote let a query ending in one escape the
     // closing quote instead, which IGDB rejects as a malformed query.
-    const safe = typeof query === 'string' ? query.replaceAll('\\', '\\\\').replaceAll('"', '\\"') : '';
+    const safe = typeof query === 'string' ? query.trim().slice(0, 100).replace(/[\r\n\0]/g, ' ').replaceAll('\\', '\\\\').replaceAll('"', '\\"') : '';
     const FIELDS = `fields name, summary, first_release_date, total_rating, total_rating_count, hypes,
                            cover.image_id, videos.video_id, videos.name,
                            artworks.image_id, artworks.width, artworks.height,
@@ -161,7 +160,7 @@ serve(async req => {
                    & (total_rating_count > 0 | hypes > 0 | age_ratings != null)`;
 
     const ask = async <T = Game>(body: string): Promise<T[]> => {
-      const res = await fetch('https://api.igdb.com/v4/games', {
+      const res = await upstream('https://api.igdb.com/v4/games', {
         method: 'POST',
         headers: { 'Client-ID': clientId, Authorization: `Bearer ${await appToken(clientId, clientSecret)}` },
         body
@@ -232,7 +231,7 @@ serve(async req => {
     // `games` cannot expand a plural `covers` field, so it is one batched call.
     const coversByGame = new Map<number, string[]>();
     if (ranked.length) {
-      const res = await fetch('https://api.igdb.com/v4/covers', {
+      const res = await upstream('https://api.igdb.com/v4/covers', {
         method: 'POST',
         headers: { 'Client-ID': clientId, Authorization: `Bearer ${await appToken(clientId, clientSecret)}` },
         body: `fields game, image_id, image_type; where game = (${ranked.map(g => g.id).join(',')}); limit ${take * 8};`
@@ -309,9 +308,6 @@ serve(async req => {
       headers: { ...CORS, 'Content-Type': 'application/json' }
     });
   } catch (err) {
-    return new Response(JSON.stringify({ error: String(err instanceof Error ? err.message : err) }), {
-      status: 500,
-      headers: { ...CORS, 'Content-Type': 'application/json' }
-    });
+    return refusal(err, CORS);
   }
 });

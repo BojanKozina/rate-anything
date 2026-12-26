@@ -6,13 +6,15 @@ import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { scoreMediaML } from '../_shared/ml.ts';
 import { cleanTitle, needsStrip, pickBook, primaryBooks } from '../_shared/catalog.ts';
 import type { SeriesRow } from '../_shared/catalog.ts';
+import { Busy, ask as upstream, refusal } from '../_shared/upstream.ts';
 import { adminClient, saveHit } from '../_shared/save.ts';
 
 // Same wildcard and the same reasoning as the other two: CORS only restrains browser
 // pages, and the budget below is what actually protects the key.
 const CORS = {
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type'
+  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+  'Access-Control-Expose-Headers': 'Retry-After'
 };
 
 /** Hardcover allows 60 requests a minute for the whole key, and one search here spends
@@ -127,7 +129,7 @@ const SERIES = `query SeriesBooks($id: Int!) {
 }`;
 
 async function ask(token: string, query: string, variables: Record<string, unknown>) {
-  const res = await fetch('https://api.hardcover.app/v1/graphql', {
+  const res = await upstream('https://api.hardcover.app/v1/graphql', {
     method: 'POST',
     // The key is stored bare; sources disagree on whether Hardcover's own copy carries
     // the prefix, so strip any it already has rather than send "Bearer Bearer ...".
@@ -305,7 +307,7 @@ serve(async req => {
   const sub = caller(req);
   if (sub === 'anon') return json({ error: 'Sign in required' }, 401);
   if (overBudget(sub)) {
-    return json({ error: 'Too many searches just now. Try again in a minute.' }, 429);
+    return refusal(new Busy(60), CORS);
   }
 
   try {
@@ -376,12 +378,12 @@ serve(async req => {
       return json({ series: await seriesRows(token, series) });
     }
 
-    if (!query || typeof query !== 'string' || query.trim().length < 2) return json({ results: [] });
+    if (!query || typeof query !== 'string' || !query.trim()) return json({ results: [] });
 
     // a book with no cover is nearly always a stub record, same as a film with no poster
-    const results = (await searchBooks(token, query.trim(), deep ? 40 : 20)).filter(b => b.cover);
+    const results = (await searchBooks(token, query.trim().slice(0, 100), deep ? 40 : 20)).filter(b => b.cover);
     return json({ results });
   } catch (err) {
-    return json({ error: String(err instanceof Error ? err.message : err) }, 500);
+    return refusal(err, CORS);
   }
 });

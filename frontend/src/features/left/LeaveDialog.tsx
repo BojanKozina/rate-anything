@@ -31,6 +31,10 @@ export default function LeaveSomething({ ask, onDone }: { ask: LeaveAsk; onDone:
     <LeaveDialog
       ask={ask}
       onClose={onDone}
+      onLate={text => {
+        setSent(true);
+        say({ text });
+      }}
       onSent={(id, title, name) => {
         setSent(true);
         say({
@@ -43,15 +47,25 @@ export default function LeaveSomething({ ask, onDone }: { ask: LeaveAsk; onDone:
 }
 
 /** From a friend it suggests titles; from a title it asks which friend. */
-function LeaveDialog({ ask, onClose, onSent }: { ask: LeaveAsk; onClose: () => void; onSent: (id: number, title: string, name: string) => void }) {
+function LeaveDialog({ ask, onClose, onLate, onSent }: { ask: LeaveAsk; onClose: () => void; /** It failed after the dialog was closed. */ onLate: (text: string) => void; onSent: (id: number, title: string, name: string) => void }) {
   const navigate = useNavigate();
   const button = useRef<HTMLButtonElement>(null);
   /** It is on their shelf, and the plane is still in the air. */
   const left = useRef<() => void>(undefined);
   const landed = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(landed.current), []);
-  const close = () => (left.current ?? onClose)();
-  const panel = useDialog(true, close);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  /** Closed while it was on its way: out of sight, but it still says how it went. */
+  const [hidden, setHidden] = useState(false);
+  const away = useRef(false);
+  const close = () => {
+    if (left.current) return left.current();
+    if (!busy) return onClose();
+    away.current = true;
+    setHidden(true);
+  };
+  const panel = useDialog(!hidden, close);
   const fixed = ask.media;
   const [friends, setFriends] = useState<FriendRow[] | null>(null);
   const [friend, setFriend] = useState(ask.friend ?? null);
@@ -60,8 +74,6 @@ function LeaveDialog({ ask, onClose, onSent }: { ask: LeaveAsk; onClose: () => v
   const [q, setQ] = useState('');
   const [picked, setPicked] = useState<number | null>(null);
   const [note, setNote] = useState('');
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
 
   useEffect(() => {
     let alive = true;
@@ -117,13 +129,16 @@ function LeaveDialog({ ask, onClose, onSent }: { ask: LeaveAsk; onClose: () => v
     try {
       const id = await leaveTitle(friend.id, title.id, note);
       left.current = () => onSent(id, title.title, friend.username);
+      if (away.current) left.current();
     } catch (e) {
+      if (away.current) onLate(errText(e, `Could not leave ${title.title} for ${friend.username}.`));
       setError(errText(e, 'Could not leave that. Try again.'));
       setBusy(false);
       throw e;
     }
   };
 
+  if (hidden) return null;
   const name = friend?.username ?? '';
   const heading = fixed ? `Leave ${fixed.title} for a friend` : ask.friend ? `Leave something for ${name}` : 'Leave something for a friend';
   const none = needle
@@ -156,7 +171,7 @@ function LeaveDialog({ ask, onClose, onSent }: { ask: LeaveAsk; onClose: () => v
                     aria-checked={p.id === id}
                     disabled={!!p.why}
                     tabIndex={p.id === (id ?? friends.find(f => !f.why)?.id) ? 0 : -1}
-                    onClick={() => { setFriend(p); setPicked(null); }}
+                    onClick={() => { setFriend(p); setPicked(null); setError(''); }}
                     className={`flex min-w-0 cursor-pointer flex-col items-center gap-[7px] rounded-control border-2 px-1.5 pb-[9px] pt-3 [@media(max-height:700px)]:flex-row [@media(max-height:700px)]:flex-wrap [@media(max-height:700px)]:justify-center [@media(max-height:700px)]:py-1.5 not-disabled:hover:bg-overlay disabled:cursor-default disabled:opacity-42 ${p.id === id ? 'border-coral' : 'border-transparent'}`}
                   >
                     <span className="[@media(max-height:700px)]:scale-80"><Face p={p} size={42} /></span>
@@ -179,7 +194,7 @@ function LeaveDialog({ ask, onClose, onSent }: { ask: LeaveAsk; onClose: () => v
                       const on = x.mediaId === title?.id;
                       return (
                         <button key={x.mediaId} type="button" role="radio" aria-checked={on} aria-label={x.title} title={x.title} tabIndex={on || (!title && !i) ? 0 : -1}
-                          onClick={() => setPicked(x.mediaId)} className={`min-w-0 cursor-pointer rounded-md text-left transition-opacity ${title && !on ? 'opacity-45 hover:opacity-100 focus-visible:opacity-100' : ''}`}>
+                          onClick={() => { setPicked(x.mediaId); setError(''); }} className={`min-w-0 cursor-pointer rounded-md text-left transition-opacity ${title && !on ? 'opacity-45 hover:opacity-100 focus-visible:opacity-100' : ''}`}>
                           <Cover src={x.cover} alt={x.title} className={`aspect-3/4 w-full rounded-md ${on ? 'outline-2 outline-offset-3 outline-coral' : ''}`} />
                           <span className="mt-2 block truncate text-[13px] font-bold">{x.title}</span>
                         </button>
@@ -206,7 +221,7 @@ function LeaveDialog({ ask, onClose, onSent }: { ask: LeaveAsk; onClose: () => v
           {alone ? (
             <button type="button" onClick={() => { onClose(); navigate('/profile', { state: { friends: true } }); }} className={CORAL}>Find friends</button>
           ) : (
-            <FoldSend ref={button} label={friend ? `Leave it for ${name}` : 'Leave it'} pendingLabel="Sending" successLabel="Left" retryLabel="Try again" disabled={!can && !busy}
+            <FoldSend ref={button} label={friend ? `Leave it for ${name}` : 'Leave it'} pendingLabel="Sending" successLabel="Left" retryLabel="Try again" disabled={!can && !busy} about={`${id}:${title?.id}`}
               onSend={send} onSuccess={() => { landed.current = setTimeout(() => left.current?.(), 600); }} />
           )}
         </div>

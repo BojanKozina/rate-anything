@@ -117,9 +117,10 @@ const Panel = ({ title, text, error, children }: { title: string; text: string; 
 function Get({ id, name, username, cars }: { id: string; name: string; username: string; cars: string }) {
   const navigate = useNavigate();
   const [offer, setOffer] = useState<Offer | null>(null);
+  const [unknown, setUnknown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  useEffect(() => { void fetchList().then(l => setOffer(l.offers.find(o => o.addon.id === id) ?? null), () => {}); }, [id]);
+  useEffect(() => { void fetchList().then(l => setOffer(l.offers.find(o => o.addon.id === id) ?? null), () => setUnknown(true)); }, [id]);
   const go = async () => {
     setBusy(true);
     setError('');
@@ -130,7 +131,7 @@ function Get({ id, name, username, cars }: { id: string; name: string; username:
       <button type="button" disabled={busy} onClick={() => void go()} className={CORAL}>{busy ? 'Installing…' : `Install ${name}`}</button>
     </Panel>
   ) : (
-    <Panel title={`You don’t have ${name} yet`} text={`It isn’t on our list, so ${username} got it from somewhere else. Ask them for the link to see this shelf.`}>
+    <Panel title={`You don’t have ${name} yet`} text={unknown ? 'We couldn’t reach the list of add-ons. Check your connection, then find it there.' : `It isn’t on our list, so ${username} got it from somewhere else. Ask them for the link to see this shelf.`}>
       <button type="button" onClick={() => navigate('/addons')} className={EDGE}>See add-ons</button>
     </Panel>
   );
